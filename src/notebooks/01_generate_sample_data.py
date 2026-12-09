@@ -18,6 +18,7 @@ import re
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from pyspark.sql.utils import AnalysisException
 
 # COMMAND ----------
 
@@ -35,10 +36,14 @@ catalog = widget("catalog", spark.sql("SELECT current_catalog() AS c").first()["
 schema = widget("schema", "careflow360")
 volume = widget("volume", "landing")
 num_patients_setting = widget("num_patients", "100").strip()
+run_id = widget("run_id", datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + "-" + uuid.uuid4().hex[:8])
 if num_patients_setting.lower() == "random":
     # Daily incremental runs may insert a random patient count instead of a
     # fixed 100. Pick inside the quota-safe 50-150 band (still within the
     # 50-2000 guard below) so one run cannot exhaust Free Edition quota.
+    # Deterministic per run_id: the run-specific seed is applied BEFORE the
+    # count is chosen, so a given run_id always yields the same patient count.
+    random.seed(int(hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:16], 16))
     num_patients = random.randint(50, 150)
     print(f"num_patients='random': chose {num_patients} patients for this run")
 else:
@@ -46,7 +51,6 @@ else:
 num_batches = int(widget("num_batches", "5"))
 seconds_between_batches = float(widget("seconds_between_batches", "0"))
 reset_events = widget("reset_events", "false").lower() == "true"
-run_id = widget("run_id", datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + "-" + uuid.uuid4().hex[:8])
 
 identifier = re.compile(r"^[A-Za-z0-9_\-]+$")
 for label, value in [("catalog", catalog), ("schema", schema), ("volume", volume)]:
@@ -71,22 +75,32 @@ print("Writing events under:", events_root)
 
 # COMMAND ----------
 
-spark.sql(f"CREATE SCHEMA IF NOT EXISTS `{catalog}`.`{schema}`")
-spark.sql(f"CREATE VOLUME IF NOT EXISTS `{catalog}`.`{schema}`.`{volume}`")
-
-# Resetting landing files can invalidate Auto Loader state. A daily append job
-# must never delete previously ingested event files.
+# Reject invalid parameters BEFORE creating any catalog object: a
+# misconfigured replay must not leave behind schemas or volumes it will
+# never use. Resetting landing files can invalidate Auto Loader state; a
+# daily append job must never delete previously ingested event files.
 if reset_events:
     raise ValueError("reset_events=true is disabled: never delete an incremental landing volume")
 
+spark.sql(f"CREATE SCHEMA IF NOT EXISTS `{catalog}`.`{schema}`")
+spark.sql(f"CREATE VOLUME IF NOT EXISTS `{catalog}`.`{schema}`.`{volume}`")
+
 manifest_dir = f"{base}/manifests"
 dbutils.fs.mkdirs(manifest_dir)
+# Publication staging area: batch files are written here FIRST and moved
+# into the Auto Loader event directories only after ALL batches complete,
+# so an interruption mid-generation never leaves a partial batch visible
+# to Auto Loader. Staging leftovers are the generator's own temp data and
+# are safe to clean on retry.
+staging_root = f"{base}/_staging/{run_id}"
 if any(entry.name == f"{run_id}.json" for entry in dbutils.fs.ls(manifest_dir)):
     raise ValueError(f"Run ID {run_id!r} already exists; use a new run_id")
 
+dbutils.fs.rm(staging_root, True)  # stale staging from an interrupted retry
 for stream_name in ["adt", "triage", "vitals", "chief_complaints"]:
     stream_dir = f"{events_root}/{stream_name}"
     dbutils.fs.mkdirs(stream_dir)
+    dbutils.fs.mkdirs(f"{staging_root}/{stream_name}")
     # A prior interrupted run may have event files but no manifest. Do not
     # overwrite paths that Auto Loader might have already checkpointed.
     if any(x.name.startswith(f"batch_{run_id}_") for x in dbutils.fs.ls(stream_dir)):
@@ -175,7 +189,12 @@ def load_open_beds():
                 continue
             rows = spark.sql(open_beds_sql(table_name, cutoff)).collect()
             return {row["bed"] for row in rows}
-        except Exception as exc:
+        except AnalysisException as exc:
+            # A table reported present but unreadable (dropped mid-flight,
+            # foreign layout) is treated like a missing table. Any OTHER
+            # error must FAIL the run: silently assuming zero occupied beds
+            # could hand a bed to a new patient while a live patient still
+            # holds it.
             print(
                 f"Bed-occupancy read from {table_name} unavailable ({exc}); "
                 "continuing with within-run bed uniqueness only."
@@ -437,10 +456,12 @@ for batch_idx in range(num_batches):
             })
 
     batch_name = f"batch_{run_id}_{batch_idx:04d}.json"
-    write_jsonl(f"{events_root}/triage/{batch_name}", triage_rows)
-    write_jsonl(f"{events_root}/vitals/{batch_name}", vital_rows)
-    write_jsonl(f"{events_root}/adt/{batch_name}", adt_rows)
-    write_jsonl(f"{events_root}/chief_complaints/{batch_name}", chief_rows)
+    # Stage OUTSIDE the event directories while generating; nothing is
+    # visible to Auto Loader until every batch of every stream is complete.
+    write_jsonl(f"{staging_root}/triage/{batch_name}", triage_rows)
+    write_jsonl(f"{staging_root}/vitals/{batch_name}", vital_rows)
+    write_jsonl(f"{staging_root}/adt/{batch_name}", adt_rows)
+    write_jsonl(f"{staging_root}/chief_complaints/{batch_name}", chief_rows)
 
     summary["triage"] += len(triage_rows)
     summary["vitals"] += len(vital_rows)
@@ -450,6 +471,18 @@ for batch_idx in range(num_batches):
     print(f"Published micro-batch {batch_idx + 1}/{num_batches}: {batch_name}")
     if seconds_between_batches > 0 and batch_idx < num_batches - 1:
         time.sleep(seconds_between_batches)
+
+# Publish: move every staged file into its event directory, THEN write the
+# manifest (the commit marker). An interruption during the moves leaves
+# event files without a manifest, which the run-id guards and 06_validate
+# reject loudly instead of silently ingesting a partial batch.
+for stream_name in ["adt", "triage", "vitals", "chief_complaints"]:
+    for entry in dbutils.fs.ls(f"{staging_root}/{stream_name}"):
+        dbutils.fs.mv(
+            f"{staging_root}/{stream_name}/{entry.name}",
+            f"{events_root}/{stream_name}/{entry.name}",
+        )
+dbutils.fs.rm(staging_root, True)
 
 manifest = {
     "generated_at_utc": iso(now),

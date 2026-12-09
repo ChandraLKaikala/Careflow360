@@ -62,10 +62,18 @@ display(hourly_volume.orderBy(F.col("ts").desc()).limit(24))
 forecast = spark.sql("""
 WITH last_hour AS (
   SELECT MAX(ts) AS anchor FROM careflow_hourly_admissions
+), window_hours AS (
+  SELECT EXPLODE(SEQUENCE(anchor - INTERVAL 5 HOURS,
+                          anchor,
+                          INTERVAL 1 HOUR)) AS ts
+  FROM last_hour
 ), baseline AS (
-  SELECT ROUND(AVG(admissions), 2) AS estimated_admissions_per_hour
-  FROM careflow_hourly_admissions
-  WHERE ts >= (SELECT anchor - INTERVAL 5 HOURS FROM last_hour)
+  -- Zero-fill: an hour with no admissions has no row in the view, so a
+  -- plain AVG over observed hours overstates the baseline. LEFT JOIN the
+  -- complete hour series and treat missing hours as zero admissions.
+  SELECT ROUND(AVG(COALESCE(o.admissions, 0)), 2) AS estimated_admissions_per_hour
+  FROM window_hours w
+  LEFT JOIN careflow_hourly_admissions o ON o.ts = w.ts
 ), future_hours AS (
   SELECT EXPLODE(SEQUENCE(anchor + INTERVAL 1 HOUR,
                           anchor + INTERVAL 12 HOURS,

@@ -13,7 +13,9 @@ Presentation views in workspace.careflow360_bronze expose these tables to
 downstream consumers with proper access control.
 
 Data Quality:
-  - expect_or_drop on event_id, patient_id, event_ts (non-null)
+  - expect_or_drop on event_id, patient_id, encounter_id, event_ts (non-null);
+    dropped rows are retained as rejection metrics in the flow's expectations
+    history (DLT event log), so malformed batches are auditable.
   - Schema enforced via StructType — no schema drift
 
 Sources:
@@ -115,24 +117,24 @@ def autoload(path, schema):
 # ---------------------------------------------------------------------------
 
 @dp.table(name="bronze_triage", comment="Raw ED triage events from synthetic/Kaggle replay sources.")
-@dp.expect_or_drop("triage_has_ids", "event_id IS NOT NULL AND patient_id IS NOT NULL AND event_ts IS NOT NULL")
+@dp.expect_or_drop("triage_has_ids", "event_id IS NOT NULL AND patient_id IS NOT NULL AND encounter_id IS NOT NULL AND event_ts IS NOT NULL")
 def bronze_triage():
     return autoload(f"{ROOT}/triage", triage_schema)
 
 
 @dp.table(name="bronze_vitals", comment="Raw bedside monitoring event stream.")
-@dp.expect_or_drop("vitals_has_ids", "event_id IS NOT NULL AND patient_id IS NOT NULL AND event_ts IS NOT NULL")
+@dp.expect_or_drop("vitals_has_ids", "event_id IS NOT NULL AND patient_id IS NOT NULL AND encounter_id IS NOT NULL AND event_ts IS NOT NULL")
 def bronze_vitals():
     return autoload(f"{ROOT}/vitals", vitals_schema)
 
 
 @dp.table(name="bronze_adt", comment="Raw admission, transfer and discharge events.")
-@dp.expect_or_drop("adt_has_ids", "event_id IS NOT NULL AND patient_id IS NOT NULL AND event_ts IS NOT NULL")
+@dp.expect_or_drop("adt_has_ids", "event_id IS NOT NULL AND patient_id IS NOT NULL AND encounter_id IS NOT NULL AND event_ts IS NOT NULL")
 def bronze_adt():
     return autoload(f"{ROOT}/adt", adt_schema)
 
 
 @dp.table(name="bronze_chief_complaints", comment="Raw ED chief-complaint text events.")
-@dp.expect_or_drop("complaint_has_ids", "event_id IS NOT NULL AND patient_id IS NOT NULL AND event_ts IS NOT NULL")
+@dp.expect_or_drop("complaint_has_ids", "event_id IS NOT NULL AND patient_id IS NOT NULL AND encounter_id IS NOT NULL AND event_ts IS NOT NULL")
 def bronze_chief_complaints():
     return autoload(f"{ROOT}/chief_complaints", chief_schema)
