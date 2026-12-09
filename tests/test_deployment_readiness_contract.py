@@ -234,7 +234,7 @@ class DeployGuardTests(unittest.TestCase):
         self.assertIn("484367296292508", sync)
         self.assertIn("CareFlow360 Daily Incremental Pipeline", sync)
 
-    def test_careflow_schedule_is_the_only_live_schedule(self):
+    def test_careflow_schedule_is_enabled_and_documented(self):
         import yaml
 
         job = yaml.safe_load((ROOT / "resources/03_jobs.yml").read_text())
@@ -242,11 +242,10 @@ class DeployGuardTests(unittest.TestCase):
         self.assertEqual(schedule["quartz_cron_expression"], "0 0 2 * * ?")
         self.assertEqual(schedule["timezone_id"], "UTC")
         self.assertEqual(schedule["pause_status"], "UNPAUSED")
-        # Documented stagger: JohnSnow and Retail schedules are PAUSED, so
-        # this 02:00 UTC run is the only live schedule across the three
-        # projects. If that ever changes, update this test and the runbook.
         sync = (ROOT / "docs/DATABRICKS_WORKSPACE_SYNC.md").read_text()
-        self.assertIn("only live schedule", sync)
+        self.assertIn("CareFlow360 runs daily at 02:00 UTC", sync)
+        self.assertIn("Retail AI runs at 10 p.m.", sync)
+        self.assertIn("runs at midnight America/Chicago", sync)
 
     def test_quickstart_sql_is_marked_quickstart_only(self):
         for path in ("sql/00_setup.sql", "sql/validation.sql"):
