@@ -55,7 +55,7 @@ variables:
 # This dashboard has an existing standalone Workspace instance.
 sync:
   exclude:
-    - dashboards/careflow_hospital_operations.lvdash.json
+    - dashboards/careflow_hospital_operations.json
 
 targets:
   dev:
