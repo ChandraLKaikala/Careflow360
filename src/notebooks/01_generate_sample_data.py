@@ -152,29 +152,33 @@ BED_POOLS = {
 
 
 def open_beds_sql(table_name, cutoff):
-    """Occupied-bed query: rank ALL ADT events first, filter beds second.
+    """Rank recent ADT events and reserve beds only for open encounters.
 
-    ROW_NUMBER must run over every event of an encounter — including
-    A03_DISCHARGE rows, whose bed_id is NULL — BEFORE any occupied-bed
-    filtering. Pre-filtering rows inside the ranking subquery (for example
-    dropping NULL-bed discharge rows or events older than the cutoff)
-    promotes an earlier admit/transfer row to "latest event" for
-    discharged encounters and locks their beds as occupied forever. The
-    occupied-bed filters apply only to each encounter's ranked latest row
-    (rn = 1): not discharged, still holds a bed, and recent enough.
+    An event older than the cutoff cannot win the descending timestamp
+    ranking or reserve a bed. Filter those rows before the window so the
+    nightly allocator does not sort the entire history. Keep discharges in
+    the window even though their bed_id is NULL, and prefer a discharge
+    over a transfer or admission when timestamps tie.
     """
     return f"""
         SELECT DISTINCT bed_id AS bed FROM (
             SELECT patient_id, encounter_id, bed_id, event_type, event_ts,
                    ROW_NUMBER() OVER (
                        PARTITION BY patient_id, encounter_id
-                       ORDER BY event_ts DESC
+                       ORDER BY event_ts DESC,
+                                CASE event_type
+                                    WHEN 'A03_DISCHARGE' THEN 3
+                                    WHEN 'A02_TRANSFER' THEN 2
+                                    WHEN 'A01_ADMIT' THEN 1
+                                    ELSE 0
+                                END DESC,
+                                event_id DESC
                    ) AS rn
             FROM {table_name}
+            WHERE event_ts >= TIMESTAMP '{cutoff}'
         ) WHERE rn = 1
           AND event_type != 'A03_DISCHARGE'
           AND bed_id IS NOT NULL
-          AND event_ts >= TIMESTAMP '{cutoff}'
         """
 
 
@@ -265,7 +269,8 @@ def iso(ts):
 def write_jsonl(path, records):
     payload = "\n".join(json.dumps(record, separators=(",", ":")) for record in records) + "\n"
     # Never overwrite Auto Loader landing files, including after interrupted replays.
-    dbutils.fs.put(path, payload, False)
+    if not dbutils.fs.put(path, payload, False):
+        raise IOError(f"Could not stage batch: {path}")
 
 
 def synthetic_triage(age):
@@ -478,7 +483,7 @@ for batch_idx in range(num_batches):
     summary["adt"] += len(adt_rows)
     summary["chief_complaints"] += len(chief_rows)
 
-    print(f"Published micro-batch {batch_idx + 1}/{num_batches}: {batch_name}")
+    print(f"Staged micro-batch {batch_idx + 1}/{num_batches}: {batch_name}")
     if seconds_between_batches > 0 and batch_idx < num_batches - 1:
         time.sleep(seconds_between_batches)
 
@@ -488,10 +493,11 @@ for batch_idx in range(num_batches):
 # reject loudly instead of silently ingesting a partial batch.
 for stream_name in ["adt", "triage", "vitals", "chief_complaints"]:
     for entry in dbutils.fs.ls(f"{staging_root}/{stream_name}"):
-        dbutils.fs.mv(
+        if not dbutils.fs.mv(
             f"{staging_root}/{stream_name}/{entry.name}",
             f"{events_root}/{stream_name}/{entry.name}",
-        )
+        ):
+            raise IOError(f"Could not publish {stream_name} batch: {entry.name}")
 dbutils.fs.rm(staging_root, True)
 
 manifest = {
@@ -503,8 +509,11 @@ manifest = {
     "rows": summary,
     "disclaimer": "Synthetic portfolio data. Not clinically validated.",
 }
-dbutils.fs.put(f"{manifest_dir}/{run_id}.json", json.dumps(manifest, indent=2), False)
-dbutils.fs.put(f"{base}/source_manifest.json", json.dumps(manifest, indent=2), True)
+manifest_content = json.dumps(manifest, indent=2)
+if not dbutils.fs.put(f"{manifest_dir}/{run_id}.json", manifest_content, False):
+    raise IOError(f"Could not commit manifest for run {run_id}")
+if not dbutils.fs.put(f"{base}/source_manifest.json", manifest_content, True):
+    raise IOError(f"Could not update the latest manifest for run {run_id}")
 
 # Publish the exact run identity to the downstream validation task. Without
 # this, a job can succeed while repeatedly refreshing the same patient IDs.

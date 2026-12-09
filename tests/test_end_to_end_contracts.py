@@ -214,6 +214,35 @@ class GeneratorOutputTests(unittest.TestCase):
             execute_code(GENERATOR, FakeSpark(), FakeDbutils(self.settings("partial01"), fs))
         self.assertEqual(fs.files[saved], '{"event_id":"existing"}\\n')
 
+    def test_false_filesystem_results_do_not_report_success(self):
+        class FailingFs(FakeFs):
+            def __init__(self, failure):
+                super().__init__()
+                self.failure = failure
+
+            def put(self, path, content, overwrite=False):
+                if ((self.failure == "stage" and "/_staging/" in path)
+                        or (self.failure == "manifest" and "/manifests/" in path)):
+                    return False
+                return super().put(path, content, overwrite)
+
+            def mv(self, src, dst):
+                if self.failure == "publish":
+                    return False
+                return super().mv(src, dst)
+
+        for failure, message in (("stage", "stage batch"), ("publish", "publish"),
+                                 ("manifest", "commit manifest")):
+            with self.subTest(failure=failure):
+                fs = FailingFs(failure)
+                job = FakeDbutils(self.settings("fs-failure"), fs)
+                with self.assertRaisesRegex(IOError, message):
+                    execute_code(GENERATOR, FakeSpark(), job)
+                self.assertEqual(job.jobs.taskValues.values, {})
+                self.assertFalse(any("/manifests/" in path for path in fs.files))
+                if failure == "publish":
+                    self.assertTrue(any("/_staging/" in path for path in fs.files))
+
     def test_larger_microbatch_replay_never_future_dates_events(self):
         fs = FakeFs()
         execute_code(GENERATOR, FakeSpark(),
