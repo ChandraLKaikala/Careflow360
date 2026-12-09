@@ -1,0 +1,928 @@
+{
+  "datasets": [
+    {
+      "name": "patient_arrivals",
+      "displayName": "Patient Arrivals",
+      "config": {
+        "source": "workspace.careflow360.silver_triage",
+        "measures": [
+          {
+            "name": "distinct_patients",
+            "expr": "COUNT(DISTINCT patient_id)"
+          },
+          {
+            "name": "encounters",
+            "expr": "COUNT(1)"
+          }
+        ],
+        "version": "1.1",
+        "comment": "Daily ED arrival volumes and hour-of-day patterns from the silver triage events (synthetic demo data).",
+        "dimensions": [
+          {
+            "name": "arrival_date",
+            "expr": "arrival_date"
+          },
+          {
+            "name": "arrival_hour",
+            "expr": "arrival_hour"
+          }
+        ]
+      }
+    },
+    {
+      "name": "prediction_distribution",
+      "displayName": "Triage Predictions",
+      "config": {
+        "source": "workspace.careflow360_gold.triage_predictions",
+        "measures": [
+          {
+            "name": "patients",
+            "expr": "COUNT(DISTINCT patient_id)"
+          }
+        ],
+        "version": "1.1",
+        "comment": "Live patient-level triage acuity predictions, one row per patient, insert-only growth (synthetic demo data).",
+        "dimensions": [
+          {
+            "name": "predicted_acuity",
+            "expr": "predicted_triage_acuity"
+          }
+        ]
+      }
+    },
+    {
+      "name": "kpi_snapshot",
+      "displayName": "Hospital KPIs",
+      "config": {
+        "source": "workspace.careflow360_gold.hospital_command_center",
+        "measures": [
+          {
+            "name": "active_patients",
+            "expr": "SUM(active_patients)"
+          },
+          {
+            "name": "ed_patients",
+            "expr": "SUM(ed_patients)"
+          },
+          {
+            "name": "icu_patients",
+            "expr": "SUM(icu_patients)"
+          },
+          {
+            "name": "alert_patients",
+            "expr": "SUM(operational_alert_patients)"
+          },
+          {
+            "name": "avg_triage_acuity_active",
+            "expr": "AVG(avg_triage_acuity_active)"
+          }
+        ],
+        "version": "1.1",
+        "comment": "Command-center KPI snapshot for the CareFlow360 operations dashboard (synthetic demo data).",
+        "dimensions": [
+          {
+            "name": "snapshot_ts",
+            "expr": "snapshot_ts"
+          }
+        ]
+      }
+    },
+    {
+      "name": "department_census",
+      "displayName": "Department Census",
+      "config": {
+        "source": "workspace.careflow360_gold.patient_360",
+        "measures": [
+          {
+            "name": "patients",
+            "expr": "COUNT(1)"
+          },
+          {
+            "name": "alert_patients",
+            "expr": "SUM(CASE WHEN latest_operational_alert_flag THEN 1 ELSE 0 END)"
+          }
+        ],
+        "filter": "is_currently_admitted = true",
+        "version": "1.1",
+        "comment": "Current admitted-patient census and operational alert counts by department (synthetic demo data).",
+        "dimensions": [
+          {
+            "name": "current_department",
+            "expr": "current_department"
+          }
+        ]
+      }
+    },
+    {
+      "name": "model_quality",
+      "displayName": "Model Quality",
+      "config": {
+        "source": "workspace.careflow360_gold.triage_model_quality",
+        "measures": [
+          {
+            "name": "patients",
+            "expr": "COUNT(1)"
+          },
+          {
+            "name": "agreement_pct",
+            "expr": "100.0 * AVG(correct)"
+          }
+        ],
+        "version": "1.1",
+        "comment": "Predicted vs actual triage acuity agreement for the live model (includes in-sample patients; notebook 09 covers holdout-only evaluation).",
+        "dimensions": [
+          {
+            "name": "actual_acuity",
+            "expr": "actual_triage_acuity"
+          },
+          {
+            "name": "predicted_acuity",
+            "expr": "predicted_triage_acuity"
+          }
+        ]
+      }
+    },
+    {
+      "name": "complaint_mix",
+      "displayName": "Complaint Mix",
+      "config": {
+        "source": "SELECT p.patient_id,\n       p.chief_complaint_clean,\n       c.clinical_category\nFROM workspace.careflow360_gold.patient_360 p LEFT JOIN workspace.careflow360_gold.chief_complaint_categories c\n  ON p.chief_complaint_clean = c.chief_complaint_clean\n",
+        "measures": [
+          {
+            "name": "patients",
+            "expr": "COUNT(1)"
+          }
+        ],
+        "version": "1.1",
+        "comment": "Patient volume by AI-classified clinical category of ED chief complaint (synthetic demo data).",
+        "dimensions": [
+          {
+            "name": "clinical_category",
+            "expr": "clinical_category"
+          }
+        ]
+      }
+    }
+  ],
+  "pages": [
+    {
+      "name": "ca43f7ae",
+      "displayName": "Page 1",
+      "layout": [
+        {
+          "widget": {
+            "name": "header",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## CareFlow360 — Hospital Operations\n",
+                "Synthetic demo data. The data pipeline inserts new patients and predictions daily at 02:00 UTC (insert-only upserts; daily volume may vary)."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_active_patients",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpi_snapshot",
+                  "fields": [
+                    {
+                      "name": "measure(active_patients)",
+                      "expression": "MEASURE(`active_patients`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Active Patients"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(active_patients)",
+                  "rowNumber": 0
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_ed_patients",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpi_snapshot",
+                  "fields": [
+                    {
+                      "name": "measure(ed_patients)",
+                      "expression": "MEASURE(`ed_patients`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "ED Patients"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(ed_patients)",
+                  "rowNumber": 0
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_icu_patients",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpi_snapshot",
+                  "fields": [
+                    {
+                      "name": "measure(icu_patients)",
+                      "expression": "MEASURE(`icu_patients`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "ICU Patients"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(icu_patients)",
+                  "rowNumber": 0
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 1,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_alert_patients",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpi_snapshot",
+                  "fields": [
+                    {
+                      "name": "measure(alert_patients)",
+                      "expression": "MEASURE(`alert_patients`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Patients with Vital Alerts"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(alert_patients)",
+                  "rowNumber": 0
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 1,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_avg_acuity",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpi_snapshot",
+                  "fields": [
+                    {
+                      "name": "measure(avg_triage_acuity_active)",
+                      "expression": "MEASURE(`avg_triage_acuity_active`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Avg Triage Acuity (Active)"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(avg_triage_acuity_active)",
+                  "rowNumber": 0
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 10,
+            "y": 1,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "daily_growth_trend",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "patient_arrivals",
+                  "fields": [
+                    {
+                      "name": "arrival_date",
+                      "expression": "`arrival_date`"
+                    },
+                    {
+                      "name": "measure(distinct_patients)",
+                      "expression": "MEASURE(`distinct_patients`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Daily Patient Growth (Actual Arrivals per Day)"
+              },
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "arrival_date",
+                  "displayName": "arrival_date",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(distinct_patients)",
+                  "displayName": "distinct_patients",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 8,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "predicted_acuity_distribution",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "prediction_distribution",
+                  "fields": [
+                    {
+                      "name": "predicted_acuity",
+                      "expression": "`predicted_acuity`"
+                    },
+                    {
+                      "name": "measure(patients)",
+                      "expression": "MEASURE(`patients`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Predicted Triage Acuity Distribution"
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "predicted_acuity",
+                  "displayName": "predicted_acuity",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(patients)",
+                  "displayName": "patients",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "predicted_acuity",
+                  "displayName": "predicted_acuity",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 4,
+            "width": 4,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "model_agreement",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "model_quality",
+                  "fields": [
+                    {
+                      "name": "measure(agreement_pct)",
+                      "expression": "MEASURE(`agreement_pct`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Model Agreement (%)"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(agreement_pct)",
+                  "rowNumber": 0
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 8,
+            "width": 3,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "confusion_matrix",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "model_quality",
+                  "fields": [
+                    {
+                      "name": "actual_acuity",
+                      "expression": "`actual_acuity`"
+                    },
+                    {
+                      "name": "predicted_acuity",
+                      "expression": "`predicted_acuity`"
+                    },
+                    {
+                      "name": "measure(patients)",
+                      "expression": "MEASURE(`patients`)"
+                    }
+                  ],
+                  "cubeGroupingSets": {
+                    "sets": [
+                      {
+                        "fieldNames": [
+                          "actual_acuity"
+                        ]
+                      },
+                      {
+                        "fieldNames": [
+                          "predicted_acuity"
+                        ]
+                      }
+                    ]
+                  },
+                  "disaggregated": false,
+                  "orders": [
+                    {
+                      "direction": "ASC",
+                      "expression": "`actual_acuity`"
+                    },
+                    {
+                      "direction": "ASC",
+                      "expression": "`predicted_acuity`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Confusion Matrix: Actual vs Predicted Acuity"
+              },
+              "version": 3,
+              "widgetType": "pivot",
+              "encodings": {
+                "rows": [
+                  {
+                    "fieldName": "actual_acuity"
+                  }
+                ],
+                "columns": [
+                  {
+                    "fieldName": "predicted_acuity"
+                  }
+                ],
+                "cell": {
+                  "type": "single-cell",
+                  "fieldName": "measure(patients)",
+                  "cellType": "text"
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 8,
+            "width": 5,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "arrivals_by_hour",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "patient_arrivals",
+                  "fields": [
+                    {
+                      "name": "arrival_hour",
+                      "expression": "`arrival_hour`"
+                    },
+                    {
+                      "name": "measure(distinct_patients)",
+                      "expression": "MEASURE(`distinct_patients`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "ED Arrivals by Hour of Day"
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "arrival_hour",
+                  "displayName": "arrival_hour",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(distinct_patients)",
+                  "displayName": "distinct_patients",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "arrival_hour",
+                  "displayName": "arrival_hour",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 8,
+            "width": 4,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "department_census",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "department_census",
+                  "fields": [
+                    {
+                      "name": "current_department",
+                      "expression": "`current_department`"
+                    },
+                    {
+                      "name": "measure(patients)",
+                      "expression": "MEASURE(`patients`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Admitted Patients by Department"
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "current_department",
+                  "displayName": "current_department",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(patients)",
+                  "displayName": "patients",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "current_department",
+                  "displayName": "current_department",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 12,
+            "width": 4,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "alerts_by_department",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "department_census",
+                  "fields": [
+                    {
+                      "name": "current_department",
+                      "expression": "`current_department`"
+                    },
+                    {
+                      "name": "measure(alert_patients)",
+                      "expression": "MEASURE(`alert_patients`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Operational Alerts by Department"
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "current_department",
+                  "displayName": "current_department",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(alert_patients)",
+                  "displayName": "alert_patients",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "current_department",
+                  "displayName": "current_department",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 12,
+            "width": 4,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "complaint_categories",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "complaint_mix",
+                  "fields": [
+                    {
+                      "name": "clinical_category",
+                      "expression": "`clinical_category`"
+                    },
+                    {
+                      "name": "measure(patients)",
+                      "expression": "MEASURE(`patients`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Chief Complaints by AI Clinical Category"
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "clinical_category",
+                  "displayName": "clinical_category",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(patients)",
+                  "displayName": "patients",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "clinical_category",
+                  "displayName": "clinical_category",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 12,
+            "width": 4,
+            "height": 4
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "visualizationColors": [
+        "#15AFDD",
+        "#2375A8",
+        "#52A870",
+        "#C85070",
+        "#C89930"
+      ],
+      "widgetHeaderAlignment": "LEFT"
+    },
+    "applyModeEnabled": false
+  }
+}
