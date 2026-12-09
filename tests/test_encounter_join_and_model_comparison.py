@@ -58,6 +58,12 @@ class GoldEncounterSafetyTests(unittest.TestCase):
         self.assertNotIn('.join(vitals, "patient_id", "left")', source)
         self.assertNotIn('.join(complaints, "patient_id", "left")', source)
 
+    def test_current_admissions_expire_with_the_synthetic_bed_reservation(self):
+        gold = GOLD.read_text(encoding="utf-8")
+        generator = (GOLD.parents[1] / "notebooks/01_generate_sample_data.py").read_text(encoding="utf-8")
+        self.assertIn('timedelta(hours=48)', generator)
+        self.assertIn('F.col("location_event_ts") >= F.expr("current_timestamp() - INTERVAL 48 HOURS")', gold)
+
     def test_live_alerts_are_from_current_admitted_encounter(self):
         source = GOLD.read_text(encoding="utf-8")
         tree = ast.parse(source)

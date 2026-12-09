@@ -104,7 +104,15 @@ def gold_patient_360():
             "left",
         )
         .drop("location_patient_id")
-        .withColumn("is_currently_admitted", F.coalesce(F.col("current_adt_event") != F.lit("A03_DISCHARGE"), F.lit(False)))
+        .withColumn(
+            "is_currently_admitted",
+            F.coalesce(
+                (F.col("current_adt_event") != F.lit("A03_DISCHARGE"))
+                # Match the generator's bed reservation window for synthetic encounters.
+                & (F.col("location_event_ts") >= F.expr("current_timestamp() - INTERVAL 48 HOURS")),
+                F.lit(False),
+            ),
+        )
     )
 
 
