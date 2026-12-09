@@ -1,5 +1,12 @@
 # CareFlow360 Changelog
 
+## [Unreleased] - Deploy guard, free target, quickstart SQL labels
+
+- **Deploy guard in code, not just docs:** `databricks.yml` now carries a DEPLOY GUARD comment naming the live job (`CareFlow360 Daily Incremental Pipeline`, 484367296292508) and pipeline (`dde7c33b-8715-4666-8f6b-ad2af0848966`) and forbidding an unbound `databricks bundle deploy`. Live job changes go through notebook 08 in dry-run mode first. A new `tests/test_deployment_readiness_contract.py` guard class asserts the guard text, the job/pipeline names, and the runbook cross-reference.
+- **Free target:** `databricks.yml` gains a `free` target mirroring `dev` (mode: development), for parity with the Retail bundle.
+- **Schedule stagger documented:** `docs/DATABRICKS_WORKSPACE_SYNC.md` now states the 02:00 UTC run is the only live schedule across the three projects (JohnSnow/Retail paused) and the 4-of-5 concurrent-task worst case.
+- **Stale SQL labelled, not rewritten:** `sql/00_setup.sql` and `sql/validation.sql` are quickstart-only files for the single-schema `careflow360_dev` layout, not the DAB split layout; headers now say so and point at notebook 06_validate for the DAB layout.
+
 ## [2026-11-03] - External P0-P1 Audit Fixes: Champion Guard, Coverage Check, Current View
 
 - **Champion-comparison release policy (P0/P1):** `04_train_triage_model` no longer unconditionally promotes a newly registered model to `Champion`. It fetches the prior Champion's macro-F1, promotes the candidate only if it meets or beats the incumbent, and otherwise leaves the alias unchanged with a warning.
