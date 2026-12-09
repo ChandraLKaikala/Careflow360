@@ -63,11 +63,14 @@ TABLES = [
 
 # MAGIC %md
 # MAGIC **Cell 2:** For each table that exists, run OPTIMIZE, then VACUUM RETAIN
-# MAGIC 168 HOURS, then count rows. A missing table is skipped and reported, not
+# MAGIC 168 HOURS, optionally reporting exact row counts. A missing table is skipped and reported, not
 # MAGIC silently treated as maintained. No .cache()/.persist() calls: Databricks
 # MAGIC serverless rejects them.
 
 # COMMAND ----------
+
+dbutils.widgets.dropdown("report_row_counts", "false", ["false", "true"], "Report exact row counts")
+report_row_counts = dbutils.widgets.get("report_row_counts") == "true"
 
 maintained = []
 skipped = []
@@ -78,9 +81,12 @@ for table_fqn in TABLES:
         continue
     spark.sql(f"OPTIMIZE {table_fqn}")
     spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS")
-    row_count = spark.table(table_fqn).count()
-    maintained.append((table_fqn, int(row_count)))
-    print(f"MAINTAINED: {table_fqn} rows={row_count:,}")
+    maintained.append(table_fqn)
+    if report_row_counts:
+        row_count = spark.table(table_fqn).count()
+        print(f"MAINTAINED: {table_fqn} rows={row_count:,}")
+    else:
+        print(f"MAINTAINED: {table_fqn}")
 
 # COMMAND ----------
 
