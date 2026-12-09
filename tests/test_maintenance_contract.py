@@ -1,0 +1,227 @@
+"""Delta maintenance contracts for CareFlow360 (offline, no Spark).
+
+Covers sql/maintenance.sql, src/notebooks/10_maintenance.py, the 7th job
+task in resources/03_jobs.yml, and the guarded in-place upgrade in
+src/notebooks/08_upgrade_existing_daily_job.py. A Databricks workspace run
+is still required to prove OPTIMIZE/VACUUM against the live tables.
+"""
+import ast
+import copy
+import pathlib
+import posixpath
+import re
+import unittest
+
+import yaml
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SQL = ROOT / "sql/maintenance.sql"
+NOTEBOOK = ROOT / "src/notebooks/10_maintenance.py"
+JOB_YML = ROOT / "resources/03_jobs.yml"
+UPGRADER = ROOT / "src/notebooks/08_upgrade_existing_daily_job.py"
+PIPELINE_ID = "dde7c33b-8715-4666-8f6b-ad2af0848966"
+
+# The 12 owned Delta-backed tables: 9 SDP streaming tables in the pipeline
+# working schema plus 3 physical Delta tables in the gold presentation
+# schema. Materialized views and presentation views are excluded by design.
+EXPECTED_TABLES = {
+    "workspace.careflow360.bronze_triage",
+    "workspace.careflow360.bronze_vitals",
+    "workspace.careflow360.bronze_adt",
+    "workspace.careflow360.bronze_chief_complaints",
+    "workspace.careflow360.silver_triage",
+    "workspace.careflow360.silver_vitals",
+    "workspace.careflow360.silver_adt",
+    "workspace.careflow360.silver_chief_complaints",
+    "workspace.careflow360.silver_patient_location_history",
+    "workspace.careflow360_gold.triage_predictions",
+    "workspace.careflow360_gold.policy_chunks",
+    "workspace.careflow360_gold.chief_complaint_categories",
+}
+
+EXCLUDED_MATERIALIZED_VIEWS = {
+    "gold_patient_360",
+    "gold_hospital_command_center",
+    "gold_department_hourly",
+    "gold_live_alerts",
+    "gold_triage_training",
+    "silver_triage_quarantine",
+}
+
+
+def statement_lines(text, keyword):
+    return [line.strip() for line in text.splitlines()
+            if line.strip().startswith(keyword)]
+
+
+def load_make_plan():
+    tree = ast.parse(UPGRADER.read_text(encoding="utf-8"))
+    target = next(n for n in tree.body
+                  if isinstance(n, ast.FunctionDef) and n.name == "make_plan")
+    global_vars = {
+        "copy": copy, "posixpath": posixpath, "PIPELINE_ID": PIPELINE_ID,
+        "JOB_NAME": "CareFlow360 Daily Incremental Pipeline",
+        "CRON": "0 0 2 * * ?",
+        "SCHEMA": "careflow360",
+        "GOLD": "careflow360_gold",
+    }
+    exec(compile(ast.Module(body=[target], type_ignores=[]),
+                 str(UPGRADER), "exec"), global_vars)
+    return global_vars["make_plan"]
+
+
+class MaintenanceSqlTests(unittest.TestCase):
+    def test_maintenance_sql_covers_12_tables_with_retain_168_hours(self):
+        text = SQL.read_text(encoding="utf-8")
+        optimize = statement_lines(text, "OPTIMIZE")
+        vacuum = statement_lines(text, "VACUUM")
+        self.assertEqual(len(optimize), 12, optimize)
+        self.assertEqual(len(vacuum), 12, vacuum)
+        for line in vacuum:
+            self.assertIn("RETAIN 168 HOURS", line, line)
+        self.assertNotIn("RETAIN 7 DAYS", text)
+        self.assertNotIn("7 DAYS", text)
+        tables = {line.split()[1].rstrip(";") for line in optimize}
+        self.assertEqual(tables, EXPECTED_TABLES)
+        vacuum_tables = {line.split()[1].rstrip(";") for line in vacuum}
+        self.assertEqual(vacuum_tables, EXPECTED_TABLES)
+
+    def test_maintenance_sql_documents_excluded_views(self):
+        text = SQL.read_text(encoding="utf-8")
+        self.assertIn("Materialized views", text)
+        self.assertIn("Presentation views", text)
+        for view in EXCLUDED_MATERIALIZED_VIEWS:
+            self.assertNotIn(view, set(
+                line.split()[1].rstrip(";")
+                for line in statement_lines(text, "OPTIMIZE")))
+
+
+class MaintenanceNotebookTests(unittest.TestCase):
+    def test_notebook_tables_match_sql_and_use_retain_168_hours(self):
+        text = NOTEBOOK.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("# Databricks notebook source"))
+        self.assertNotIn("RETAIN 7 DAYS", text)
+        self.assertNotIn("7 DAYS", text)
+        self.assertIn("VACUUM {table_fqn} RETAIN 168 HOURS", text)
+        # TABLES list entries are f"{PIPELINE}.<name>" / f"{GOLD}.<name>".
+        gold = {f"careflow360_gold.{n}" for n in
+                re.findall(r'f"\{GOLD\}\.([a-z_]+)"', text)}
+        pipeline = {f"workspace.careflow360.{n}" for n in
+                    re.findall(r'f"\{PIPELINE\}\.([a-z_]+)"', text)}
+        tables = pipeline | {f"workspace.{g}" for g in gold}
+        self.assertEqual(tables, EXPECTED_TABLES)
+        for view in EXCLUDED_MATERIALIZED_VIEWS:
+            self.assertNotIn(view, text.split("TABLES = [")[1].split("]")[0])
+        self.assertIn("MAINTAINED", text)
+        self.assertIn("SKIPPED (missing)", text)
+        self.assertIn("spark.conf.set(\"spark.sql.session.timeZone\", \"UTC\")", text)
+
+    def test_notebook_python_parses(self):
+        # Strip Databricks magic/comment lines, then AST-parse the code.
+        code = "\n".join(
+            line for line in NOTEBOOK.read_text(encoding="utf-8").splitlines()
+            if not line.lstrip().startswith("# MAGIC"))
+        ast.parse(code, filename=str(NOTEBOOK))
+
+
+class MaintenanceJobTests(unittest.TestCase):
+    def test_job_has_seventh_maintenance_task_after_validate(self):
+        cfg = yaml.safe_load(JOB_YML.read_text(encoding="utf-8"))
+        job = cfg["resources"]["jobs"]["careflow360_job"]
+        tasks = job["tasks"]
+        self.assertEqual(len(tasks), 7)
+        by_key = {t["task_key"]: t for t in tasks}
+        self.assertEqual(len(by_key), len(tasks))
+        maintenance = by_key["maintenance"]
+        self.assertEqual(tasks[-1]["task_key"], "maintenance")
+        self.assertEqual(maintenance["depends_on"],
+                         [{"task_key": "validate_project"}])
+        self.assertEqual(maintenance["max_retries"], 0)
+        notebook_task = maintenance["notebook_task"]
+        self.assertEqual(notebook_task["notebook_path"],
+                         "../src/notebooks/10_maintenance.py")
+        self.assertEqual(notebook_task["base_parameters"]["catalog"],
+                         "${var.catalog}")
+        self.assertEqual(notebook_task["base_parameters"]["pipeline_schema"],
+                         "${resources.schemas.pipeline_schema.name}")
+        self.assertEqual(notebook_task["base_parameters"]["gold_schema"],
+                         "${resources.schemas.gold_schema.name}")
+        self.assertEqual(job["max_concurrent_runs"], 1)
+        self.assertEqual(job["schedule"]["pause_status"], "UNPAUSED")
+
+
+class MaintenanceUpgradePlanTests(unittest.TestCase):
+    def _paths(self):
+        return {stem + ".py": "/Workspace/Users/demo/Careflow360/src/notebooks/" + stem
+                for stem in ["01_generate_sample_data", "03_create_views",
+                             "04_train_triage_model", "05_create_policy_docs",
+                             "06_validate", "10_maintenance"]}
+
+    def _old_tasks(self, keys=("generate_daily_patients", "refresh_pipeline",
+                               "create_presentation_views", "train_ml_model",
+                               "create_policy_docs", "validate_project")):
+        tasks = [
+            {"task_key": "generate_daily_patients", "timeout_seconds": 1800,
+             "notebook_task": {"notebook_path": "/old/generator",
+                               "base_parameters": {"num_patients": "100"}}},
+            {"task_key": "refresh_pipeline",
+             "pipeline_task": {"pipeline_id": PIPELINE_ID, "full_refresh": True},
+             "depends_on": [{"task_key": "generate_daily_patients"}]},
+            {"task_key": "create_presentation_views", "timeout_seconds": 600,
+             "depends_on": [{"task_key": "refresh_pipeline"}],
+             "notebook_task": {"notebook_path": "/old/views", "base_parameters": {}}},
+            {"task_key": "train_ml_model", "timeout_seconds": 1200,
+             "depends_on": [{"task_key": "create_presentation_views"}],
+             "notebook_task": {"notebook_path": "/old/ml",
+                               "base_parameters": {
+                                   "experiment_path": "/Users/demo/careflow360/triage_experiment",
+                                   "model_name": "triage_acuity_model"}}},
+        ]
+        if "create_policy_docs" in keys:
+            tasks.append({"task_key": "create_policy_docs",
+                          "depends_on": [{"task_key": "create_presentation_views"}],
+                          "notebook_task": {"notebook_path": "/old/policy",
+                                            "base_parameters": {}}})
+        if "validate_project" in keys:
+            tasks.append({"task_key": "validate_project",
+                          "depends_on": [{"task_key": "create_policy_docs"},
+                                         {"task_key": "train_ml_model"}],
+                          "notebook_task": {"notebook_path": "/old/validate",
+                                            "base_parameters": {}}})
+        return tasks
+
+    def test_upgrader_adds_maintenance_after_validate_and_is_idempotent(self):
+        planner = load_make_plan()
+        for start in (self._old_tasks(keys=("generate_daily_patients",
+                                            "refresh_pipeline",
+                                            "create_presentation_views",
+                                            "train_ml_model")),
+                      self._old_tasks()):
+            plan = planner(start, self._paths())
+            self.assertEqual(len(plan), 7)
+            tasks = {t["task_key"]: t for t in plan}
+            self.assertEqual(tasks["maintenance"]["depends_on"],
+                             [{"task_key": "validate_project"}])
+            self.assertIn("10_maintenance",
+                          tasks["maintenance"]["notebook_task"]["notebook_path"])
+            self.assertTrue(
+                tasks["maintenance"]["notebook_task"]["notebook_path"]
+                .endswith("10_maintenance"),
+                "Databricks notebook paths carry no .py extension")
+            self.assertEqual(
+                tasks["maintenance"]["notebook_task"]["base_parameters"],
+                {"catalog": "workspace", "pipeline_schema": "careflow360",
+                 "gold_schema": "careflow360_gold"})
+            self.assertEqual(plan[-1]["task_key"], "maintenance")
+            self.assertEqual(planner(plan, self._paths()), plan,
+                             "Rerunning the upgrade must not add tasks")
+
+    def test_upgrader_checks_maintenance_notebook_markers(self):
+        source = UPGRADER.read_text(encoding="utf-8")
+        self.assertIn('"10_maintenance.py": [', source)
+        self.assertIn('"RETAIN 168 HOURS"', source)
+        self.assertIn("(4, 6, 7)", source)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
