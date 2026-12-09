@@ -67,3 +67,18 @@ targets:
     # above) — use notebook 08 for the existing job instead.
     workspace:
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+
+  ci:
+    mode: production
+    git:
+      branch: main
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    resources:
+      jobs:
+        careflow360_job:
+          name: CareFlow360 Daily Incremental Pipeline
+      pipelines:
+        hospital_pipeline:
+          name: CareFlow360_DAB_Pipeline
+          development: false

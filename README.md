@@ -148,3 +148,7 @@ The notebook sources in this repository are the GitHub source of truth; the live
 ---
 
 For detailed changes, see [CHANGELOG.md](CHANGELOG.md)
+
+## GitHub Actions deployment
+
+See the [Databricks deployment runbook](docs/DATABRICKS_CI_CD.md) for bundle adoption and automated deployment from `main`.

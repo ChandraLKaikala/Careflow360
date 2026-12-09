@@ -191,19 +191,19 @@ class DeployGuardTests(unittest.TestCase):
     job is CareFlow360 Daily Incremental Pipeline (484367296292508) with the
     existing pipeline dde7c33b-8715-4666-8f6b-ad2af0848966. An unbound deploy
     creates duplicate resources and can exceed Free Edition quotas. The
-    only supported path for live job changes is notebook 08 in dry-run
-    mode first; see docs/DATABRICKS_WORKSPACE_SYNC.md.
+    CI uses the production-mode ci target after adopting the live resources.
+    Before adoption, notebook 08 remains the guarded live upgrade path.
     """
 
-    def test_bundle_declares_dev_and_free_targets(self):
+    def test_bundle_declares_development_and_ci_targets(self):
         import yaml
 
         bundle = yaml.safe_load((ROOT / "databricks.yml").read_text())
         targets = bundle["targets"]
-        self.assertEqual(set(targets), {"dev", "free"})
+        self.assertEqual(set(targets), {"dev", "free", "ci"})
         self.assertTrue(targets["dev"]["default"])
-        for target in targets.values():
-            self.assertEqual(target["mode"], "development")
+        for name, target in targets.items():
+            self.assertEqual(target["mode"], "production" if name == "ci" else "development")
             self.assertIn(".bundle/${bundle.name}/${bundle.target}",
                           target["workspace"]["root_path"])
 
