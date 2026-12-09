@@ -28,4 +28,7 @@ resources:
   experiments:
     triage_experiment:
       name: /Workspace/Users/${workspace.current_user.userName}/careflow360/triage_experiment
-      description: MLflow experiment for CareFlow360 synthetic ED triage classification.
+      # MLflow experiment for CareFlow360 synthetic ED triage classification.
+      # Kept as a comment on purpose: the DAB experiments schema accepts
+      # `name` but rejects a `description` field ("unknown field
+      # `description`"), which breaks `databricks bundle validate`.
