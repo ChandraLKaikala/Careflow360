@@ -370,12 +370,13 @@ class BundleContractTests(unittest.TestCase):
         self.assertEqual(job["schedule"]["pause_status"], "UNPAUSED")
         self.assertEqual(job["max_concurrent_runs"], 1)
         tasks = job["tasks"]
-        self.assertEqual(len(tasks), 6)
+        self.assertEqual(len(tasks), 7)
         by_key = {t["task_key"]: t for t in tasks}
         self.assertEqual(len(by_key), len(tasks))
         self.assertEqual(set(by_key), {
             "generate_sample_events", "refresh_lakehouse", "create_presentation_views",
             "create_policy_docs", "train_triage_model", "validate_project",
+            "maintenance",
         })
         for key, task in by_key.items():
             for dep in task.get("depends_on", []):

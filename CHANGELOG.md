@@ -1,5 +1,12 @@
 # CareFlow360 Changelog
 
+## [Unreleased] - Delta maintenance as a seventh job task
+
+- **New maintenance task:** `sql/maintenance.sql` + `src/notebooks/10_maintenance.py` run OPTIMIZE + `VACUUM RETAIN 168 HOURS` (never a DAYS interval — Databricks VACUUM only accepts a HOURS interval) on 12 owned Delta-backed tables: 9 SDP streaming tables in the pipeline working schema and 3 physical gold tables (`triage_predictions`, `policy_chunks`, `chief_complaint_categories`). Materialized views are excluded — they are recomputed by the pipeline refresh and are pipeline-managed. Added as the 7th sequential task in `resources/03_jobs.yml`, after `validate_project`.
+- **Guarded live upgrade:** `src/notebooks/08_upgrade_existing_daily_job.py` now plans a 7-task job (accepts live 4/6/7-task jobs, idempotent) and checks `10_maintenance.py` markers in dry-run mode. Apply to the live job 484367296292508 only through this notebook, never with an unbound bundle deploy.
+- **Tests:** new `tests/test_maintenance_contract.py` (SQL/notebook/job/upgrader contracts, 12+12 statements, RETAIN 168 HOURS); `test_end_to_end_contracts` and `test_live_job_upgrade_plan` updated for 7 tasks.
+- **Dashboard:** no dashboard file is committed yet — exporting the canonical Command Center dashboard still needs a live Databricks export; a fabricated file must not be committed.
+
 ## [2026-11-03] - External P0-P1 Audit Fixes: Champion Guard, Coverage Check, Current View
 
 - **Champion-comparison release policy (P0/P1):** `04_train_triage_model` no longer unconditionally promotes a newly registered model to `Champion`. It fetches the prior Champion's macro-F1, promotes the candidate only if it meets or beats the incumbent, and otherwise leaves the alias unchanged with a warning.

@@ -1,6 +1,6 @@
 # CareFlow360 — Hospital Operations Analytics Platform
 
-> **Deployment notice (updated 2026-11-03):** The existing Databricks job `484367296292508` has been **upgraded in place** to the six-task configuration (append-only replay, split-schema ML references, richer validation, guarded Champion promotion) and validated end to end in the workspace; per `system.lakeflow.job_run_timeline` it has zero FAILED/TIMEDOUT/CANCELED/SKIPPED runs. Historical gaps on some earlier dates are documented in the runbook. Future changes must still follow [the workspace sync and validation runbook](docs/DATABRICKS_WORKSPACE_SYNC.md); an unbound DAB deploy can create duplicate jobs/pipelines in quota-limited Free Edition. Keep this demo synthetic/public only — never load real patient PHI.
+> **Deployment notice (updated 2026-11-03):** The existing Databricks job `484367296292508` has been **upgraded in place** to the six-task configuration (append-only replay, split-schema ML references, richer validation, guarded Champion promotion) and validated end to end in the workspace; per `system.lakeflow.job_run_timeline` it has zero FAILED/TIMEDOUT/CANCELED/SKIPPED runs. The bundle now defines a **seventh task, Delta maintenance** (`10_maintenance.py`, OPTIMIZE + `VACUUM RETAIN 168 HOURS` on 12 owned Delta tables) — apply it to the live job with notebook 08, never with an unbound bundle deploy. Historical gaps on some earlier dates are documented in the runbook. Future changes must still follow [the workspace sync and validation runbook](docs/DATABRICKS_WORKSPACE_SYNC.md); an unbound DAB deploy can create duplicate jobs/pipelines in quota-limited Free Edition. Keep this demo synthetic/public only — never load real patient PHI.
 
 **End-to-end output acceptance checklist:** [Live workspace verification and CI scope](docs/END_TO_END_VERIFICATION.md).
 
@@ -83,6 +83,7 @@ and it must use only synthetic/public data, never patient PHI.
 ### 6. Dashboards — Hospital Command Center
 - Canonical **CareFlow360 Hospital Command Center**: 3 pages, 29 widgets, 18 SQL datasets — overview, Operations & Freshness (job-run coverage, source-timestamp ages, pipeline freshness), and Quality & Model Monitoring. The lightweight **CareFlow360 Hospital Operations Dashboard** (1 page, 14 widgets, 6 datasets) is a companion summary view.
 - Dashboard revisions are managed inside Databricks, not by this DAB source.
+- No dashboard file is committed in this repository yet: exporting the canonical Command Center dashboard to `dashboards/` still needs a live Databricks export, and a fabricated dashboard file must not be committed. See the maintenance PR description.
 - Published with embedded credentials
 
 ## Engineering review and Free Edition limitations
@@ -93,7 +94,7 @@ See [the notebook-by-notebook Free Edition audit](docs/FREE_EDITION_NOTEBOOK_AUD
 - `databricks.yml`: Main bundle config (schema=careflow360)
 - `resources/01_uc.yml`: Unity Catalog schemas (4 schemas)
 - `resources/02_pipeline.yml`: SDP pipeline definition
-- `resources/03_jobs.yml`: Job orchestration (view creation, ML training, policy docs)
+- `resources/03_jobs.yml`: Job orchestration (view creation, ML training, policy docs, validation, Delta maintenance — 7 tasks)
 
 ## UC Governance
 - Tags: `domain=healthcare`, `layer=bronze/silver/gold`, `classification=raw/cleansed/analytics`
@@ -103,7 +104,7 @@ See [the notebook-by-notebook Free Edition audit](docs/FREE_EDITION_NOTEBOOK_AUD
 Careflow360/
 ├── databricks.yml              # Main DAB config
 ├── QUICKSTART.md               # Unified-quickstart walkthrough (careflow360_dev)
-├── resources/                  # DAB resources (UC schemas, pipeline, 6-task job)
+├── resources/                  # DAB resources (UC schemas, pipeline, 7-task job)
 ├── src/
 │   ├── pipelines/              # 01_bronze / 02_silver / 03_gold pipeline sources
 │   └── notebooks/              # 00_preflight … 09_compare_free_edition_models
@@ -132,12 +133,13 @@ Portfolio/demo project. All data is synthetic.
 ### Automated Data Growth (after deploying updated GitHub code)
 
 - **Schedule defined in GitHub:** Daily at 2:00 AM UTC
-- **Existing Databricks job ID:** `484367296292508` — upgraded in place to the six-task configuration (verified 2026-11-03)
+- **Existing Databricks job ID:** `484367296292508` — upgraded in place to the six-task configuration (verified 2026-11-03); a seventh maintenance task is defined in the bundle and applied to the live job with notebook 08 (see below)
+- **Maintenance:** a seventh sequential task runs `10_maintenance.py` after validation — OPTIMIZE + `VACUUM RETAIN 168 HOURS` on 12 owned Delta tables (9 SDP streaming tables + 3 gold physical tables). Materialized views are excluded: they are recomputed by the pipeline refresh and are pipeline-managed. Never write a DAYS interval — Databricks VACUUM only accepts a HOURS interval.
 - **New patient count per scheduled run:** a random 50–150 patients (`num_patients: "random"`; the generator notebook resolves it within its unchanged 50–2000 guard and publishes the actual count through the run manifest and job task values)
 - **Unique keys:** `P<job_run_id>-<patient_number>` for every new batch, preventing reuse of legacy patient IDs
 - **Ingestion:** append-only JSON landing files; Bronze and Silver retain events; Patient 360 materialized view gains a row for every unseen patient ID
 - **ML predictions:** insert-only Delta MERGE, preserving existing patient predictions and inserting one for each new patient
-- **Validation:** the six-task job reads the immutable per-run manifest, verifies every event stream's row counts through Bronze and Silver, and requires exactly the run's actual new-patient count in Gold Patient 360 and predictions
+- **Validation:** the seven-task job reads the immutable per-run manifest, verifies every event stream's row counts through Bronze and Silver, and requires exactly the run's actual new-patient count in Gold Patient 360 and predictions
 
 **Live status (verified 2026-11-03):** the workspace job was upgraded in place to six tasks and validated end to end; Gold Patient 360 and predictions both reached 1,000 patients across 600→700→800→900→1000 daily increments, all insert-only (zero updates or deletes).
 

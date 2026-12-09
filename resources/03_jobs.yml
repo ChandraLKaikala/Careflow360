@@ -94,3 +94,14 @@ resources:
               # the final task FAILS rather than reporting a successful refresh.
               expected_run_id: "{{tasks.generate_sample_events.values.run_id}}"
               expected_new_patients: "{{tasks.generate_sample_events.values.num_patients}}"
+
+        - task_key: maintenance
+          depends_on:
+            - task_key: validate_project
+          max_retries: 0
+          notebook_task:
+            notebook_path: ../src/notebooks/10_maintenance.py
+            base_parameters:
+              catalog: ${var.catalog}
+              pipeline_schema: ${resources.schemas.pipeline_schema.name}
+              gold_schema: ${resources.schemas.gold_schema.name}

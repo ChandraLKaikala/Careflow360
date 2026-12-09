@@ -28,12 +28,13 @@ SCHEMA = "careflow360"
 GOLD = "careflow360_gold"
 
 def make_plan(tasks, paths):
-    """Preserve existing 4 task settings, add policy + per-run validation."""
+    """Preserve existing 4 task settings, add policy + per-run validation + maintenance."""
     original = {t["task_key"]: copy.deepcopy(t) for t in tasks}
     four = {"generate_daily_patients", "refresh_pipeline",
             "create_presentation_views", "train_ml_model"}
     six = four | {"create_policy_docs", "validate_project"}
-    if len(original) != len(tasks) or set(original) not in (four, six):
+    seven = six | {"maintenance"}
+    if len(original) != len(tasks) or set(original) not in (four, six, seven):
         raise RuntimeError(f"Unexpected live task keys: {sorted(original)}")
     generator = original["generate_daily_patients"]
     pipeline = original["refresh_pipeline"]
@@ -97,7 +98,15 @@ def make_plan(tasks, paths):
         "expected_run_id": "{{tasks.generate_daily_patients.values.run_id}}",
         "expected_new_patients": "{{tasks.generate_daily_patients.values.num_patients}}",
     })
-    return [generator, pipeline, views, policy, model, validate]
+    maintenance = original.get("maintenance") or copy.deepcopy(views)
+    maintenance["task_key"] = "maintenance"
+    maintenance["depends_on"] = [{"task_key": "validate_project"}]
+    maintenance["max_retries"] = 0
+    notebook(maintenance, "10_maintenance.py", {
+        "catalog": "workspace", "pipeline_schema": SCHEMA,
+        "gold_schema": GOLD,
+    })
+    return [generator, pipeline, views, policy, model, validate, maintenance]
 
 
 def check_job(settings):
@@ -134,6 +143,10 @@ def checked_notebooks(client, root):
         "06_validate.py": [
             "verify_new_patient_inserts", "expected_new_patients",
             "expected_stream_counts_from_manifest", "landing_volume",
+        ],
+        "10_maintenance.py": [
+            "RETAIN 168 HOURS", "MAINTAINED", "triage_predictions",
+            "silver_patient_location_history",
         ],
     }
     resolved = {}
@@ -263,7 +276,7 @@ if active_runs:
         f"Existing job {JOB_ID} has an active run "
         f"({active_runs[0].run_id}); retry during a quiet window"
     )
-if len(current.settings.tasks) not in (4, 6):
+if len(current.settings.tasks) not in (4, 6, 7):
     raise RuntimeError("Unexpected task count; review manually")
 paths = checked_notebooks(client, root)
 pipeline_paths = verify_pipeline_sources(client, root)

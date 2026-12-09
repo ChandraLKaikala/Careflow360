@@ -37,7 +37,7 @@ At the time this project was assembled, Databricks Free Edition documents import
 This repository therefore:
 
 1. Uses serverless compute only.
-2. Uses six dependent tasks, with at most two running in parallel; this fits the five-concurrent-task Free Edition limit.
+2. Uses seven dependent tasks, with at most two running in parallel; this fits the five-concurrent-task Free Edition limit.
 3. Uses one core Lakeflow pipeline.
 4. Trains a CPU Random Forest on at most 4,000 projected synthetic encounters; requires held-out improvement over the dummy baseline before registration/promotion. Scores unseen current patients in memory and inserts only new predictions.
 5. Provides an optional, **manual** 2,000-row CPU comparison of Logistic Regression, Random Forest, Extra Trees and histogram gradient boosting against a majority-class baseline, using patient-disjoint train/validation/test groups; never automatically registers or promotes a candidate.
@@ -45,6 +45,7 @@ This repository therefore:
 7. Keeps AI Search optional and uses one STANDARD endpoint with a triggered HYBRID index by default; the embedding model endpoint is configurable by workspace/region.
 8. Uses scale-to-zero where supported for optional serving resources.
 9. Keeps Lakebase/App/Genie/Serving as separate bundles you can deploy only when needed.
+10. Runs explicit Delta maintenance as the seventh job task: OPTIMIZE + `VACUUM RETAIN 168 HOURS` (never a DAYS interval) on the 12 owned Delta-backed tables. Materialized views are excluded — they are recomputed by the pipeline refresh and are pipeline-managed — and Databricks predictive optimization also manages OPTIMIZE/VACUUM for Unity Catalog pipeline tables automatically.
 
 ## Reviewed notebook and pipeline implementation
 
