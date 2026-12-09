@@ -18,7 +18,17 @@ import re
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from pyspark.sql.utils import AnalysisException
+try:
+    from pyspark.sql.utils import AnalysisException
+except ImportError:  # pyspark is not installed in the offline CI harness
+    class AnalysisException(Exception):
+        """Fallback so the generator imports without pyspark.
+
+        In Databricks the real pyspark AnalysisException is used, so
+        load_open_beds() still fails closed on any other error there.
+        In CI the fallback never matches anything the fake spark raises,
+        which is correct: the fake spark never raises AnalysisException.
+        """
 
 # COMMAND ----------
 
