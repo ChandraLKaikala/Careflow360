@@ -53,7 +53,14 @@ policy_df = spark.createDataFrame(rows, ["chunk_id", "document_id", "title", "te
 # depend on its stable table identity and Change Data Feed history.
 def upsert_policy_chunks(spark, target_name, incoming):
     if not spark.catalog.tableExists(target_name):
-        incoming.write.format("delta").mode("errorifexists").saveAsTable(target_name)
+        # Create the table EMPTY and enable CDF BEFORE any data lands, so
+        # the initial insert itself is captured in the change feed (enabling
+        # CDF after the first insert would silently omit those rows).
+        incoming.limit(0).write.format("delta").mode("errorifexists").saveAsTable(target_name)
+        spark.sql(
+            f"ALTER TABLE {target_name} SET TBLPROPERTIES (delta.enableChangeDataFeed = true)"
+        )
+        incoming.write.format("delta").mode("append").saveAsTable(target_name)
         return "created"
     from delta.tables import DeltaTable
     required = {"chunk_id", "document_id", "title", "text", "source"}

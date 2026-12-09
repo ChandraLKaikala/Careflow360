@@ -430,3 +430,38 @@ if new_encounter_count:
 else:
     print(f"Prediction table {prediction_table}: unchanged (no unseen current encounters)")
 print("Existing predictions are preserved; only previously unseen patient encounters are inserted.")
+
+# First-install completion: 03_create_views defers the prediction-dependent
+# views while triage_predictions does not exist yet (fresh install). Now that
+# predictions are persisted, (re)create them here so a brand-new installation
+# becomes fully usable after ONE execution of the daily job. CREATE OR REPLACE
+# keeps the definitions identical to 03_create_views on every subsequent run.
+spark.sql(
+    f"""
+    CREATE OR REPLACE VIEW {catalog}.{schema}.triage_model_quality
+    COMMENT 'Per-patient predicted vs actual triage acuity agreement for the live model. Includes in-sample patients; run notebook 09 for holdout-only evaluation.'
+    AS SELECT p.patient_id,
+              p.predicted_triage_acuity,
+              t.triage_acuity AS actual_triage_acuity,
+              CAST(p.predicted_triage_acuity = t.triage_acuity AS INT) AS correct
+    FROM {catalog}.{schema}.triage_predictions p
+    JOIN {catalog}.{schema}.triage_training t
+      ON p.patient_id = t.patient_id AND p.encounter_id = t.encounter_id
+    """
+)
+spark.sql(
+    f"""
+    CREATE OR REPLACE VIEW {catalog}.{schema}.triage_predictions_current
+    COMMENT 'Predictions matching each patient current encounter in Patient 360; obsolete outcomes from earlier encounters are excluded. Historical agreement: see triage_model_quality.'
+    AS SELECT
+              p.patient_id,
+              p.encounter_id,
+              p.predicted_triage_acuity,
+              t.triage_acuity AS actual_triage_acuity,
+              CAST(p.predicted_triage_acuity = t.triage_acuity AS INT) AS correct
+    FROM {catalog}.{schema}.triage_predictions p
+    JOIN {catalog}.{schema}.patient_360 t
+      ON p.patient_id = t.patient_id AND p.encounter_id = t.encounter_id
+    """
+)
+print(f"Model analytics views refreshed in {catalog}.{schema}")

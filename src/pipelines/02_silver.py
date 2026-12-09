@@ -149,12 +149,31 @@ dp.create_streaming_table(
     comment="SCD Type 2 patient location/event history built with AUTO CDC.",
 )
 
+# Deterministic sequencing: legacy ADT events (transfer + discharge) can
+# share an identical event_ts, and sequence_by=event_ts alone leaves their
+# relative order undefined. Sequence by a composite of (event_ts, explicit
+# event-type precedence: admit < transfer < discharge) so the LAST event of
+# an encounter is always the semantically-latest one. NOTE: this changes
+# __START_AT from timestamp to struct; silver_patient_location_history
+# needs a ONE-TIME full refresh when this code first deploys.
 dp.create_auto_cdc_flow(
     target="silver_patient_location_history",
     source="silver_adt",
     keys=["patient_id", "encounter_id"],
-    sequence_by=F.col("event_ts"),
+    sequence_by=F.struct(
+        F.col("event_ts"),
+        F.when(F.col("event_type") == "A01_ADMIT", 1)
+        .when(F.col("event_type") == "A02_TRANSFER", 2)
+        .otherwise(3)
+        .alias("_event_seq"),
+    ),
     ignore_null_updates=False,
-    except_column_list=["operation", "_ingest_ts", "_source_file", "event_date"],
+    except_column_list=[
+        "operation",
+        "_ingest_ts",
+        "_source_file",
+        "event_date",
+        "_event_seq",
+    ],
     stored_as_scd_type="2",
 )

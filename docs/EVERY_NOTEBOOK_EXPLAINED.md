@@ -78,7 +78,7 @@ Generates run-scoped synthetic patient identifiers and append-only ADT, triage, 
 Kaggle integration was removed from the project; the pipeline runs fully on synthetic data from `01_generate_sample_data`. This section is kept only to preserve historical numbering.
 
 ## 03 · Create Views
-Creates 16 presentation views (4 bronze, 6 silver, 6 gold — including `triage_model_quality`) pointing to pipeline tables, and maintains the AI-classified `chief_complaint_categories` Gold table. Strips layer prefix for clean names. Runs as job task after pipeline refresh.
+Creates 17 presentation views (4 bronze, 6 silver, 7 gold — including `triage_model_quality` for historical agreement and `triage_predictions_current` for current-encounter predictions) pointing to pipeline tables, and maintains the AI-classified `chief_complaint_categories` Gold table. Strips layer prefix for clean names. Runs as job task after pipeline refresh.
 
 ## 04 · Train Triage ML Model
 RandomForest (96 trees, depth 12, up to 2 CPU workers). A deterministic historical-encounter sample is capped at 4,000 rows by default for Free Edition. Evaluation holds out complete patient IDs using GroupShuffleSplit and logs majority-class baselines, accuracy, balanced accuracy and macro-F1. MLflow registers a Unity Catalog model with Champion alias. Insert-only Delta MERGE adds predictions for previously unseen current patient IDs. No fixed accuracy is promised; inspect actual MLflow metrics.
@@ -99,7 +99,7 @@ The executable notebook uses Free Edition-friendly SQL for KPI aggregates, compl
 
 ## Verification scope
 
-- Source pipeline declares **15 materialized/streaming datasets**. The split-schema layout exposes **16 presentation views** and three additional physical Gold tables (predictions, policy chunks, chief-complaint categories).
+- Source pipeline declares **15 materialized/streaming datasets**. The split-schema layout exposes **17 presentation views** and three additional physical Gold tables (predictions, policy chunks, chief-complaint categories).
 - As checked on November 3, 2026, the live workspace contained **1,000 unique current patient IDs** and **1,000 current predictions**. (Earlier observation, November 1: 600 patients, 2,800 triage encounters, 5,609 ADT events.) These are historical observations, not perpetual row-count constants.
-- The dashboard has **1 page, 14 widgets and 6 SQL datasets** (verified in the current draft; republish after edits). SQL queries were tested independently; visual rendering was not independently certified.
+- Dashboards: the canonical **CareFlow360 Hospital Command Center** has **3 pages, 29 widgets and 18 SQL datasets** (including an Operations & Freshness page with job-run coverage, source-timestamp ages and pipeline freshness, and a Quality & Model Monitoring page). The lightweight **CareFlow360 Hospital Operations Dashboard** (1 page, 14 widgets, 6 datasets) is a companion summary view. SQL queries were tested independently; visual rendering was not independently certified.
 - Patient growth and the MLflow model's holdout accuracy must be verified **after** the corrected code has actually been deployed to Databricks. GitHub CI passing is not that deployment.

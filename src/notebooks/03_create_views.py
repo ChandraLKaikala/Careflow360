@@ -157,6 +157,36 @@ if not spark.catalog.tableExists(categories_table):
     )
     print(f"  ✓ {GOLD_SCHEMA}.chief_complaint_categories (created)")
 else:
-    print(f"  ✓ {GOLD_SCHEMA}.chief_complaint_categories (already present)")
+    # Incremental classification: complaints that arrived after the table
+    # was created are classified here, quota-safe (at most 50 per run) and
+    # non-fatal (an ai_classify failure never breaks the views task; the
+    # complaint's category simply falls back to 'general').
+    try:
+        spark.sql(
+            f"""
+            INSERT INTO {categories_table}
+            SELECT chief_complaint_clean,
+                   COALESCE(
+                       ai_classify(
+                           chief_complaint_clean,
+                           ARRAY('trauma', 'cardiac', 'respiratory',
+                                 'neurological', 'gastrointestinal', 'general')
+                       ),
+                       'general'
+                   ) AS clinical_category
+            FROM (
+                SELECT DISTINCT c.chief_complaint_clean
+                FROM {CATALOG}.{SILVER_SCHEMA}.chief_complaints c
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM {categories_table} t
+                    WHERE t.chief_complaint_clean = c.chief_complaint_clean
+                )
+                LIMIT 50
+            )
+            """
+        )
+        print(f"  ✓ {GOLD_SCHEMA}.chief_complaint_categories (incremental: classified up to 50 unseen complaints)")
+    except Exception as exc:
+        print(f"  ! incremental complaint classification skipped (non-fatal): {exc}")
 
 print("\nAll presentation views created successfully!")

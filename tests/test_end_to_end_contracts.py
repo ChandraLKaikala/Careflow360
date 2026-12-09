@@ -62,7 +62,28 @@ class FakeFs:
 
     def rm(self, *args, **kwargs):
         self.rm_called = True
+        path = str(args[0]) if args else str(kwargs.get("path", ""))
+        # The generator's publication staging area (/_staging/<run_id>) is
+        # its own temp data: cleaning stale staging on retry is not
+        # deleting generated event data, so it is allowed. Any other
+        # delete is still forbidden: a daily run must never delete
+        # previously ingested event files.
+        if "/_staging/" in path:
+            prefix = path.rstrip("/") + "/"
+            for p in [p for p in self.files if p == path or p.startswith(prefix)]:
+                del self.files[p]
+            self.dirs = {d for d in self.dirs if d != path and not d.startswith(prefix)}
+            return True
         raise AssertionError("Generated data must never be deleted by a daily run")
+
+    def mv(self, src, dst):
+        # Publish: move a staged batch file into its event directory.
+        if src not in self.files:
+            raise FileNotFoundError(src)
+        if dst in self.files:
+            raise FileExistsError(dst)
+        self.files[dst] = self.files.pop(src)
+        return True
 
 
 class FakeTaskValues:
@@ -276,9 +297,11 @@ class PolicyOutputTests(unittest.TestCase):
             def __init__(self, parent):
                 self.parent = parent
                 self.options = {}
+                self.modes = []
 
             def mode(self, name):
                 self.options["mode"] = name
+                self.modes.append(name)
                 return self
 
             def format(self, format_name):
@@ -302,6 +325,9 @@ class PolicyOutputTests(unittest.TestCase):
             def count(self):
                 return len(self.rows)
 
+            def limit(self, n):
+                return self
+
         class PolicySpark(FakeSpark):
             def __init__(self):
                 super().__init__()
@@ -316,7 +342,10 @@ class PolicyOutputTests(unittest.TestCase):
         execute_code(POLICY, spark, dbutils)
         frame = spark.frame
         self.assertEqual(frame.saved_table, "workspace.careflow360_gold.policy_chunks")
-        self.assertEqual(frame.write.options["mode"], "errorifexists")
+        # The table is created empty with errorifexists (never overwrite or
+        # drop-recreate), then the initial rows are appended after CDF is
+        # enabled on the empty table.
+        self.assertEqual(frame.write.modes, ["errorifexists", "append"])
         self.assertEqual(frame.write.options["format"], "delta")
         self.assertGreaterEqual(frame.count(), 6)
         self.assertEqual(len(frame.rows), len({r[0] for r in frame.rows}))
