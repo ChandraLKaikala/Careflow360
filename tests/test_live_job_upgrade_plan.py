@@ -63,22 +63,23 @@ def paths():
     return {stem + ".py": "/Workspace/Users/demo/Careflow360/src/notebooks/" + stem
             for stem in ["01_generate_sample_data", "03_create_views",
                          "04_train_triage_model", "05_create_policy_docs",
-                         "06_validate"]}
+                         "06_validate", "10_maintenance"]}
 
 
 class LiveJobUpgradePlanTests(unittest.TestCase):
-    def test_4_to_6_tasks_preserve_pipeline_schedule_inputs_and_idempotency(self):
+    def test_4_to_7_tasks_preserve_pipeline_schedule_inputs_and_idempotency(self):
         planner = load_helper_function("make_plan")
         original = old_tasks()
         plan = planner(original, paths())
         self.assertEqual(len(original), 4)
         self.assertEqual(original[1]["pipeline_task"]["full_refresh"], True,
                          "The pure planner must not mutate existing settings")
-        self.assertEqual(len(plan), 6)
+        self.assertEqual(len(plan), 7)
         tasks = {t["task_key"]: t for t in plan}
         self.assertEqual(set(tasks), {
             "generate_daily_patients", "refresh_pipeline", "create_presentation_views",
             "create_policy_docs", "train_ml_model", "validate_project",
+            "maintenance",
         })
         self.assertEqual(tasks["refresh_pipeline"]["pipeline_task"], {
             "pipeline_id": PIPELINE_ID, "full_refresh": False,
@@ -102,6 +103,17 @@ class LiveJobUpgradePlanTests(unittest.TestCase):
                          "{{tasks.generate_daily_patients.values.num_patients}}")
         self.assertEqual(vp["schema"], "careflow360")
         self.assertEqual(vp["landing_volume"], "landing")
+        self.assertEqual(tasks["maintenance"]["depends_on"],
+                         [{"task_key": "validate_project"}])
+        self.assertIn("10_maintenance",
+                      tasks["maintenance"]["notebook_task"]["notebook_path"])
+        self.assertTrue(tasks["maintenance"]["notebook_task"]["notebook_path"]
+                        .endswith("10_maintenance"),
+                        "Databricks notebook paths carry no .py extension")
+        self.assertEqual(tasks["maintenance"]["notebook_task"]["base_parameters"],
+                         {"catalog": "workspace", "pipeline_schema": "careflow360",
+                          "gold_schema": "careflow360_gold"})
+        self.assertEqual(plan[-1]["task_key"], "maintenance")
         self.assertEqual(planner(plan, paths()), plan, "Rerunning the upgrade must not add tasks")
 
     def test_unknown_tasks_or_different_pipeline_are_rejected(self):

@@ -14,10 +14,11 @@ Use only synthetic or public non-PHI data in Databricks Free Edition.
 - Published AI/BI dashboard ID: `01f1beeb451e10439c0b4bf6aa8eeb70`.
 
 **Do not run `databricks bundle deploy` against this workspace without first reconciling the existing resources.**
-The repository DAB currently describes a *different logical job name* and a six-task DAG, whereas the existing
+The repository DAB currently describes a *different logical job name* and a seven-task DAG, whereas the existing
 workspace job has four tasks. An unbound deploy could create duplicate pipeline/job resources and exceed Free Edition
 quotas. The DAB now declares the **same 02:00 UTC cron schedule** with a single-run concurrency cap, but **Git pull alone
-will not update the existing job or activate that schedule**.
+will not update the existing job or activate that schedule**. Apply a new task (for example the seventh
+maintenance task) only through notebook 08 below, never through an unbound deploy.
 
 ## Step 1 — Merge only after the pull request checks pass
 
@@ -45,7 +46,8 @@ After pulling the latest GitHub `main` into your Databricks Git folder, open
    **`verify_with_new_run=false`**. This is a read-only dry run: it checks
    job ID `484367296292508`, the exact existing daily UTC schedule, pipeline
    ID `dde7c33b-8715-4666-8f6b-ad2af0848966`, existing four task keys,
-   no other active job run, and the contents of all five latest source notebooks.
+   no other active job run, and the contents of all six latest source notebooks
+   (including `10_maintenance.py`).
    It also inspects the **existing Lakeflow pipeline source libraries** and
    refuses an upgrade unless they point to the **three pipeline files inside
    the freshly pulled Git folder** (`01_bronze.py`, `02_silver.py`,
@@ -60,7 +62,7 @@ After pulling the latest GitHub `main` into your Databricks Git folder, open
    pipeline ID**. Save the pipeline settings without creating a new pipeline,
    clearing its checkpoints, or requesting full refresh. Re-run the dry run to
    confirm the library paths before applying any job changes.
-2. Review the six planned tasks. Switch **`apply_changes=true`** and
+2. Review the seven planned tasks. Switch **`apply_changes=true`** and
    **`verify_with_new_run=true`**, then run all cells again. This writes a
    job-settings backup to the authenticated user's private Databricks workspace
    folder, updates only the **existing** job (using `jobs.update`), preserves the
@@ -80,8 +82,9 @@ This notebook has already been applied (2026-11-03): the existing job now runs t
 six-task graph as GitHub, while retaining the live task keys
 (`generate_daily_patients`, `refresh_pipeline`,
 `create_presentation_views`, `train_ml_model`) and having added
-`create_policy_docs` and `validate_project`. Existing run histories,
-permissions, and the cron remain attached to the same job ID. The helper
+`create_policy_docs` and `validate_project`. A later run of this notebook adds the seventh
+task, `maintenance` (`10_maintenance.py`, after `validate_project`), the same way.
+Existing run histories, permissions, and the cron remain attached to the same job ID. The helper
 requires an authenticated user with permission to edit and run that job;
 no personal access token should be pasted into source code or chat.
 Its dry-run and offline tests are **not** an executed Databricks deployment.
