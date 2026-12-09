@@ -36,6 +36,12 @@ include:
 variables:
   catalog:
     description: Unity Catalog catalog. Run SELECT current_catalog() to discover it.
+    # Default matches the live Free Edition workspace catalog and the
+    # sibling JohnSnow / Retail bundles (their catalog variable defaults
+    # to `workspace`). A required variable with no default breaks
+    # `databricks bundle validate` ("no value assigned to required
+    # variable `catalog`").
+    default: workspace
   schema:
     description: Project schema.
     default: careflow360
