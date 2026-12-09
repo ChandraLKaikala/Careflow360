@@ -20,12 +20,11 @@ quotas. The DAB now declares the **same 02:00 UTC cron schedule** with a single-
 will not update the existing job or activate that schedule**. Apply a new task (for example the seventh
 maintenance task) only through notebook 08 below, never through an unbound deploy.
 
-**Schedule stagger across the three projects:** this 02:00 UTC daily run is the only live schedule
-across the CareFlow360 / JohnSnow / RetailAI projects in this workspace — the JohnSnow and Retail
-schedules are PAUSED. At most two CareFlow360 tasks run in parallel, so even a manual JohnSnow or
-Retail run overlapping 02:00 UTC stays under the five-concurrent-task Free Edition account limit
-(2 + 1 + 1 = 4); do not start a second manual run during that window, and do not unpause another
-project's schedule without re-checking this stagger.
+**Schedule stagger across the three projects:** CareFlow360 runs daily at 02:00 UTC through the
+`ci` bundle target. Its scheduled job triggers the hospital pipeline. Retail AI runs at 10 p.m.
+America/Chicago through its `free` target and triggers its own Lakeflow pipeline. John Snow
+runs at midnight America/Chicago through its `dev` target. Keep the schedules staggered and
+check for an active run before launching another project manually on Free Edition.
 
 ## Step 1 — Merge only after the pull request checks pass
 
