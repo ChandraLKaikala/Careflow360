@@ -1,7 +1,11 @@
 # CareFlow360 Changelog
 
-## [Unreleased] - Delta maintenance as a seventh job task
+## [Unreleased]
 
+- **Deploy guard in code, not just docs:** `databricks.yml` now carries a DEPLOY GUARD comment naming the live job (`CareFlow360 Daily Incremental Pipeline`, 484367296292508) and pipeline (`dde7c33b-8715-4666-8f6b-ad2af0848966`) and forbidding an unbound `databricks bundle deploy`. Live job changes go through notebook 08 in dry-run mode first. A new `tests/test_deployment_readiness_contract.py` guard class asserts the guard text, the job/pipeline names, and the runbook cross-reference.
+- **Free target:** `databricks.yml` gains a `free` target mirroring `dev` (mode: development), for parity with the Retail bundle.
+- **Schedule stagger documented:** `docs/DATABRICKS_WORKSPACE_SYNC.md` now states the 02:00 UTC run is the only live schedule across the three projects (JohnSnow/Retail paused) and the 4-of-5 concurrent-task worst case.
+- **Stale SQL labelled, not rewritten:** `sql/00_setup.sql` and `sql/validation.sql` are quickstart-only files for the single-schema `careflow360_dev` layout, not the DAB split layout; headers now say so and point at notebook 06_validate for the DAB layout.
 - **New maintenance task:** `sql/maintenance.sql` + `src/notebooks/10_maintenance.py` run OPTIMIZE + `VACUUM RETAIN 168 HOURS` (never a DAYS interval — Databricks VACUUM only accepts a HOURS interval) on 12 owned Delta-backed tables: 9 SDP streaming tables in the pipeline working schema and 3 physical gold tables (`triage_predictions`, `policy_chunks`, `chief_complaint_categories`). Materialized views are excluded — they are recomputed by the pipeline refresh and are pipeline-managed. Added as the 7th sequential task in `resources/03_jobs.yml`, after `validate_project`.
 - **Guarded live upgrade:** `src/notebooks/08_upgrade_existing_daily_job.py` now plans a 7-task job (accepts live 4/6/7-task jobs, idempotent) and checks `10_maintenance.py` markers in dry-run mode. Apply to the live job 484367296292508 only through this notebook, never with an unbound bundle deploy.
 - **Tests:** new `tests/test_maintenance_contract.py` (SQL/notebook/job/upgrader contracts, 12+12 statements, RETAIN 168 HOURS); `test_end_to_end_contracts` and `test_live_job_upgrade_plan` updated for 7 tasks.

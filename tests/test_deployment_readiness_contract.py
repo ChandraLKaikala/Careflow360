@@ -184,5 +184,81 @@ class PolicyMergeContractTests(unittest.TestCase):
             self.assertEqual(state, snapshot)
 
 
+class DeployGuardTests(unittest.TestCase):
+    """An unbound DAB deploy must never be the way the live job is changed.
+
+    The bundle job is named careflow360-end-to-end, but the live scheduled
+    job is CareFlow360 Daily Incremental Pipeline (484367296292508) with the
+    existing pipeline dde7c33b-8715-4666-8f6b-ad2af0848966. An unbound deploy
+    creates duplicate resources and can exceed Free Edition quotas. The
+    only supported path for live job changes is notebook 08 in dry-run
+    mode first; see docs/DATABRICKS_WORKSPACE_SYNC.md.
+    """
+
+    def test_bundle_declares_dev_and_free_targets(self):
+        import yaml
+
+        bundle = yaml.safe_load((ROOT / "databricks.yml").read_text())
+        targets = bundle["targets"]
+        self.assertEqual(set(targets), {"dev", "free"})
+        self.assertTrue(targets["dev"]["default"])
+        for target in targets.values():
+            self.assertEqual(target["mode"], "development")
+            self.assertIn(".bundle/${bundle.name}/${bundle.target}",
+                          target["workspace"]["root_path"])
+
+    def test_bundle_carries_the_deploy_guard(self):
+        text = (ROOT / "databricks.yml").read_text()
+        self.assertIn("DEPLOY GUARD", text)
+        self.assertIn("DO NOT run an unbound", text)
+        self.assertIn("484367296292508", text)
+        self.assertIn("dde7c33b-8715-4666-8f6b-ad2af0848966", text)
+        self.assertIn("08_upgrade_existing_daily_job.py", text)
+        self.assertIn("databricks bundle deployment bind", text)
+        self.assertIn("DATABRICKS_WORKSPACE_SYNC.md", text)
+
+    def test_bundle_job_and_pipeline_names_match_the_guarded_live_ids(self):
+        import yaml
+
+        job = yaml.safe_load((ROOT / "resources/03_jobs.yml").read_text())
+        self.assertEqual(job["resources"]["jobs"]["careflow360_job"]["name"],
+                         "careflow360-end-to-end")
+        pipeline = yaml.safe_load(
+            (ROOT / "resources/02_pipeline.yml").read_text())
+        self.assertEqual(
+            pipeline["resources"]["pipelines"]["hospital_pipeline"]["name"],
+            "careflow360-hospital-pipeline")
+        # The guard names the live job explicitly; a rename of either side
+        # must update the guard and the sync runbook together.
+        sync = (ROOT / "docs/DATABRICKS_WORKSPACE_SYNC.md").read_text()
+        self.assertIn("484367296292508", sync)
+        self.assertIn("CareFlow360 Daily Incremental Pipeline", sync)
+
+    def test_careflow_schedule_is_the_only_live_schedule(self):
+        import yaml
+
+        job = yaml.safe_load((ROOT / "resources/03_jobs.yml").read_text())
+        schedule = job["resources"]["jobs"]["careflow360_job"]["schedule"]
+        self.assertEqual(schedule["quartz_cron_expression"], "0 0 2 * * ?")
+        self.assertEqual(schedule["timezone_id"], "UTC")
+        self.assertEqual(schedule["pause_status"], "UNPAUSED")
+        # Documented stagger: JohnSnow and Retail schedules are PAUSED, so
+        # this 02:00 UTC run is the only live schedule across the three
+        # projects. If that ever changes, update this test and the runbook.
+        sync = (ROOT / "docs/DATABRICKS_WORKSPACE_SYNC.md").read_text()
+        self.assertIn("only live schedule", sync)
+
+    def test_quickstart_sql_is_marked_quickstart_only(self):
+        for path in ("sql/00_setup.sql", "sql/validation.sql"):
+            text = (ROOT / path).read_text()
+            self.assertIn("QUICKSTART ONLY", text)
+            self.assertIn("not used by the DAB job", text)
+            self.assertIn("careflow360_dev", text)
+        setup = (ROOT / "sql/00_setup.sql").read_text()
+        self.assertIn("split layout", setup)
+        validation = (ROOT / "sql/validation.sql").read_text()
+        self.assertIn("06_validate", validation)
+
+
 if __name__ == "__main__":
     unittest.main()
