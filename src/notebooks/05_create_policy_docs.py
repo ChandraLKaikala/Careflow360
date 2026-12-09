@@ -82,4 +82,4 @@ def upsert_policy_chunks(spark, target_name, incoming):
 
 write_mode = upsert_policy_chunks(spark, table_name, policy_df)
 spark.sql(f"ALTER TABLE {table_name} SET TBLPROPERTIES (delta.enableChangeDataFeed = true)")
-print("Policy table:", table_name, "mode:", write_mode, "source chunks:", policy_df.count())
+print("Policy table:", table_name, "mode:", write_mode, "source chunks:", len(rows))
