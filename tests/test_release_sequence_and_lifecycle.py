@@ -275,32 +275,23 @@ class EncounterLifecycleTests(unittest.TestCase):
 
 
 class LoadOpenBedsRankingTests(unittest.TestCase):
-    """The occupied-bed query must rank ALL ADT events per encounter first
-    and only then filter the latest row. A03_DISCHARGE rows carry
-    bed_id=None, so any pre-filter (bed_id IS NOT NULL, recency cutoff)
-    inside the ranking subquery promotes an earlier admit/transfer row to
-    "latest event" and marks discharged patients' beds occupied forever.
-    """
+    """Rank all recent ADT event types before looking for occupied beds."""
 
     def sql(self, table_name="workspace.careflow360_silver.adt",
             cutoff="2026-11-01T07:00:00Z"):
         scope = nodes_from_source(GENERATOR_PATH, {"open_beds_sql"})
         return scope["open_beds_sql"](table_name, cutoff)
 
-    def test_ranks_all_events_before_filtering_occupied_beds(self):
+    def test_window_sorts_recent_events_including_discharges(self):
         sql = self.sql()
         inner = sql[sql.index("FROM workspace") : sql.index(") WHERE")]
-        # The ranking subquery sees every ADT row, including NULL-bed
-        # discharge rows and old events:
         self.assertNotIn("bed_id IS NOT NULL", inner)
-        self.assertNotIn("event_ts >=", inner)
-        self.assertNotIn("WHERE", inner)
-        # Occupied-bed filtering applies only to the ranked latest row:
+        self.assertNotIn("event_type !=", inner)
+        self.assertIn("WHERE event_ts >=", inner)
         outer = sql[sql.index(") WHERE"):]
         self.assertIn("rn = 1", outer)
         self.assertIn("event_type != 'A03_DISCHARGE'", outer)
         self.assertIn("bed_id IS NOT NULL", outer)
-        self.assertIn("event_ts >=", outer)
 
     def test_latest_event_semantics_over_fixture_events(self):
         import sqlite3
@@ -319,16 +310,25 @@ class LoadOpenBedsRankingTests(unittest.TestCase):
             # Transferred: only the latest bed is occupied; ED-003 was freed.
             ("P4", "E4", "ED-003", "A01_ADMIT", older),
             ("P4", "E4", "ICU-002", "A02_TRANSFER", recent),
+            # A timestamp tie must prefer a discharge over a transfer.
+            ("P5", "E5", None, "A03_DISCHARGE", recent),
+            ("P5", "E5", "MED-001", "A02_TRANSFER", recent),
+            # A timestamp tie must prefer a transfer over an admission.
+            ("P6", "E6", "MED-002", "A02_TRANSFER", recent),
+            ("P6", "E6", "ED-004", "A01_ADMIT", recent),
+            # Events exactly at the cutoff are still in the window.
+            ("P7", "E7", "ED-005", "A01_ADMIT", "2026-11-01T07:00:00Z"),
         ]
         conn = sqlite3.connect(":memory:")
         conn.execute(
             "CREATE TABLE adt (patient_id TEXT, encounter_id TEXT, bed_id TEXT,"
-            " event_type TEXT, event_ts TEXT)"
+            " event_type TEXT, event_ts TEXT, event_id TEXT)"
         )
-        conn.executemany("INSERT INTO adt VALUES (?,?,?,?,?)", events)
+        conn.executemany("INSERT INTO adt VALUES (?,?,?,?,?,?)",
+                         [(*event, str(i)) for i, event in enumerate(events)])
         sql = self.sql(table_name="adt").replace("TIMESTAMP '", "'")
         rows = conn.execute(sql).fetchall()
-        self.assertEqual({row[0] for row in rows}, {"ED-001", "ICU-002"})
+        self.assertEqual({row[0] for row in rows}, {"ED-001", "ICU-002", "MED-002", "ED-005"})
 
 
 if __name__ == "__main__":
