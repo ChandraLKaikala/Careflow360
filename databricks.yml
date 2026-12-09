@@ -52,6 +52,11 @@ variables:
     description: Unity Catalog model name.
     default: triage_acuity_model
 
+# This dashboard has an existing standalone Workspace instance.
+sync:
+  exclude:
+    - dashboards/careflow_hospital_operations.lvdash.json
+
 targets:
   dev:
     default: true
