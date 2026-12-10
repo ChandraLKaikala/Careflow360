@@ -79,6 +79,12 @@ if num_batches < 1 or num_batches > 50:
     raise ValueError("num_batches must be between 1 and 50")
 if not math.isfinite(seconds_between_batches) or not 0 <= seconds_between_batches <= 300:
     raise ValueError("seconds_between_batches must be between 0 and 300")
+# Bound total deliberate waiting, not just each interval. The scheduled
+# generator is a finite serverless task, not a continuous event simulator.
+patients_per_batch = math.ceil(num_patients / num_batches)
+generated_batch_count = math.ceil(num_patients / patients_per_batch)
+if seconds_between_batches * (generated_batch_count - 1) > 300:
+    raise ValueError("Total microbatch waiting budget must not exceed 300 seconds")
 if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", run_id):
     raise ValueError("run_id must contain only letters, numbers, underscore or hyphen (max 40 chars)")
 
@@ -330,23 +336,19 @@ def synthetic_triage(age):
 def stage_batches():
     random.seed(int(hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:16], 16))
     now = datetime.now(timezone.utc).replace(microsecond=0)
-    largest_batch = math.ceil(num_patients / num_batches)
-    lookback_minutes = (num_batches - 1) * 10 + 480 + math.ceil(largest_batch * 7 / 60) + 2
+    lookback_minutes = (num_batches - 1) * 10 + 480 + math.ceil(patients_per_batch * 7 / 60) + 2
     base_time = now - timedelta(minutes=lookback_minutes)
     batches = {name: {} for name in STREAMS}
     # An append run must never reuse an earlier patient identifier.
     patient_ids = [f"P{run_id}-{i:06d}" for i in range(1, num_patients + 1)]
-    per_batch = math.ceil(num_patients / num_batches)
     summary = {"triage": 0, "vitals": 0, "adt": 0, "chief_complaints": 0}
 
     # Capacity-aware allocator seeded with beds still occupied by open live
     # encounters. See BedAllocator for the uniqueness invariants.
     bed_allocator = BedAllocator(BED_POOLS, load_open_beds(now))
 
-    for batch_idx in range(num_batches):
-        batch_patients = patient_ids[batch_idx * per_batch : (batch_idx + 1) * per_batch]
-        if not batch_patients:
-            continue
+    for batch_idx in range(generated_batch_count):
+        batch_patients = patient_ids[batch_idx * patients_per_batch : (batch_idx + 1) * patients_per_batch]
 
         triage_rows = []
         vital_rows = []
@@ -497,8 +499,8 @@ def stage_batches():
         summary["adt"] += len(adt_rows)
         summary["chief_complaints"] += len(chief_rows)
 
-        print(f"Staged micro-batch {batch_idx + 1}/{num_batches}: {batch_name}")
-        if seconds_between_batches > 0 and batch_idx < num_batches - 1:
+        print(f"Staged micro-batch {batch_idx + 1}/{generated_batch_count}: {batch_name}")
+        if seconds_between_batches > 0 and batch_idx < generated_batch_count - 1:
             time.sleep(seconds_between_batches)
     return {
         "format_version": 1,
@@ -560,7 +562,7 @@ def manifest_inventory(manifest):
     return expected, batches
 
 
-def publish_batches(manifest, resume):
+def publish_batches(manifest):
     expected, batches = manifest_inventory(manifest)
     # First inspect all streams. A damaged recovery must fail before publishing
     # any additional files. The exact pattern avoids treating a longer run ID
@@ -575,13 +577,23 @@ def publish_batches(manifest, resume):
             raise ValueError(f"Incomplete or unexpected {stream} inventory for run {run_id}")
         for name, digest in sorted(batches[stream].items()):
             path = f"{destination if name in published else source}/{name}"
-            if resume and hashlib.sha256(dbutils.fs.head(path, MAX_BATCH_BYTES).encode("utf-8")).hexdigest() != digest:
+            if hashlib.sha256(dbutils.fs.head(path, MAX_BATCH_BYTES).encode("utf-8")).hexdigest() != digest:
                 raise ValueError(f"Batch digest mismatch for run {run_id}: {stream}/{name}")
             if name not in published:
                 pending.append((f"{source}/{name}", f"{destination}/{name}"))
     for source, destination in pending:
         if not dbutils.fs.mv(source, destination):
             raise IOError(f"Could not publish batch: {destination}")
+    # Verify durable destinations even on the first attempt: a successful
+    # move acknowledgement alone cannot certify content or completeness.
+    for stream in STREAMS:
+        directory = f"{events_root}/{stream}"
+        if {name for name in list_names(directory) if is_run_batch(name)} != expected:
+            raise ValueError(f"Published {stream} inventory differs for run {run_id}")
+        for name, digest in batches[stream].items():
+            payload = dbutils.fs.head(f"{directory}/{name}", MAX_BATCH_BYTES)
+            if hashlib.sha256(payload.encode("utf-8")).hexdigest() != digest:
+                raise ValueError(f"Published batch digest mismatch for run {run_id}: {stream}/{name}")
 
 
 def is_run_batch(name):
@@ -697,9 +709,7 @@ def replay():
         _, inventory = manifest_inventory(manifest)
         enforce_update_budget(inventory)
     else:
-        per_batch = math.ceil(num_patients / num_batches)
-        names = {f"batch_{run_id}_{index:04d}.json": None
-                 for index in range(math.ceil(num_patients / per_batch))}
+        names = {f"batch_{run_id}_{index:04d}.json": None for index in range(generated_batch_count)}
         enforce_update_budget({stream: names for stream in STREAMS})
         # Staging without the immutable prepared marker was never published.
         dbutils.fs.rm(staging_root, True)
@@ -711,7 +721,7 @@ def replay():
         manifest_content = json.dumps(manifest, separators=(",", ":"))
         if not dbutils.fs.put(f"{staging_root}/{prepared_name}", manifest_content, False):
             raise IOError(f"Could not prepare manifest for run {run_id}")
-    publish_batches(manifest, resume)
+    publish_batches(manifest)
     manifest_content = json.dumps(manifest, separators=(",", ":"))
     if not dbutils.fs.put(f"{manifest_dir}/{run_id}.json", manifest_content, False):
         raise IOError(f"Could not commit manifest for run {run_id}")

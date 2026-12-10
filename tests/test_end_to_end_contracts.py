@@ -397,6 +397,20 @@ class GeneratorOutputTests(unittest.TestCase):
                 if failure == "publish":
                     self.assertTrue(any("/_staging/" in path for path in fs.files))
 
+    def test_successful_move_with_corrupted_payload_cannot_commit(self):
+        class CorruptMove(FakeFs):
+            def mv(self, src, dst):
+                result = super().mv(src, dst)
+                if result:
+                    self.files[dst] += "corrupted fixture"
+                return result
+        fs = CorruptMove()
+        job = FakeDbutils(self.settings("corrupt-move"), fs)
+        with self.assertRaisesRegex(ValueError, "Published batch digest mismatch"):
+            execute_code(GENERATOR, FakeSpark(), job)
+        self.assertFalse(any("/manifests/" in name for name in fs.files))
+        self.assertEqual(job.jobs.taskValues.values, {})
+
     def test_larger_microbatch_replay_never_future_dates_events(self):
         fs = FakeFs()
         execute_code(GENERATOR, FakeSpark(),
