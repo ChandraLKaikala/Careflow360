@@ -649,12 +649,13 @@ def remaining_intake_keys():
     return eligible_keys
 
 
-def lineage_predictions(pdf):
+def lineage_predictions(pdf, feature_schema):
     # Raw forest probabilities have not been calibrated on real clinical data.
     pdf["raw_max_probability"] = approved_pipeline.predict_proba(pdf[features]).max(axis=1)
     pdf["predicted_triage_acuity"] = approved_pipeline.predict(pdf[features]).astype(int)
     return (
-        spark.createDataFrame(pdf)
+        spark.createDataFrame(pdf, schema=feature_schema.add("raw_max_probability", "double")
+                              .add("predicted_triage_acuity", "long"))
         .withColumn("model_version", F.lit(approved_version))
         .withColumn("model_run_id", F.lit(approved_run_id))
         .withColumn("scored_at", F.current_timestamp())
@@ -703,10 +704,11 @@ for batch_index in range(max_scoring_batches):
     new_encounter_count = selected.count()
     if new_encounter_count:
         score_src = intake_facts.join(selected, encounter_keys, "inner")
-        score_pdf = score_src.select(*encounter_keys, "intake_event_id", F.col("triage_ts").alias("feature_snapshot_ts"),
-                                     F.col("_ingest_ts").alias("feature_inputs_ingested_at"), *features).limit(max_local_rows + 1).toPandas()
+        score_rows = score_src.select(*encounter_keys, "intake_event_id", F.col("triage_ts").alias("feature_snapshot_ts"),
+                                      F.col("_ingest_ts").alias("feature_inputs_ingested_at"), *features).limit(max_local_rows + 1)
+        score_pdf = score_rows.toPandas()
         ensure_current_patient_coverage(score_pdf, new_encounter_count)
-        write_mode = insert_new_patient_predictions(spark, prediction_table, lineage_predictions(score_pdf))
+        write_mode = insert_new_patient_predictions(spark, prediction_table, lineage_predictions(score_pdf, score_rows.schema))
         intake_scored += new_encounter_count
         print(f"Intake batch {batch_index + 1}: {write_mode}; encounters={new_encounter_count}")
     if new_encounter_count < max_local_rows:
@@ -802,22 +804,22 @@ def remaining_vital_revisions():
 
 revision_scored = 0
 for batch_index in range(max_scoring_batches):
-    batch = (
+    revision_rows = (
         remaining_vital_revisions()
         .orderBy(F.col("_ingest_ts").asc_nulls_last(), "latest_vital_ts", *revision_keys)
         .limit(max_local_rows)
         .select(*revision_keys, "intake_event_id", "latest_vital_ts",
-                F.greatest("triage_ts", "latest_vital_ts").alias("feature_snapshot_ts"),
-                F.when(F.col("intake_ingested_at").isNotNull(),
-                       F.greatest("intake_ingested_at", "_ingest_ts")).alias("feature_inputs_ingested_at"),
+                F.expr("greatest(triage_ts, latest_vital_ts)").alias("feature_snapshot_ts"),
+                F.expr("CASE WHEN intake_ingested_at IS NOT NULL THEN greatest(intake_ingested_at, _ingest_ts) END")
+                 .alias("feature_inputs_ingested_at"),
                 *features)
-        .toPandas()
     )
+    batch = revision_rows.toPandas()
     if batch.empty:
         break
     if batch.duplicated(revision_keys).any():
         raise RuntimeError("Duplicate vital-event keys in scoring input")
-    updates = lineage_predictions(batch)
+    updates = lineage_predictions(batch, revision_rows.schema)
     if spark.catalog.tableExists(history_table):
         equality = " AND ".join(f"t.{key} = s.{key}" for key in revision_keys)
         (DeltaTable.forName(spark, history_table).alias("t").merge(updates.alias("s"), equality)
