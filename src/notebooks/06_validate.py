@@ -190,24 +190,29 @@ if spark.catalog.tableExists(prediction):
             if not spark.catalog.tableExists(table(gold_schema, _view)):
                 errors.append(f"Missing model analytics view after training: {_view}")
 
-def split_bed_conflicts(conflict_rows):
-    """Partition bed-conflict rows into (new_era, legacy_only).
-
-    New-era patient ids embed the generating run id ("P<run>-<n>") and
-    therefore contain a hyphen; legacy synthetic patients use P000001-style
-    ids. A conflict involving ANY new-era patient means the generator shared
-    a bed between live patients — a regression that must fail validation.
-    Legacy-only conflicts are a known synthetic-data artifact: warning only.
-    """
-    new_era = [
-        r for r in conflict_rows
-        if any("-" in pid for pid in r["patient_ids"])
-    ]
-    legacy = [
-        r for r in conflict_rows
-        if not any("-" in pid for pid in r["patient_ids"])
-    ]
-    return new_era, legacy
+def bed_conflict_summary(spark, patient_table):
+    """Return one aggregate; never collect patient-ID arrays to the driver."""
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*){2}", patient_table):
+        raise ValueError("Invalid Patient 360 table")
+    result = spark.sql(f"""
+        WITH conflicting AS (
+          SELECT current_department, current_bed_id,
+                 COUNT(DISTINCT patient_id) AS patients,
+                 MAX(CASE WHEN instr(patient_id, '-') > 0 THEN 1 ELSE 0 END) AS has_new_era
+          FROM {patient_table}
+          WHERE is_currently_admitted = TRUE AND current_bed_id IS NOT NULL
+          GROUP BY current_department, current_bed_id
+          HAVING COUNT(DISTINCT patient_id) > 1
+        )
+        SELECT COALESCE(SUM(has_new_era),0) AS new_era_beds,
+               COALESCE(SUM(CASE WHEN has_new_era=0 THEN 1 ELSE 0 END),0) AS legacy_beds,
+               COALESCE(SUM(CASE WHEN has_new_era=0 THEN patients ELSE 0 END),0) AS legacy_patients
+        FROM conflicting
+    """).first()
+    if result is None or any(result[name] is None or result[name] < 0
+                             for name in ("new_era_beds", "legacy_beds", "legacy_patients")):
+        raise RuntimeError("Bed occupancy conflict summary is unavailable")
+    return result
 
 
 if spark.catalog.tableExists(prediction) and spark.catalog.tableExists(patient):
@@ -239,32 +244,20 @@ if spark.catalog.tableExists(prediction) and spark.catalog.tableExists(patient):
     # not age out and must not fail the nightly job); a conflict involving any
     # NEW-era patient means the generator shared a bed between live patients
     # and is a hard ERROR.
-    bed_conflicts = (
-        spark.table(patient)
-        .where(F.col("is_currently_admitted") & F.col("current_bed_id").isNotNull())
-        .groupBy("current_department", "current_bed_id")
-        .agg(
-            F.countDistinct("patient_id").alias("patients"),
-            F.collect_set("patient_id").alias("patient_ids"),
-        )
-        .where(F.col("patients") > 1)
-        .collect()
-    )
-    new_era_conflicts, legacy_conflicts = split_bed_conflicts(bed_conflicts)
-    if new_era_conflicts:
+    conflict_summary = bed_conflict_summary(spark, patient)
+    new_era_beds = conflict_summary["new_era_beds"]
+    legacy_beds = conflict_summary["legacy_beds"]
+    if new_era_beds:
         errors.append(
-            f"Bed occupancy regression: {len(new_era_conflicts)} bed(s) hold "
-            "multiple concurrently-admitted new-era patients; the generator "
-            "must never assign the same bed to two live patients"
+            f"Bed occupancy regression: {new_era_beds} bed(s) hold multiple concurrently-admitted "
+            "patients, including a new-era patient; the generator must never assign the same bed to two live patients"
         )
-    if legacy_conflicts:
-        conflict_patients = sum(r["patients"] for r in legacy_conflicts)
+    if legacy_beds:
         print(
-            f"WARNING: {len(legacy_conflicts)} beds currently hold more than one admitted "
-            f"patient ({conflict_patients} patients involved). Expected only in legacy "
-            f"synthetic data; new generator runs enforce unique bed occupancy."
+            f"WARNING: {legacy_beds} beds currently hold more than one admitted patient "
+            f"({conflict_summary['legacy_patients']} patients involved). Expected only in legacy synthetic data."
         )
-    if not bed_conflicts:
+    if not new_era_beds and not legacy_beds:
         print("Bed occupancy: at most one currently-admitted patient per bed")
 
 if spark.catalog.tableExists(command):
