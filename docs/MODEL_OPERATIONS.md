@@ -119,3 +119,5 @@ A retry restoring an existing registration must match the originating training r
 Encounter journey arrays expose the most recent 100 events in chronological order and include the total event count and a truncation flag. Admission/discharge times, transfer counts and completed length of stay still use the full encounter history. The underlying ADT data is unchanged.
 
 The prospective evaluation excludes duplicated forecast keys, unavailable or out-of-range occupancy values, and alternative/persistence pairs that disagree on the actual observation or capacity. Its support counts reflect eligible matched pairs, not raw joined rows; investigate excluded rows before interpreting performance.
+
+The optional complaint-category enrichment refuses ambiguous or null target keys before invoking AI, selects at most 50 distinct nonempty generated complaint strings, and updates only to one of its six explicit labels. Unknown outputs remain unclassified. The daily core job does not depend on this manual enrichment.
