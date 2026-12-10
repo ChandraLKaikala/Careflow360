@@ -2,7 +2,7 @@
 
 A complete, detailed walkthrough of the CareFlow360 hospital operations analytics platform.
 
-**Core scheduled order:** Generate new synthetic patients → incremental Lakeflow refresh (Bronze/Silver/Gold) → presentation views → (ML training and policy creation in parallel) → validation. The Kaggle normalization notebook, preflight, and optional AI functions notebook are separate/manual learning workflows.
+**Core scheduled order:** Generate new synthetic patients → incremental Lakeflow refresh (Bronze/Silver/Gold) → presentation views → (ML training and policy creation in parallel) → validation → Delta maintenance. Preflight, AI function examples, and the comparison notebook are manual learning workflows.
 
 ---
 
@@ -50,9 +50,9 @@ Transforms raw Bronze events into cleansed, deduplicated, enriched streaming tab
 ## 03_gold.py — Gold Layer: Analytics-Ready Aggregates
 
 ### What it does
-Creates business-ready materialized views for dashboards, Genie, ML training, and AI Search.
+Creates business-ready materialized views for dashboards and ML training, with optional Genie use.
 
-### Tables created (5 MVs + 2 notebook tables)
+### Tables created (5 MVs + 3 notebook tables)
 - `gold_patient_360` — Latest snapshot per patient: triage + vitals + complaint + location
 - `gold_hospital_command_center` — KPI summary: active, ED, ICU, alerts, avg acuity
 - `gold_department_hourly` — Hourly ADT events by department
@@ -60,6 +60,7 @@ Creates business-ready materialized views for dashboards, Genie, ML training, an
 - `gold_triage_training` — ML feature table
 - `triage_predictions` (physical table in the split Gold presentation schema) — Batch ML predictions
 - `policy_chunks` (physical table in the split Gold presentation schema) — RAG policy documents
+- `chief_complaint_categories` (physical table in the split Gold presentation schema) — Complaint categories
 
 ### Key design decisions
 - **Materialized views** — Auto-refreshed by SDP pipeline
@@ -81,7 +82,7 @@ Kaggle integration was removed from the project; the pipeline runs fully on synt
 Creates 17 presentation views (4 bronze, 6 silver, 7 gold — including `triage_model_quality` for historical agreement and `triage_predictions_current` for current-encounter predictions) pointing to pipeline tables, and maintains the AI-classified `chief_complaint_categories` Gold table. Strips layer prefix for clean names. Runs as job task after pipeline refresh.
 
 ## 04 · Train Triage ML Model
-RandomForest (96 trees, depth 12, up to 2 CPU workers). A deterministic historical-encounter sample is capped at 4,000 rows by default for Free Edition. Evaluation holds out complete patient IDs using GroupShuffleSplit and logs majority-class baselines, accuracy, balanced accuracy and macro-F1. MLflow registers a Unity Catalog model with Champion alias. Insert-only Delta MERGE adds predictions for previously unseen current patient IDs. No fixed accuracy is promised; inspect actual MLflow metrics.
+RandomForest (96 trees, depth 12, up to 2 CPU workers). A deterministic historical-encounter sample is capped at 4,000 rows by default for Free Edition. Evaluation holds out complete patient IDs using GroupShuffleSplit and logs majority-class baselines, accuracy, balanced accuracy and macro-F1. MLflow registers a Unity Catalog model with Champion alias. Insert-only Delta MERGE adds predictions for previously unscored current `(patient_id, encounter_id)` pairs. No fixed accuracy is promised; inspect actual MLflow metrics.
 
 ## 05 · Create Policy Documents
 6 synthetic policies (ICU escalation, ED surge, bed assignment, discharge, data quality, synthetic data). Chunked for RAG. Delta CDF enabled.
@@ -95,11 +96,15 @@ The executable notebook uses Free Edition-friendly SQL for KPI aggregates, compl
 ---
 
 ## 09 · Optional model comparison (manual Free Edition notebook)
-`09_compare_free_edition_models.py` benchmarks majority-class, Logistic Regression, Random Forest and CPU histogram gradient boosting using a deterministic capped sample (2,000 rows by default). Patients are held out **as groups** in train/validation/test, with model selection on validation macro-F1 and a separate final test. It logs only aggregate metrics to MLflow. It does **not** change the production `Champion` alias, deploy endpoints or add work to the scheduled job. Do not claim one model is superior until its actual workspace metrics and training times have been compared.
+`09_compare_free_edition_models.py` benchmarks majority-class, Logistic Regression, Random Forest, Extra Trees, and CPU histogram gradient boosting using a deterministic capped sample (2,000 rows by default). Patients are held out **as groups** in train/validation/test, with model selection on validation macro-F1 and a separate final test. It logs only aggregate metrics to MLflow. It does **not** change the production `Champion` alias, deploy endpoints or add work to the scheduled job. Do not claim one model is superior until its actual workspace metrics and training times have been compared.
+
+## 10 · Delta maintenance
+
+Runs after validation and applies OPTIMIZE and `VACUUM RETAIN 168 HOURS` to the 12 owned Delta tables. Lakeflow manages its materialized views.
 
 ## Verification scope
 
 - Source pipeline declares **15 materialized/streaming datasets**. The split-schema layout exposes **17 presentation views** and three additional physical Gold tables (predictions, policy chunks, chief-complaint categories).
 - As checked on November 3, 2026, the live workspace contained **1,000 unique current patient IDs** and **1,000 current predictions**. (Earlier observation, November 1: 600 patients, 2,800 triage encounters, 5,609 ADT events.) These are historical observations, not perpetual row-count constants.
-- Dashboards: the canonical **CareFlow360 Hospital Command Center** has **3 pages, 29 widgets and 18 SQL datasets** (including an Operations & Freshness page with job-run coverage, source-timestamp ages and pipeline freshness, and a Quality & Model Monitoring page). The lightweight **CareFlow360 Hospital Operations Dashboard** (1 page, 14 widgets, 6 datasets) is a companion summary view. SQL queries were tested independently; visual rendering was not independently certified.
+- The standalone published dashboard is the **CareFlow360 Hospital Operations Dashboard**. See the [dashboard guide](DASHBOARD_GENIE.md) for its export and verification scope.
 - Patient growth and the MLflow model's holdout accuracy must be verified **after** the corrected code has actually been deployed to Databricks. GitHub CI passing is not that deployment.

@@ -3,6 +3,8 @@
 
 ---
 
+This guide follows implementation topics. The seven-task scheduled order is listed in the [notebook walkthrough](EVERY_NOTEBOOK_EXPLAINED.md).
+
 ## Table of Contents
 1. [Step 0: Preflight Setup](#step-0)
 2. [Step 1: Sample Data Generation](#step-1)
@@ -17,6 +19,7 @@
 
 ---
 
+<a id="step-0"></a>
 ## 🏗️ Step 0: Preflight Setup
 
 ### What Was Built
@@ -31,6 +34,7 @@
 
 ---
 
+<a id="step-1"></a>
 ## 📊 Step 1: Sample Data Generation
 
 ### What Was Built
@@ -45,6 +49,7 @@
 
 ---
 
+<a id="step-2"></a>
 ## 🔄 Step 2: Bronze Layer Ingestion
 
 ### What Was Built
@@ -78,6 +83,7 @@ def bronze_triage():
 
 ---
 
+<a id="step-3"></a>
 ## ✨ Step 3: Silver Layer Cleansing
 
 ### What Was Built
@@ -107,6 +113,7 @@ silver_triage_quarantine = df.where(invalid)
 
 ---
 
+<a id="step-4"></a>
 ## 📈 Step 4: Gold Layer Aggregation
 
 ### What Was Built
@@ -132,6 +139,7 @@ latest = df.withColumn("_rn", F.row_number().over(w)).where("_rn = 1")
 
 ---
 
+<a id="step-5"></a>
 ## 🤖 Step 5: ML Model Training
 
 ### What Was Built
@@ -167,6 +175,7 @@ predictions = pipeline.predict(features)
 
 ---
 
+<a id="step-6"></a>
 ## 📄 Step 6: RAG Policy Documents
 
 ### What Was Built
@@ -181,6 +190,7 @@ predictions = pipeline.predict(features)
 
 ---
 
+<a id="step-7"></a>
 ## 🧠 Step 7: AI Functions
 
 ### What Was Built
@@ -216,6 +226,7 @@ SELECT * FROM AI_FORECAST(
 
 ---
 
+<a id="cross-cutting"></a>
 ## 🌐 Cross-Cutting Learnings
 
 ### 1. Medallion Architecture
@@ -246,6 +257,7 @@ SELECT * FROM AI_FORECAST(
 
 ---
 
+<a id="production"></a>
 ## 🎯 Production Best Practices
 
 ### Data Engineering

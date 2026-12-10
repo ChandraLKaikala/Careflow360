@@ -1,6 +1,6 @@
 # CareFlow360 Quickstart
 
-This path works without downloading any external dataset.
+For the existing scheduled deployment, use the [bound bundle runbook](docs/DATABRICKS_WORKSPACE_SYNC.md). The steps below create an isolated manual demo using a separate schema and synthetic data. Choose either the manual demo or the bundle path in step 9 before creating resources.
 
 ## 1. Bring the repository into Databricks safely
 
@@ -51,7 +51,7 @@ Set widgets:
 - `volume`: `landing`
 - `num_patients`: `1200` for the initial seed (the scheduled daily job instead uses `random`, inserting a random 50-150 patients per run)
 - `num_batches`: `20`
-- `seconds_between_batches`: `0` for a fast seed, or `5` for a visible real-time replay
+- `seconds_between_batches`: `0` for a fast seed, or `5` to space out staging during a demo
 
 It writes multiple JSON files into:
 
@@ -62,18 +62,7 @@ It writes multiple JSON files into:
 /Volumes/<CATALOG>/careflow360_dev/landing/events/chief_complaints/
 ```
 
-Each file represents a micro-batch, allowing Auto Loader to process the data incrementally.
-
-### Real-time demo mode
-
-For a visible streaming demo, switch the pipeline to **Continuous**, start it, then run `01_generate_sample_data.py` in another tab with:
-
-```text
-reset_events = false
-seconds_between_batches = 5
-```
-
-The notebook publishes uniquely named JSON micro-batches every five seconds. Auto Loader ingests them while the Lakeflow pipeline is running. Stop the continuous pipeline after the demo to preserve Free Edition quota.
+Each file represents a micro-batch. The generator stages the run first, publishes the landing files, then commits the manifest. Run a triggered refresh after the generator succeeds.
 
 ## 5. Create the Lakeflow pipeline in the UI
 
@@ -124,19 +113,19 @@ It checks required tables, row counts and basic Gold-layer invariants.
 
 ## 8. Build AI/BI dashboard
 
-Open `sql/dashboard_queries.sql` in SQL Editor, replace `<CATALOG>`, and use the result sets to create the dashboard described in `docs/DASHBOARD_GENIE.md`.
+Open `sql/dashboard_queries.sql` in SQL Editor, replace `<CATALOG>`, and use the result sets to create a dashboard for the isolated demo. The [dashboard guide](docs/DASHBOARD_GENIE.md) describes the existing standalone dashboard.
 
 ## 9. Deploy with DAB instead of UI
 
-Once the manual path works, use the production-style deployment:
+In a separate demo workspace, choose a development bundle deployment as an alternative to creating the pipeline manually. For the existing production-mode `ci` target, follow the [workspace runbook](docs/DATABRICKS_WORKSPACE_SYNC.md).
 
 ```bash
-databricks bundle validate --var="catalog=<CATALOG>"
+databricks bundle validate -t dev --var="catalog=<CATALOG>"
 databricks bundle deploy -t dev --var="catalog=<CATALOG>"
 databricks bundle run -t dev careflow360_job --var="catalog=<CATALOG>"
 ```
 
-`databricks.yml` deliberately requires the catalog variable so that it cannot accidentally deploy into the wrong catalog.
+The bundle defaults to the `workspace` catalog. Pass the catalog explicitly and review the plan before deploying.
 
 ## 10. Add Kaggle datasets
 
@@ -146,4 +135,4 @@ Follow `docs/KAGGLE_DATA.md`. Do not redistribute Kaggle files with this reposit
 
 Deploy the [Streamlit command center app](extensions/app/README.md) after the core is healthy. It contains its own README because some resources need workspace-specific IDs or feature availability.
 
-The former `genie`, `ai_search`, `model_serving`, and `lakebase` template bundles were removed from this repository: those features are not available on Databricks Free Edition and were never part of the deployed project.
+The former `genie`, `ai_search`, `model_serving`, and `lakebase` template bundles were removed from this repository: those templates were outside the deployed project. Check workspace feature availability before adding optional services.

@@ -7,8 +7,8 @@ Use only synthetic or public non-PHI data in Databricks Free Edition.
 - Job `484367296292508` is **CareFlow360 Daily Incremental Pipeline**, with seven tasks and one concurrent run.
 - Pipeline `dde7c33b-8715-4666-8f6b-ad2af0848966` is **CareFlow360_DAB_Pipeline**, triggered by the job.
 - Both IDs are bound to the `ci` bundle target. The daily schedule is enabled at 02:00 UTC.
-- The latest verified scheduled run, `944276009678458`, completed successfully on December 10 at 02:00 UTC.
-- The standalone published AI/BI dashboard ID is `01f1beeb451e10439c0b4bf6aa8eeb70`. Its definition is tracked under `dashboards/`.
+- The latest verified scheduled run, `944276009678458`, started on December 10 at 02:00 UTC and completed successfully.
+- The standalone published AI/BI dashboard ID is `01f1d736e970117691b85864cd342c10`. Its definition is tracked under `dashboards/`.
 
 **Schedule stagger across the three projects:** CareFlow360 runs daily at 02:00 UTC through the
 `ci` bundle target. Its scheduled job triggers the hospital pipeline. Retail AI runs at 10 p.m.
@@ -91,12 +91,12 @@ After pulling the latest GitHub `main` into your Databricks Git folder, open
    the saved backup, and pipeline errors. Never reset or full-refresh the
    pipeline to force success.
 
-This notebook has already been applied (2026-11-03): the existing job now runs the same *functional*
+This notebook was used on November 3, 2026. At that time the existing job ran the same *functional*
 six-task graph as GitHub, while retaining the live task keys
 (`generate_daily_patients`, `refresh_pipeline`,
 `create_presentation_views`, `train_ml_model`) and having added
 `create_policy_docs` and `validate_project`. A later run of this notebook adds the seventh
-task, `maintenance` (`10_maintenance.py`, after `validate_project`), the same way.
+task, `maintenance` (`10_maintenance.py`, after `validate_project`), could be applied the same way before bundle adoption. The current bound deployment already runs this task.
 Existing run histories, permissions, and the cron remain attached to the same job ID. The helper
 requires an authenticated user with permission to edit and run that job;
 no personal access token should be pasted into source code or chat.
@@ -116,7 +116,7 @@ therefore become **650** after one successful controlled 50-patient append, not 
 The updated DAB daily generator receives `run_id: "{{job.run_id}}"` and publishes both
 `run_id` and `num_patients` as Databricks Job task values. The final validation task
 receives those exact values using dynamic references, then verifies the current run contributes
-the manifest-declared event counts for **triage, vitals, ADT and complaints** across Bronze and Silver, plus 50 (or 100 in scheduled production runs) new Patient 360 records and predictions. **Missing event streams or zero new patients cause a job failure**,
+the manifest-declared event counts for **triage, vitals, ADT and complaints** across Bronze and Silver, plus the configured test count (50–150 for scheduled runs) of new Patient 360 records and predictions. **Missing event streams or zero new patients cause a job failure**,
 not a green success. Run this check after deploying the bundle from Step 2.
 
 Then run the ML notebook on the Gold presentation schema, followed by `06_validate.py` with

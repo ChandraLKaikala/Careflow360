@@ -7,6 +7,8 @@ decision support or a continuous live-monitoring system. Do not use PHI.**
 
 ## Optional deployment
 
+This app uses a separate bundle from the [scheduled data pipeline](../../docs/DATABRICKS_WORKSPACE_SYNC.md). Check whether the target workspace permits app and SQL warehouse access before deploying.
+
 The core Gold tables must exist, the App service principal needs read
 permissions on the bound tables, and the SQL warehouse must be available.
 

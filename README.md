@@ -1,10 +1,10 @@
 # CareFlow360 — Hospital Operations Analytics Platform
 
-> **Deployment notice (updated 2026-11-03):** The existing Databricks job `484367296292508` has been **upgraded in place** to the six-task configuration (append-only replay, split-schema ML references, richer validation, guarded Champion promotion) and validated end to end in the workspace; per `system.lakeflow.job_run_timeline` it has zero FAILED/TIMEDOUT/CANCELED/SKIPPED runs. The bundle now defines a **seventh task, Delta maintenance** (`10_maintenance.py`, OPTIMIZE + `VACUUM RETAIN 168 HOURS` on 12 owned Delta tables) — apply it to the live job with notebook 08, never with an unbound bundle deploy. Historical gaps on some earlier dates are documented in the runbook. Future changes must still follow [the workspace sync and validation runbook](docs/DATABRICKS_WORKSPACE_SYNC.md); an unbound DAB deploy can create duplicate jobs/pipelines in quota-limited Free Edition. Keep this demo synthetic/public only — never load real patient PHI.
+> **Existing workspace:** The scheduled job and Lakeflow pipeline are managed by the bound `ci` bundle target. The seven-task job completed the run scheduled for December 10, 2026 at 02:00 UTC (run `944276009678458`). Use synthetic or approved public data for this demo. See the [workspace runbook](docs/DATABRICKS_WORKSPACE_SYNC.md).
 
 **End-to-end output acceptance checklist:** [Live workspace verification and CI scope](docs/END_TO_END_VERIFICATION.md).
 
-**Update the existing scheduled Databricks job safely:** After pulling the newest GitHub `main` in your Databricks Git folder, run [`08_upgrade_existing_daily_job.py`](src/notebooks/08_upgrade_existing_daily_job.py) first in dry-run mode, then use the explicit apply + live-verification widgets. It updates job `484367296292508` in place, not by creating a duplicate. See the [step-by-step guarded job-update instructions](docs/DATABRICKS_WORKSPACE_SYNC.md#recommended-guarded-in-place-update-for-the-existing-scheduled-job). This guarded flow was used for the 2026-11-03 in-place upgrade (never from GitHub CI); reuse it for any future task changes.
+**Update the scheduled deployment:** Merge reviewed changes to GitHub `main` and follow the [CI/CD guide](docs/DATABRICKS_CI_CD.md). Review the bound `ci` plan and use the documented manual deployment when GitHub deployment is disabled.
 
 
 ## Overview
@@ -81,9 +81,9 @@ and it must use only synthetic/public data, never patient PHI.
 - **10 starter questions** + **8 benchmark questions** (8/8 passing)
 
 ### 6. Dashboards — Hospital Command Center
-- Canonical **CareFlow360 Hospital Command Center**: 3 pages, 29 widgets, 18 SQL datasets — overview, Operations & Freshness (job-run coverage, source-timestamp ages, pipeline freshness), and Quality & Model Monitoring. The lightweight **CareFlow360 Hospital Operations Dashboard** (1 page, 14 widgets, 6 datasets) is a companion summary view.
+- The published **CareFlow360 Hospital Operations Dashboard** summarizes synthetic arrivals, prediction distribution, model agreement and complaint categories. See the [dashboard guide](docs/DASHBOARD_GENIE.md).
 - Dashboard revisions are managed inside Databricks, not by this DAB source.
-- No dashboard file is committed in this repository yet: exporting the canonical Command Center dashboard to `dashboards/` still needs a live Databricks export, and a fabricated dashboard file must not be committed. See the maintenance PR description.
+- The [tracked dashboard definition](dashboards/careflow_hospital_operations.json) is a reference export for the standalone workspace dashboard. Bundle deployment excludes it.
 - Published with embedded credentials
 
 ## Engineering review and Free Edition limitations
@@ -133,17 +133,17 @@ Portfolio/demo project. All data is synthetic.
 ### Automated Data Growth (after deploying updated GitHub code)
 
 - **Schedule defined in GitHub:** Daily at 2:00 AM UTC
-- **Existing Databricks job ID:** `484367296292508` — upgraded in place to the six-task configuration (verified 2026-11-03); a seventh maintenance task is defined in the bundle and applied to the live job with notebook 08 (see below)
+- **Existing Databricks job ID:** `484367296292508` runs the seven tasks declared in `resources/03_jobs.yml`.
 - **Maintenance:** a seventh sequential task runs `10_maintenance.py` after validation — OPTIMIZE + `VACUUM RETAIN 168 HOURS` on 12 owned Delta tables (9 SDP streaming tables + 3 gold physical tables). Materialized views are excluded: they are recomputed by the pipeline refresh and are pipeline-managed. Never write a DAYS interval — Databricks VACUUM only accepts a HOURS interval.
 - **New patient count per scheduled run:** a random 50–150 patients (`num_patients: "random"`; the generator notebook resolves it within its unchanged 50–2000 guard and publishes the actual count through the run manifest and job task values)
 - **Unique keys:** `P<job_run_id>-<patient_number>` for every new batch, preventing reuse of legacy patient IDs
 - **Ingestion:** append-only JSON landing files; Bronze and Silver retain events; Patient 360 materialized view gains a row for every unseen patient ID
-- **ML predictions:** insert-only Delta MERGE, preserving existing patient predictions and inserting one for each new patient
+- **ML predictions:** insert-only Delta MERGE on `(patient_id, encounter_id)` preserves earlier predictions and inserts predictions for previously unscored current encounters.
 - **Validation:** the seven-task job reads the immutable per-run manifest, verifies every event stream's row counts through Bronze and Silver, and requires exactly the run's actual new-patient count in Gold Patient 360 and predictions
 
-**Live status (verified 2026-11-03):** the workspace job was upgraded in place to six tasks and validated end to end; Gold Patient 360 and predictions both reached 1,000 patients across 600→700→800→900→1000 daily increments, all insert-only (zero updates or deletes).
+**Historical sample:** On November 3, 2026, Gold Patient 360 and current predictions both reached 1,000 patients across the observed 600 → 700 → 800 → 900 → 1,000 increments.
 
-The notebook sources in this repository are the GitHub source of truth; the live workspace job runs mirrored copies under `/Users/<user>/CareFlow360_Databricks_Free_Edition`. See [workspace synchronization](docs/DATABRICKS_WORKSPACE_SYNC.md) and [end-to-end acceptance checks](docs/END_TO_END_VERIFICATION.md).
+The bound job runs bundle-uploaded notebook source under `.bundle/careflow360/ci`. See [workspace synchronization](docs/DATABRICKS_WORKSPACE_SYNC.md) and [end-to-end acceptance checks](docs/END_TO_END_VERIFICATION.md).
 
 ---
 

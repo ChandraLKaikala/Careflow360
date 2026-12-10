@@ -3,7 +3,7 @@
 ## Logical architecture
 
 ```text
-Kaggle / synthetic event source
+Synthetic event generator
         |
         v
 Unity Catalog managed volume
@@ -26,25 +26,18 @@ Bronze ADT   Bronze Triage  Bronze Vitals ...
                 v
                GOLD
   Patient 360 / command center / alerts / ML features
-       |          |          |          |
-       v          v          v          v
-    AI/BI      Genie       MLflow    AI Search
-                              |          |
-                              v          v
-                       Model Serving   RAG
-                              \          /
-                               Databricks App
-                                      |
-                                   Lakebase
+       |                     |
+       v                     v
+    AI/BI                  MLflow
 ```
 
-## Why one schema with layer prefixes?
+## Deployed schemas and manual demo
 
-The project uses one Unity Catalog schema (`careflow360_dev`) and prefixes tables with `bronze_`, `silver_`, and `gold_`. In a paid multi-team production estate you might isolate environments and layers using catalogs/schemas. For Free Edition, one project schema makes deployment simpler and minimizes resource overhead while retaining the medallion boundaries and lineage.
+The scheduled deployment uses `workspace.careflow360` for the landing volume and pipeline datasets, with separate `careflow360_bronze`, `careflow360_silver` and `careflow360_gold` presentation schemas. The optional manual quickstart uses one isolated schema (`careflow360_dev`) with layer prefixes. The Streamlit app is available as source for an optional separate deployment. See the [workspace runbook](DATABRICKS_WORKSPACE_SYNC.md).
 
 ## Streaming model
 
-Synthetic generation only. `01_generate_sample_data.py` produces many small JSON files under Unity Catalog Volumes. Auto Loader treats them as an incrementally arriving source. This lets you demonstrate event-time processing, watermarks, deduplication, streaming tables and triggered/continuous Lakeflow behavior without requiring a paid Kafka/Event Hubs infrastructure.
+Synthetic generation only. `01_generate_sample_data.py` produces many small JSON files under Unity Catalog Volumes. Auto Loader treats them as an incrementally arriving source. This lets you demonstrate event-time processing, watermarks, deduplication, streaming tables and a daily triggered Lakeflow refresh without requiring a paid Kafka/Event Hubs infrastructure.
 
 In a production hospital, the replay layer would be replaced by approved source integrations such as HL7/FHIR interfaces, device gateways, CDC feeds or cloud event buses.
 

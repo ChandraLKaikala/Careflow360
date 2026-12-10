@@ -1,6 +1,6 @@
 # CareFlow360 — Databricks Free Edition scope
 
-Reviewed against Databricks Free Edition documentation on 2026-11-01. Actual workspace quotas and feature access must be checked before relying on optional services.
+The initial Free Edition scope review was on November 1, 2026. Actual workspace quotas and feature access must be checked before relying on optional services.
 
 ## Core path used by this repository
 
@@ -20,15 +20,7 @@ The core project intentionally relies on capabilities that fit a Free Edition le
 
 ## Optional extensions
 
-These are packaged independently because Free Edition quotas, previews, regional availability, or pre-existing resources can prevent deployment even when the feature exists in the product:
-
-- Genie Agent
-- AI Search (formerly Vector Search)
-- Model Serving
-- Databricks Apps
-- Lakebase
-
-The core project does not depend on any optional extension.
+The [Streamlit app](../extensions/app/README.md) is packaged separately. Genie can be configured manually. AI Search, Model Serving, and Lakebase are outside the shipped core. Confirm availability and quotas in the target workspace before adding an optional service.
 
 ## Free Edition constraints that shaped the design
 
@@ -39,13 +31,11 @@ This repository therefore:
 1. Uses serverless compute only.
 2. Uses seven dependent tasks, with at most two running in parallel; this fits the five-concurrent-task Free Edition limit.
 3. Uses one core Lakeflow pipeline.
-4. Trains a CPU Random Forest on at most 4,000 projected synthetic encounters; requires held-out improvement over the dummy baseline before registration/promotion. Scores unseen current patients in memory and inserts only new predictions.
+4. Trains a CPU Random Forest on at most 4,000 projected synthetic encounters; requires held-out improvement over the dummy baseline before registration/promotion. Scores unscored current patient-encounter pairs in memory and inserts only new predictions.
 5. Provides an optional, **manual** 2,000-row CPU comparison of Logistic Regression, Random Forest, Extra Trees and histogram gradient boosting against a majority-class baseline, using patient-disjoint train/validation/test groups; never automatically registers or promotes a candidate.
 6. Joins current Patient 360 vitals, complaints and location by both patient ID and encounter ID, avoiding contamination across revisits.
-7. Keeps AI Search optional and uses one STANDARD endpoint with a triggered HYBRID index by default; the embedding model endpoint is configurable by workspace/region.
-8. Uses scale-to-zero where supported for optional serving resources.
-9. Keeps Lakebase/App/Genie/Serving as separate bundles you can deploy only when needed.
-10. Runs explicit Delta maintenance as the seventh job task: OPTIMIZE + `VACUUM RETAIN 168 HOURS` (never a DAYS interval) on the 12 owned Delta-backed tables. Materialized views are excluded — they are recomputed by the pipeline refresh and are pipeline-managed — and Databricks predictive optimization also manages OPTIMIZE/VACUUM for Unity Catalog pipeline tables automatically.
+7. Keeps the optional Streamlit App source separate from the scheduled bundle. The core job has no Lakebase, Genie or Model Serving dependency.
+8. Runs explicit Delta maintenance as the seventh job task: OPTIMIZE + `VACUUM RETAIN 168 HOURS` (never a DAYS interval) on the 12 owned Delta-backed tables. Materialized views are excluded — they are recomputed by the pipeline refresh and are pipeline-managed — and Databricks predictive optimization also manages OPTIMIZE/VACUUM for Unity Catalog pipeline tables automatically.
 
 ## Reviewed notebook and pipeline implementation
 

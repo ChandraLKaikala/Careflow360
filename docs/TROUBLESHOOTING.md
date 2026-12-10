@@ -45,8 +45,8 @@ Serverless environments can change package versions. Inspect the current environ
 
 ## AI Search or Model Serving quota error
 
-Free Edition has tight quotas. Delete unused endpoints or use the FULL_TEXT AI Search configuration rather than creating a separate custom embedding endpoint.
+These resources are outside the scheduled bundle. Check the optional integration’s configured endpoint and the workspace quota before changing it.
 
-## Genie bundle fails
+## Genie setup
 
-Genie bundle resources require a recent CLI and the direct deployment engine. The extension already declares `engine: direct`.
+Genie is a manual optional configuration for this project. See the [dashboard and Genie guide](DASHBOARD_GENIE.md).
