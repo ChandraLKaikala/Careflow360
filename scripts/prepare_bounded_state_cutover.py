@@ -209,29 +209,35 @@ def main():
                 raise ValueError("Bronze inputs changed after parity verification")
         return legacy_update
 
+    def read_consumers():
+        changes = []
+        for output in OUTPUTS:
+            layer, view_name = output.split("_", 1)
+            schema = second["live_silver_schema"] if layer == "silver" else args.gold_schema
+            destination = f"{second['catalog']}.{schema}.{view_name}"
+            producer = f"{second['catalog']}.{second['candidate_schema']}.{output}"
+            current_producer = f"{second['catalog']}.{second['live_schema']}.{output}"
+            changes.append(consumer_change(cli("tables", "get", destination),
+                                           cli("grants", "get", "table", destination),
+                                           destination, producer, current_producer))
+        # The canonical location-history view reads deterministic Silver ADT and has
+        # timestamp endpoints. Require the exact reviewed SQL semantics and capture
+        # the original inverse; never rewrite an arbitrary view definition by text.
+        history = f"{second['catalog']}.{second['live_silver_schema']}.patient_location_history"
+        table = cli("tables", "get", history)
+        old_source = f"{second['catalog']}.{second['live_schema']}.silver_adt"
+        new_source = f"{second['catalog']}.{second['candidate_schema']}.silver_adt"
+        change = consumer_change(table, cli("grants", "get", "table", history), history,
+                                 new_source, old_source, definition_factory=canonical_location_definition)
+        changes.append(change)
+        return changes
+
     legacy_update = unchanged_inputs()
-    changes = []
-    for output in OUTPUTS:
-        layer, view_name = output.split("_", 1)
-        schema = second["live_silver_schema"] if layer == "silver" else args.gold_schema
-        destination = f"{second['catalog']}.{schema}.{view_name}"
-        producer = f"{second['catalog']}.{second['candidate_schema']}.{output}"
-        current_producer = f"{second['catalog']}.{second['live_schema']}.{output}"
-        changes.append(consumer_change(cli("tables", "get", destination),
-                                       cli("grants", "get", "table", destination),
-                                       destination, producer, current_producer))
-    # The canonical location-history view reads deterministic Silver ADT and has
-    # timestamp endpoints. Require the exact reviewed SQL semantics and capture
-    # the original inverse; never rewrite an arbitrary view definition by text.
-    history = f"{second['catalog']}.{second['live_silver_schema']}.patient_location_history"
-    table = cli("tables", "get", history)
-    old_source = f"{second['catalog']}.{second['live_schema']}.silver_adt"
-    new_source = f"{second['catalog']}.{second['candidate_schema']}.silver_adt"
-    change = consumer_change(table, cli("grants", "get", "table", history), history,
-                             new_source, old_source, definition_factory=canonical_location_definition)
-    changes.append(change)
+    changes = read_consumers()
     if unchanged_inputs() != legacy_update:
         raise ValueError("Production pipeline update changed during preparation")
+    if read_consumers() != changes:
+        raise ValueError("Consumer identity, owner, grants, schema or definition changed during preparation")
     validate_repeat(first, second)
     plan = {
         "format_version": 1, "prepared_at": datetime.now(timezone.utc).isoformat(),
