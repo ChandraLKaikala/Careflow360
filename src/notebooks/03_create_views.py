@@ -66,6 +66,9 @@ PRESENTATION_COLUMNS = {
     "silver_triage_quarantine": (
         "event_id", "patient_id", "encounter_id", "event_ts", "arrival_mode", "arrival_hour", "arrival_day", "age", "sex", "systolic_bp", "diastolic_bp", "heart_rate", "respiratory_rate", "temperature_c", "spo2", "gcs_total", "pain_score", "num_prior_visits", "triage_acuity", "source", "_ingest_ts", "_source_file", "rejection_reason"
     ),
+    "silver_event_rejections": (
+        "event_stream", "event_id", "patient_id", "encounter_id", "event_ts", "_ingest_ts", "_source_file", "rejection_reasons"
+    ),
     "silver_vitals": (
         "event_id", "patient_id", "encounter_id", "event_ts", "heart_rate", "spo2", "systolic_bp", "diastolic_bp", "temperature_c", "respiratory_rate", "fall_detected", "source", "_ingest_ts", "_source_file", "operational_alert_flag", "vital_date"
     ),
@@ -129,7 +132,7 @@ def deterministic_location_history_sql(source_table):
 
 
 # Silver views
-silver_tables = ["silver_triage", "silver_triage_quarantine", "silver_vitals", "silver_adt", "silver_chief_complaints", "silver_patient_location_history"]
+silver_tables = ["silver_triage", "silver_triage_quarantine", "silver_event_rejections", "silver_vitals", "silver_adt", "silver_chief_complaints", "silver_patient_location_history"]
 for t in silver_tables:
     view_name = t.replace("silver_", "")
     destination = f"{CATALOG}.{SILVER_SCHEMA}.{view_name}"
