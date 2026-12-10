@@ -61,31 +61,39 @@ def checkpoint_health(pipeline_table):
           SELECT timestamp,
                  origin.update_id AS update_id,
                  get_json_object(details, '$.update_progress.state') AS state,
-                 row_number() OVER (PARTITION BY origin.update_id ORDER BY timestamp DESC) AS rank
+                 dense_rank() OVER (PARTITION BY origin.update_id ORDER BY timestamp DESC) AS rank,
+                 count(*) OVER (PARTITION BY origin.update_id, timestamp) AS tied
           FROM event_log(TABLE({pipeline_table}))
           WHERE event_type = 'update_progress'
             AND origin.update_id IS NOT NULL
             AND timestamp >= current_timestamp() - INTERVAL 14 DAYS
         ), latest AS (
-          SELECT state, timestamp, update_id
-          FROM updates WHERE rank = 1
-          ORDER BY timestamp DESC LIMIT 1
+          SELECT max(state) AS state, max(timestamp) AS timestamp, max(update_id) AS update_id
+          FROM updates WHERE rank = 1 AND timestamp = (SELECT max(timestamp) FROM updates)
+          HAVING count(*) = 1 AND max(tied) = 1
         ), boundary AS (
           SELECT latest.state, latest.timestamp, latest.update_id,
                  max(CASE WHEN prior.state = 'COMPLETED' THEN prior.timestamp END) AS prior_success
           FROM latest LEFT JOIN updates prior
-            ON prior.rank = 1 AND prior.timestamp < latest.timestamp
+            ON prior.rank = 1 AND prior.tied = 1 AND prior.timestamp < latest.timestamp
           GROUP BY latest.state, latest.timestamp, latest.update_id
-        ), flows AS (
-          SELECT origin.update_id AS update_id,
-                 count(DISTINCT origin.flow_name) FILTER (
-                    WHERE get_json_object(details, '$.flow_progress.status') = 'COMPLETED'
-                 ) AS completed_flows
+        ), flow_updates AS (
+          SELECT origin.update_id AS update_id, origin.flow_name AS flow_name,
+                 get_json_object(details, '$.flow_progress.status') AS status,
+                 dense_rank() OVER (PARTITION BY origin.update_id, origin.flow_name
+                                    ORDER BY timestamp DESC) AS rank
           FROM event_log(TABLE({pipeline_table}))
           WHERE event_type = 'flow_progress'
             AND origin.flow_name IN ({flow_names})
             AND timestamp >= current_timestamp() - INTERVAL 36 HOURS
-          GROUP BY origin.update_id
+            AND timestamp <= current_timestamp()
+        ), completed_flow_heads AS (
+          SELECT update_id, flow_name FROM flow_updates WHERE rank = 1
+          GROUP BY update_id, flow_name
+          HAVING count(*) = 1 AND max(status) = 'COMPLETED'
+        ), flows AS (
+          SELECT update_id, count(*) AS completed_flows
+          FROM completed_flow_heads GROUP BY update_id
         ), recent_errors AS (
           SELECT max(timestamp) AS latest_error
           FROM event_log(TABLE({pipeline_table}))
@@ -129,7 +137,7 @@ def input_backlog():
                      MIN(regexp_extract(path, '{path_pattern}', 1)) AS relative_path,
                      COUNT(*) AS receipt_count,
                      COUNT_IF(commit_time IS NULL OR
-                       (ingestion_state IS NOT NULL AND ingestion_state <> 'INGESTED')) AS unsettled
+                       ingestion_state IS NULL OR ingestion_state <> 'INGESTED') AS unsettled
               FROM cloud_files_state(TABLE({bronze_table}))
               GROUP BY regexp_extract(path, '[^/]+$', 0)
             ), files AS (
@@ -147,7 +155,8 @@ def input_backlog():
             FROM files LEFT JOIN state USING(filename)
         """).first()
         if (counts is None or counts["files"] is None or counts["files"] <= 0
-                or counts["pending"] is None or counts["pending"] < 0):
+                or type(counts["files"]) is not int or type(counts["pending"]) is not int
+                or not 0 <= counts["pending"] <= counts["files"]):
             raise RuntimeError(f"Cannot certify landing inventory for {stream}")
         pending[stream] = counts["pending"]
     return pending
@@ -160,26 +169,27 @@ def maintain_tables():
             print(f"SKIPPED (missing): {table_fqn}")
             raise RuntimeError(f"Maintenance incomplete: missing table {table_fqn}")
         row = spark.sql(f"DESCRIBE DETAIL {table_fqn}").first()
-        if row is None or row["format"] != "delta" or row["numFiles"] is None:
+        if row is None or row["format"] != "delta" or type(row["numFiles"]) is not int or row["numFiles"] < 0:
             raise RuntimeError(f"Maintenance requires Delta file metadata for {table_fqn}")
         details[table_fqn] = row["numFiles"]
 
-    try:
-        progress = checkpoint_health(f"{PIPELINE}.bronze_adt")
-        backlog = input_backlog()
-        print(f"Unsettled landing files by stream: {backlog}")
-    except Exception as error:
-        # Event-log permissions and transient SQL failures must never become
-        # permission to vacuum. Compaction remains safe without this check.
-        print(f"Lakeflow progress unavailable: {type(error).__name__}.")
-        progress = None
-        backlog = None
-    can_vacuum = (
-        consumer_retention_verified
-        and permits_vacuum(progress)
-        and backlog is not None
-        and all(count == 0 for count in backlog.values())
-    )
+    def vacuum_gate():
+        try:
+            progress = checkpoint_health(f"{PIPELINE}.bronze_adt")
+            backlog = input_backlog()
+            print(f"Unsettled landing files by stream: {backlog}")
+            return (
+                consumer_retention_verified
+                and permits_vacuum(progress)
+                and set(backlog) == {"adt", "triage", "vitals", "chief_complaints"}
+                and all(type(count) is int and count == 0 for count in backlog.values())
+            )
+        except Exception as error:
+            # Unavailable or malformed evidence never authorizes VACUUM.
+            print(f"Lakeflow progress unavailable: {type(error).__name__}.")
+            return False
+
+    can_vacuum = vacuum_gate()
     if not can_vacuum:
         print("VACUUM skipped: consumer retention, completed flows, or landing backlog not fully verified.")
 
@@ -188,7 +198,9 @@ def maintain_tables():
         if file_count >= 32:
             spark.sql(f"OPTIMIZE {table_fqn}").collect()
             actions.append("OPTIMIZE")
-        if can_vacuum:
+        # Compaction or an independent pipeline update may change the evidence.
+        # Recheck immediately before each destructive operation; this is not a lock.
+        if can_vacuum and vacuum_gate():
             spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS").collect()
             actions.append("VACUUM")
         print(f"MAINTAINED: {table_fqn} files={file_count} actions={','.join(actions) or 'none'}")
