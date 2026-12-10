@@ -562,7 +562,7 @@ def manifest_inventory(manifest):
     return expected, batches
 
 
-def publish_batches(manifest, resume):
+def publish_batches(manifest):
     expected, batches = manifest_inventory(manifest)
     # First inspect all streams. A damaged recovery must fail before publishing
     # any additional files. The exact pattern avoids treating a longer run ID
@@ -577,13 +577,23 @@ def publish_batches(manifest, resume):
             raise ValueError(f"Incomplete or unexpected {stream} inventory for run {run_id}")
         for name, digest in sorted(batches[stream].items()):
             path = f"{destination if name in published else source}/{name}"
-            if resume and hashlib.sha256(dbutils.fs.head(path, MAX_BATCH_BYTES).encode("utf-8")).hexdigest() != digest:
+            if hashlib.sha256(dbutils.fs.head(path, MAX_BATCH_BYTES).encode("utf-8")).hexdigest() != digest:
                 raise ValueError(f"Batch digest mismatch for run {run_id}: {stream}/{name}")
             if name not in published:
                 pending.append((f"{source}/{name}", f"{destination}/{name}"))
     for source, destination in pending:
         if not dbutils.fs.mv(source, destination):
             raise IOError(f"Could not publish batch: {destination}")
+    # Verify durable destinations even on the first attempt: a successful
+    # move acknowledgement alone cannot certify content or completeness.
+    for stream in STREAMS:
+        directory = f"{events_root}/{stream}"
+        if {name for name in list_names(directory) if is_run_batch(name)} != expected:
+            raise ValueError(f"Published {stream} inventory differs for run {run_id}")
+        for name, digest in batches[stream].items():
+            payload = dbutils.fs.head(f"{directory}/{name}", MAX_BATCH_BYTES)
+            if hashlib.sha256(payload.encode("utf-8")).hexdigest() != digest:
+                raise ValueError(f"Published batch digest mismatch for run {run_id}: {stream}/{name}")
 
 
 def is_run_batch(name):
@@ -711,7 +721,7 @@ def replay():
         manifest_content = json.dumps(manifest, separators=(",", ":"))
         if not dbutils.fs.put(f"{staging_root}/{prepared_name}", manifest_content, False):
             raise IOError(f"Could not prepare manifest for run {run_id}")
-    publish_batches(manifest, resume)
+    publish_batches(manifest)
     manifest_content = json.dumps(manifest, separators=(",", ":"))
     if not dbutils.fs.put(f"{manifest_dir}/{run_id}.json", manifest_content, False):
         raise IOError(f"Could not commit manifest for run {run_id}")

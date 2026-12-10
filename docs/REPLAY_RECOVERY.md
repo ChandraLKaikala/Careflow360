@@ -11,6 +11,8 @@ The scheduled CareFlow360 job allows one active run. Use **Repair run** on the o
 
 A checksum or inventory error requires investigation. Preserve the staged and published files and check what Lakeflow has already consumed. If later data has advanced the event-time watermark, compare all four Bronze and Silver run counts and review late-event metrics before deciding how to recover. The job's final validation compares all layer counts with the manifest. The mutable latest-manifest file is for browsing.
 
+Before committing a newly published run, the generator checks the complete destination inventory and recomputes each batch digest. It also checks staged content on first publication, not only on retry. A corrupted move acknowledgement leaves the prepared marker for investigation and does not emit a successful task hand-off.
+
 ## Static policy chunks
 
 The first run creates the Delta table through SQL with Change Data Feed enabled, then appends the synthetic policy chunks. Repairs preserve the table identity and merge source rows that changed.
