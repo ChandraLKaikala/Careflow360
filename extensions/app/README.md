@@ -46,7 +46,7 @@ presentation or unified `gold_` table names.
 - Charts are withheld when returned counts or timestamps are invalid; unknown counts are not converted to observed zeros.
 - Alert and ADT flow queries read the last **7 days** of event timestamps,
   returning at most **100 hourly groups** per section. Charts represent the
-  returned groups, not necessarily every event in that window.
+  returned groups. Missing groups indicate unavailable observations.
 - The app caches query results for **120 seconds**, not connections or
   credentials. **Refresh dashboard** clears this cache and re-queries.
   It does **not** trigger or deploy the Databricks ingestion pipeline.
