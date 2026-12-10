@@ -98,8 +98,8 @@ def build_queries(
             SELECT active_patients, ed_patients, icu_patients,
                    operational_alert_patients, snapshot_ts
             FROM {settings.command_center_table}
-            ORDER BY snapshot_ts DESC
-            LIMIT 1
+            WHERE snapshot_ts = (SELECT MAX(snapshot_ts) FROM {settings.command_center_table})
+            LIMIT 2
         """,
         census=f"""
             SELECT COALESCE(current_department, 'Unknown') AS department,

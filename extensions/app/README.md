@@ -51,7 +51,7 @@ presentation or unified `gold_` table names.
   credentials. **Refresh dashboard** clears this cache and re-queries.
   It does **not** trigger or deploy the Databricks ingestion pipeline.
 - Sections fail independently with a safe message. Logs contain exception classes rather than raw backend errors. The client fetches at most 101 rows and rejects responses over the 100-row contract or with malformed column metadata.
-- Missing, future-dated or older-than-**30-hours** snapshots are flagged.
+- The latest snapshot must have exactly one row and a valid nonfuture timestamp. Ambiguous, missing or future-dated snapshot evidence withholds KPI values; older-than-**30-hours** valid snapshots display a staleness warning.
 - Recent activity excludes future alert timestamps and future hourly flow groups.
 
 ## Offline regression checks
