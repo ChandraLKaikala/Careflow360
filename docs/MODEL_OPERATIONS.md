@@ -71,3 +71,7 @@ Actual synthetic occupancy is captured once per observed UTC day and department.
 On the same fixed 600-encounter cohort, the candidate Random Forest achieved macro-F1 0.8701 and Extra Trees achieved 0.8634 with the same preprocessing and 96-tree CPU budget. Neither comparison changed Champion.
 
 The [prospective occupancy report](../sql/evaluate_prospective_occupancy.sql) compares each method with persistence on identical target, origin and department keys, grouped by observed high occupancy. It returns no error metric until matching future actuals have arrived.
+
+### Forecast error support
+
+Filtering the October 2–December 9 retrospective backtest to department days at or above 80% of configured synthetic bed capacity left one department-day. Persistence missed by 16 beds on that target; the weekday estimate missed by 43. No qualifying trailing-three-day comparison existed. One retrospective target cannot rank the methods for high occupancy. The next unused target, December 10, lacked an eligible preceding observed origin under the same backtest rule. Prospective observations and error rows will provide additional matched evidence.
