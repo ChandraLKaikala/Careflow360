@@ -439,11 +439,9 @@ def register_verified_candidate(run_id, X_test, pred, release_context=None, prob
             registered = find_registered_release(release_context) if release_context else None
             if registered is None:
                 raise
-        expected_run_id = run_id
-    else:
-        expected_run_id = registered.run_id
-        if not expected_run_id:
-            raise RuntimeError("Existing release is missing its originating run")
+    expected_run_id = run_id
+    if not expected_run_id or registered.run_id != expected_run_id:
+        raise RuntimeError("Registered candidate has a different originating training run")
     # Read back the exact Unity Catalog artifact before changing the alias.
     exact = client.get_model_version(full_model_name, registered.version)
     if exact.status == "PENDING_REGISTRATION" and release_context:
@@ -459,8 +457,12 @@ def register_verified_candidate(run_id, X_test, pred, release_context=None, prob
     if list(verified.predict(X_test)) != list(pred):
         raise RuntimeError("Registered candidate predictions differ from the validated artifact")
     if probabilities is not None:
-        if list(verified.classes_) != list(classes) or not np.allclose(
-            verified.predict_proba(X_test), probabilities, rtol=1e-9, atol=1e-12):
+        actual = np.asarray(verified.predict_proba(X_test), dtype=float)
+        expected = np.asarray(probabilities, dtype=float)
+        if (list(verified.classes_) != list(classes) or actual.shape != expected.shape
+                or actual.shape != (len(X_test), len(classes))
+                or not np.isfinite(actual).all()
+                or not np.allclose(actual, expected, rtol=1e-9, atol=1e-12)):
             raise RuntimeError("Registered candidate probability outputs differ")
     try:
         client.set_registered_model_alias(full_model_name, "Champion", registered.version)

@@ -33,7 +33,7 @@ variables:
     default: triage_acuity_model
   model_code_revision:
     description: SHA-256 of the deployed triage notebook source (including its pinned environment).
-    default: "2527d2b40e64fd781213c4a45b0aca873a169ea9d8ca30b639104350a1eedf0a"
+    default: "93a5b66319d26f24ac2ac049b73dc194f7ec9a59af5a88d1cab3887b4b9e55f8"
 
 # This dashboard has an existing standalone Workspace instance.
 sync:
