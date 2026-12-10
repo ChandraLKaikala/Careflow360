@@ -139,3 +139,7 @@ The independent revised-vital sensitivity benchmark pairs each latest generated 
 The independent synthetic benchmark checks five-class probability shape, class identity, finite values, normalization and agreement with predicted classes before reporting uncertainty or exercising isolated registry promotion. A malformed output fails the benchmark instead of producing misleading probability evidence. This does not modify the production Champion or establish clinical calibration.
 
 Operational Gold requires populated event, patient and encounter keys and includes events only after their event timestamp. Training history retains the five-minute ingestion tolerance.
+
+### Model-version feature quality
+
+The [feature-quality report](../sql/evaluate_triage_feature_quality_by_version.sql) compares the recent seven days and the preceding 21 days within each scoring version. It separates missing or NaN values from out-of-range values. Only valid values contribute to means. Both cohorts need 50 valid observations for within-version review. Zero-support rates stay null.
