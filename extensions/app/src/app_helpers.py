@@ -41,7 +41,7 @@ class AppSettings:
         tables = [env[name].strip() for name in names[1:]]
         if not all(_SAFE_TABLE.fullmatch(table) for table in tables):
             raise ValueError("Expected safe three-part Unity Catalog table names")
-        parts = [table.split(".") for table in tables]
+        parts = [table.lower().split(".") for table in tables]
         expected = ("hospital_command_center", "patient_360", "live_alerts", "department_hourly")
         actual = tuple(part[2] for part in parts)
         if (len({tuple(part[:2]) for part in parts}) != 1

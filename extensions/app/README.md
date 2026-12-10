@@ -36,6 +36,9 @@ The app receives the warehouse ID and four three-part Unity Catalog table
 names through resource-bound environment variables in app.yaml. These values
 are validated before use in SQL. No access token is embedded in source code.
 
+The four Gold bindings must use a single catalog and schema with consistent
+presentation or unified `gold_` table names.
+
 ## Dashboard behavior
 
 - SQL results are aggregate-only and explicitly limited. Missing or invalid KPI
