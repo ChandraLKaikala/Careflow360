@@ -40,6 +40,7 @@ jobs:
         run: |
           python .github/test_databricks_release_check.py
           python .github/test_databricks_schedule_status.py
+          python .github/test_databricks_cli_installer.py
       - name: Install deterministic test dependencies
         run: python -m pip install --disable-pip-version-check PyYAML==6.0.2 pandas==2.3.3 scikit-learn==1.7.2
       - name: Verify workflow permissions and credential isolation
