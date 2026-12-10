@@ -41,6 +41,12 @@ class AppSettings:
         tables = [env[name].strip() for name in names[1:]]
         if not all(_SAFE_TABLE.fullmatch(table) for table in tables):
             raise ValueError("Expected safe three-part Unity Catalog table names")
+        parts = [table.split(".") for table in tables]
+        expected = ("hospital_command_center", "patient_360", "live_alerts", "department_hourly")
+        actual = tuple(part[2] for part in parts)
+        if (len({tuple(part[:2]) for part in parts}) != 1
+                or actual not in (expected, tuple("gold_" + name for name in expected))):
+            raise ValueError("Expected one consistent CareFlow Gold resource set")
         return cls(warehouse_id, *tables)
 
 
