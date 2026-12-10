@@ -82,6 +82,8 @@ class FreeEditionAuditTests(unittest.TestCase):
         for overrides, message in (
             ({"num_patients": "2001"}, "between 50 and 2000"),
             ({"num_batches": "51"}, "between 1 and 50"),
+            ({"num_batches": "50", "seconds_between_batches": "300"}, "waiting budget"),
+            ({"seconds_between_batches": "nan"}, "between 0 and 300"),
         ):
             with self.subTest(overrides=overrides):
                 fs = FakeFs()

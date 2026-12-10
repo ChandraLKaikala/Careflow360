@@ -79,6 +79,10 @@ if num_batches < 1 or num_batches > 50:
     raise ValueError("num_batches must be between 1 and 50")
 if not math.isfinite(seconds_between_batches) or not 0 <= seconds_between_batches <= 300:
     raise ValueError("seconds_between_batches must be between 0 and 300")
+# Bound total deliberate waiting, not just each interval. The scheduled
+# generator is a finite serverless task, not a continuous event simulator.
+if seconds_between_batches * (num_batches - 1) > 300:
+    raise ValueError("Total microbatch waiting budget must not exceed 300 seconds")
 if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", run_id):
     raise ValueError("run_id must contain only letters, numbers, underscore or hyphen (max 40 chars)")
 
