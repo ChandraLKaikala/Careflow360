@@ -38,7 +38,7 @@
 # MAGIC %md
 # MAGIC ## 1. Executive Summary {#executive-summary}
 # MAGIC
-# MAGIC CareFlow360 is a **production-ready hospital operations analytics platform** built entirely on Databricks Free Edition. It implements a complete medallion architecture (Bronze → Silver → Gold) for ingesting, cleansing, enriching, and analyzing hospital event data — including admissions, triage assessments, vital signs, and chief complaints.
+# MAGIC CareFlow360 is a **synthetic hospital operations demonstration** built entirely on Databricks Free Edition. It implements a complete medallion architecture (Bronze → Silver → Gold) for ingesting, cleansing, enriching, and analyzing hospital event data — including admissions, triage assessments, vital signs, and chief complaints.
 # MAGIC
 # MAGIC ### Key Achievements
 # MAGIC
@@ -48,7 +48,7 @@
 # MAGIC | **Daily Job** | ✅ Operational | 6-task workflow: generate events → refresh pipeline → create views → policy docs → train ML → validate |
 # MAGIC | **ML Model** | ✅ Trained | RandomForest triage classifier, measured patient-held-out metrics (inspect MLflow), UC-registered with Champion alias |
 # MAGIC | **AI/BI Dashboards** | ✅ Published | Command Center: 3 pages, 29 widgets, 18 datasets; companion Operations Dashboard: 14 widgets across 6 SQL datasets |
-# MAGIC | **Genie Space** | ✅ Production-ready | 8/8 benchmark questions passed |
+# MAGIC | **Genie Space** | Configured | Re-run the benchmark after changing data or instructions |
 # MAGIC | **UC Governance** | ✅ Applied | Tags, comments, Delta properties, 3-schema separation |
 # MAGIC | **DAB** | ✅ Deployed | Declarative Automation Bundles with multi-resource YAML |
 # MAGIC | **AI Functions** | ✅ Tested | ai_classify, ai_extract, ai_forecast, ai_query |
@@ -164,7 +164,7 @@
 # MAGIC | `gold_patient_360` | Materialized View | Comprehensive patient view joining triage + vitals + ADT + complaints | ~1,000 |
 # MAGIC | `gold_hospital_command_center` | Materialized View | Hospital-wide KPIs: active patients, ED census, ICU census, alerts, avg acuity | 3 |
 # MAGIC | `gold_department_hourly` | Materialized View | Department-level hourly metrics: census, arrivals, avg wait time | 39 |
-# MAGIC | `gold_live_alerts` | Materialized View | Real-time clinical alerts: abnormal vitals, high ESI, ED boarding | ~20 |
+# MAGIC | `gold_live_alerts` | Materialized View | Simulated operational alerts: abnormal vitals, high ESI, ED boarding | ~20 |
 # MAGIC | `gold_triage_training` | Materialized View | ML training features: numeric + categorical features for triage prediction | ~2,800+ |
 # MAGIC | `triage_model_quality` (gold schema) | View | Historical prediction-vs-actual agreement (in-sample) | varies |
 # MAGIC | `triage_predictions_current` (gold schema) | View | Current-encounter prediction per current patient | ~1,000 |
@@ -407,8 +407,8 @@
 # MAGIC | **Name** | CareFlow360 Hospital Operations Agent |
 # MAGIC | **ID** | `01f103e12eb71094aee3ca8818a5cc87` |
 # MAGIC | **Tables** | 6 Gold tables |
-# MAGIC | **Benchmark** | 8/8 questions passed ✅ |
-# MAGIC | **Status** | PRODUCTION-READY |
+# MAGIC | **Benchmark** | Re-run on the current data and instructions |
+# MAGIC | **Status** | Configured in the demo workspace |
 # MAGIC
 # MAGIC ### Knowledge Configuration
 # MAGIC
@@ -620,7 +620,7 @@
 # MAGIC | **ML Model** | ✅ Trained | RandomForest, measured patient-held-out metrics (inspect MLflow), UC Champion alias |
 # MAGIC | **MLflow Experiment** | ✅ Created | `/Workspace/Users/.../careflow360/triage_experiment` |
 # MAGIC | **AI/BI Dashboards** | ✅ Published | Command Center: 3 pages, 29 widgets, 18 datasets; companion Operations Dashboard: 1 page, 14 widgets, 6 datasets |
-# MAGIC | **Genie Space** | ✅ Production-ready | 8/8 benchmarks passed |
+# MAGIC | **Genie Space** | Configured | Answer quality requires a separate benchmark |
 # MAGIC | **UC Governance** | ✅ Applied | Tags, comments, Delta properties, 3-schema separation |
 # MAGIC | **DAB** | ✅ Deployed | Multi-resource YAML, all resources created |
 # MAGIC | **AI Functions** | ✅ Tested | ai_classify, ai_extract, ai_query working |
@@ -739,12 +739,12 @@
 # MAGIC
 # MAGIC ### 🎯 Conclusion
 # MAGIC
-# MAGIC CareFlow360 demonstrates a complete, production-ready hospital analytics platform on Databricks Free Edition, leveraging:
+# MAGIC CareFlow360 demonstrates a synthetic hospital analytics workflow on Databricks Free Edition, leveraging:
 # MAGIC - **Medallion architecture** with 3-schema separation for governance
 # MAGIC - **Serverless SDP pipeline** with Auto Loader, DQ gates, and SCD Type 2
 # MAGIC - **Daily incremental job** for continuous data growth and ML retraining
 # MAGIC - **AI/BI dashboards** — canonical Command Center (3 pages, 29 widgets) plus a companion Operations Dashboard
-# MAGIC - **Genie space** with 8/8 benchmark questions passing
+# MAGIC - **Genie space** configured for aggregate operational questions
 # MAGIC - **ML model** with MLflow tracking and UC model registry
 # MAGIC - **DAB deployment** for full reproducibility
 # MAGIC - **AI functions** for classification, extraction, and querying

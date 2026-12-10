@@ -12,11 +12,11 @@
 # MAGIC
 # MAGIC **[CareFlow360 — Complete Project Presentation, Cell 1]**
 # MAGIC
-# MAGIC "Welcome everyone. Today I'll be walking you through CareFlow360, a complete hospital operations analytics platform that I built on Databricks. This is a production-ready system that ingests synthetic hospital event data — admissions, triage assessments, vital signs, and chief complaints — processes it through a medallion architecture, trains a machine learning model for triage prediction, and serves it all through an AI-powered dashboard and a Genie Q&A agent. The entire project is deployed using Declarative Automation Bundles for full reproducibility."
+# MAGIC "Welcome everyone. Today I'll be walking you through CareFlow360, a complete hospital operations analytics platform that I built on Databricks. This is a portfolio demonstration that ingests synthetic hospital event data — admissions, triage assessments, vital signs, and chief complaints — processes it through a medallion architecture, trains a machine learning model for triage prediction, and serves it all through an AI-powered dashboard and a Genie Q&A agent. The entire project is deployed using Declarative Automation Bundles for full reproducibility."
 # MAGIC
 # MAGIC **[CareFlow360 — Complete Project Presentation, Cell 2]**
 # MAGIC
-# MAGIC "Let me start with a quick summary of what's been achieved. The platform has an SDP pipeline with 15 datasets across Bronze, Silver, and Gold layers, running on serverless compute with Photon acceleration. There's a scheduled 2 AM UTC six-task daily job that generates a random 50–150 synthetic patients per run, refreshes Lakeflow, creates presentation views, refreshes policy docs, retrains ML and validates the run, subject to observed missed dates and Free Edition quotas. The ML model is a RandomForest classifier achieving about patient-held-out evaluation (verify current MLflow metrics) on triage acuity prediction, registered in Unity Catalog with a Champion alias. The AI/BI dashboard has 14 widgets across 6 SQL datasets, independently verified, and the Genie space passed all 8 benchmark questions."
+# MAGIC "On December 10 the scheduled CareFlow run completed in 542 seconds. The dashboard queries six datasets. The registered triage model was evaluated on synthetic encounters. Show the actual MLflow run when discussing a metric."
 # MAGIC
 # MAGIC **[CareFlow360 — Complete Project Presentation, Cell 3]**
 # MAGIC
@@ -194,7 +194,7 @@
 # MAGIC
 # MAGIC **[CareFlow360 — Complete Project Presentation, Cell 12]**
 # MAGIC
-# MAGIC "To summarize, CareFlow360 demonstrates a complete, production-ready hospital analytics platform on Databricks Free Edition. It covers the full medallion architecture with 3-schema separation for governance, a serverless SDP pipeline with Auto Loader and SCD Type 2, a daily incremental job for continuous data growth and ML retraining, an AI/BI dashboard with 14 verified widgets, a Genie space with 8 out of 8 benchmarks passing, a UC-registered ML model with MLflow tracking, a DAB deployment for full reproducibility, and AI functions for classification, extraction, and querying. The platform is fully operational as of November 3, 2026, with a daily schedule that runs all 6 tasks end-to-end (random 50–150 patients per run) without intervention."
+# MAGIC "The demo connects generated events, incremental ingestion, hospital operations aggregates, and a tracked model. Show the Jobs run and the published dashboard, then explain why this synthetic evaluation cannot establish performance in clinical care."
 # MAGIC
 # MAGIC "If you want to explore further, I've created three companion notebooks: the 'Complete Project Presentation' notebook has the full 16-section overview, the 'Summary Each Step' notebook has step-by-step learning notes for each component, and the 'Every Notebook Explained' notebook details every notebook's purpose, code patterns, and design decisions. Thank you."
 # MAGIC

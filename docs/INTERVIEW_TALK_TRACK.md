@@ -11,7 +11,7 @@
 - Bronze preserves source semantics; Silver owns quality/dedup/state; Gold serves domain use cases.
 - AUTO CDC is used for mutable patient-location state/history rather than hand-written merge logic.
 - Operational alerts are deliberately labeled synthetic/non-clinical.
-- Lakebase is used for application transactions/state, not replacement analytical storage.
+- The scheduled job uses Delta and Unity Catalog. Lakebase is an optional extension.
 - An optional Genie space can use curated Gold presentation tables with aggregate-only operational instructions.
 - DAB separates code and environment-specific values such as catalog, warehouse ID and model version.
 
