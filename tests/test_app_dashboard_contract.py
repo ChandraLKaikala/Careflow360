@@ -119,6 +119,27 @@ class AppDashboardContracts(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+class BoundedResultTests(unittest.TestCase):
+    def test_app_result_fetch_and_schema_are_bounded(self):
+        import ast
+        import pandas as pd
+        from types import SimpleNamespace
+        source = HELPERS.with_name("app.py").read_text()
+        fn = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == "bounded_result")
+        scope = {"pd": pd}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<result>", "exec"), scope)
+        fetch = scope["bounded_result"]
+        cursor = SimpleNamespace(description=[("count",)], fetchmany=lambda n: [(0,)])
+        self.assertEqual(fetch(cursor, 100)["count"].tolist(), [0])
+        cursor.fetchmany = lambda n: [(0,)] * n
+        with self.assertRaisesRegex(RuntimeError, "exceeded"):
+            fetch(cursor, 100)
+        cursor.description = [("count",), ("count",)]
+        with self.assertRaisesRegex(RuntimeError, "schema"):
+            fetch(cursor, 100)
+        self.assertNotIn("cursor.fetchall()", source)
+        self.assertNotIn("LOG.exception(", source)
+
 class ChartCountTests(unittest.TestCase):
     def test_unknown_counts_never_become_observed_zeros(self):
         import ast
