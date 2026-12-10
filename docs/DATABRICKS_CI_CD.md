@@ -164,3 +164,12 @@ bundle deployment, reconcile its state ownership before binding it here. The
 first deployment switches job notebook paths to the uploaded bundle source
 and retains the daily 02:00 UTC schedule. Review the first run before
 archiving any standalone notebooks.
+
+### App aggregate result integrity
+
+The App validates environment binding types and directly constructed settings,
+rejects raw whitespace/control characters in workspace URLs, rejects duplicate
+case-insensitive result names, and verifies each section's exact aggregate
+schema before display. Boolean counts and blank/non-string chart labels are
+withheld. Offline tests cover the seven guards. This does not certify live App
+permissions or change the deployed App.

@@ -32,7 +32,8 @@ class AppSettings:
             "ALERTS_TABLE",
             "FLOW_TABLE",
         )
-        missing = [name for name in names if not env.get(name, "").strip()]
+        missing = [name for name in names
+                   if not isinstance(env.get(name), str) or not env[name].strip()]
         if missing:
             raise ValueError(f"Missing app resource bindings: {', '.join(missing)}")
         warehouse_id = env["DATABRICKS_WAREHOUSE_ID"].strip()
@@ -52,7 +53,9 @@ class AppSettings:
 
 def warehouse_hostname(host: str) -> str:
     """Derive the SQL hostname from a plain Databricks HTTPS workspace URL."""
-    parsed = urlsplit(host or "")
+    if not isinstance(host, str) or not host or any(ord(c) <= 32 or ord(c) == 127 for c in host):
+        raise ValueError("Expected a plain HTTPS Databricks workspace URL")
+    parsed = urlsplit(host)
     try:
         port = parsed.port
     except ValueError as exc:
@@ -88,6 +91,14 @@ def build_queries(
     settings: AppSettings, *, lookback_days: int = 7, row_limit: int = 100
 ) -> DashboardQueries:
     """Return read-only aggregate SQL with bounded result sets/time windows."""
+    # Direct dataclass construction must obey the same rules as environment bindings.
+    settings = AppSettings.from_env({
+        "DATABRICKS_WAREHOUSE_ID": settings.warehouse_id,
+        "COMMAND_CENTER_TABLE": settings.command_center_table,
+        "PATIENT_360_TABLE": settings.patient_360_table,
+        "ALERTS_TABLE": settings.alerts_table,
+        "FLOW_TABLE": settings.flow_table,
+    })
     if type(lookback_days) is not int or not 1 <= lookback_days <= 30:
         raise ValueError("lookback_days must be an integer from 1 to 30")
     if type(row_limit) is not int or not 1 <= row_limit <= 500:
