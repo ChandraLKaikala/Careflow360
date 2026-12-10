@@ -1,0 +1,3 @@
+# Replay evidence validation
+
+The replay generator rejects oversized and duplicate-key manifests, noninteger format versions, malformed UTC timestamps, invalid per-batch and total wait budgets, and malformed pending counts. Committed retries now verify landing contents even without leftover staging. Fresh landing traversal rejects unsafe child names and bounds directory visits and queued directories. The shadow training submission requires canonical control-free workspace paths, confirms its model guard is inside the retained training source, and writes deterministic UTF-8 request files with nonfinite JSON rejected. These are offline safety checks, not a live replay acceptance or resource change.

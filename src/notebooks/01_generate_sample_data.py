@@ -519,21 +519,49 @@ def validate_manifest(manifest):
     return patients
 
 
+def parse_manifest_text(text):
+    if not isinstance(text, str) or len(text.encode("utf-8")) >= 65536:
+        raise ValueError("Manifest exceeds the reviewed byte budget")
+    def unique_pairs(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate manifest JSON key")
+            result[key] = value
+        return result
+    return json.loads(text, object_pairs_hook=unique_pairs)
+
+
 def read_manifest(path):
-    manifest = json.loads(dbutils.fs.head(path, 65536))
+    manifest = parse_manifest_text(dbutils.fs.head(path, 65536))
     validate_manifest(manifest)
+    manifest_inventory(manifest)
     return manifest
 
 
 def manifest_inventory(manifest):
-    if manifest.get("format_version") != 1:
+    if type(manifest.get("format_version")) is not int or manifest["format_version"] != 1:
         raise ValueError(f"Unsupported prepared manifest version for run {run_id}")
     batch_count = manifest.get("num_batches")
     batches = manifest.get("batches")
     if (type(batch_count) is not int or not 1 <= batch_count <= 50
             or not isinstance(batches, dict) or batches.keys() != set(STREAMS)):
         raise ValueError(f"Invalid prepared batch inventory for run {run_id}")
+    generated = manifest.get("generated_at_utc")
+    if not isinstance(generated, str) or not generated.endswith("Z"):
+        raise ValueError("Invalid manifest UTC generation timestamp")
+    try:
+        stamp = datetime.fromisoformat(generated.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise ValueError("Invalid manifest UTC generation timestamp") from error
+    if stamp.utcoffset() != timedelta(0):
+        raise ValueError("Invalid manifest UTC generation timestamp")
+    delay = manifest.get("seconds_between_batches")
+    if type(delay) not in (int, float) or not math.isfinite(delay) or not 0 <= delay <= 300:
+        raise ValueError("Invalid manifest batch delay")
     per_batch = math.ceil(manifest["num_patients"] / batch_count)
+    if delay * (math.ceil(manifest["num_patients"] / per_batch) - 1) > 300:
+        raise ValueError("Manifest exceeds total waiting budget")
     expected = {
         f"batch_{run_id}_{index:04d}.json"
         for index in range(math.ceil(manifest["num_patients"] / per_batch))
@@ -585,18 +613,8 @@ def is_run_batch(name):
     return bool(re.fullmatch(rf"batch_{re.escape(run_id)}_[0-9]{{4}}[.]json", name))
 
 
-def clean_committed_staging(manifest):
-    # A crash after manifest commit can leave staged duplicates. Remove only
-    # this run's prepared directory once the entire landing inventory agrees.
-    dbutils.fs.mkdirs(staging_dir)
-    if f"{run_id}/" not in list_names(staging_dir):
-        return
-    if prepared_name not in list_names(staging_root):
-        print(f"Staging for committed run {run_id} was preserved: no prepared marker")
-        return
+def verify_committed_landing(manifest):
     expected, batches = manifest_inventory(manifest)
-    if read_manifest(f"{staging_root}/{prepared_name}") != manifest:
-        raise ValueError(f"Prepared and committed manifests disagree for run {run_id}")
     for stream in STREAMS:
         directory = f"{events_root}/{stream}"
         if {name for name in list_names(directory) if is_run_batch(name)} != expected:
@@ -605,6 +623,19 @@ def clean_committed_staging(manifest):
             payload = dbutils.fs.head(f"{directory}/{name}", MAX_BATCH_BYTES)
             if hashlib.sha256(payload.encode("utf-8")).hexdigest() != digest:
                 raise ValueError(f"Committed batch digest differs for run {run_id}: {stream}/{name}")
+
+
+def clean_committed_staging(manifest):
+    # Verify committed evidence even when staging is already gone.
+    verify_committed_landing(manifest)
+    dbutils.fs.mkdirs(staging_dir)
+    if f"{run_id}/" not in list_names(staging_dir):
+        return
+    if prepared_name not in list_names(staging_root):
+        print(f"Staging for committed run {run_id} was preserved: no prepared marker")
+        return
+    if read_manifest(f"{staging_root}/{prepared_name}") != manifest:
+        raise ValueError(f"Prepared and committed manifests disagree for run {run_id}")
     if not dbutils.fs.rm(staging_root, True):
         print(f"Verified committed staging could not be deleted for run {run_id}")
 
@@ -614,12 +645,21 @@ def pending_landing_files(stream):
     bronze = f"`{catalog}`.`{schema}`.`bronze_{stream}`"
     if not spark.catalog.tableExists(f"{catalog}.{schema}.bronze_{stream}"):
         directories = [folder]
+        visited = set()
         pending = 0
         while directories:
             directory = directories.pop()
+            if directory in visited or len(visited) >= 1000:
+                raise RuntimeError("Landing directory traversal exceeds its reviewed budget")
+            visited.add(directory)
             for entry in dbutils.fs.ls(directory):
                 if entry.name.endswith("/"):
-                    directories.append(f"{directory}/{entry.name.rstrip('/')}")
+                    child = entry.name[:-1]
+                    if not child or child in (".", "..") or "/" in child:
+                        raise RuntimeError("Unsafe nested landing directory")
+                    if len(directories) >= 1000:
+                        raise RuntimeError("Landing directory traversal exceeds its reviewed budget")
+                    directories.append(f"{directory}/{child}")
                 else:
                     pending += 1
                     if pending > max_files_per_stream_update:
@@ -647,7 +687,9 @@ def pending_landing_files(stream):
         )
         SELECT count(*) AS pending FROM visible LEFT ANTI JOIN consumed USING(relative_path)
     """).first()
-    return int(result["pending"])
+    if result is None or type(result["pending"]) is not int or result["pending"] < 0:
+        raise RuntimeError("Invalid landing backlog count")
+    return result["pending"]
 
 
 def enforce_update_budget(batches):
