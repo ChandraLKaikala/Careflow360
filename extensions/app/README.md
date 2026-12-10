@@ -1,5 +1,9 @@
 # Databricks App Extension — CareFlow360 Command Center
 
+The app uses a [hash-locked dependency file](src/requirements.txt) for Linux
+and Python 3.11. See the [release guide](../../docs/DATABRICKS_CI_CD.md#app-dependency-updates)
+for dependency updates.
+
 A Streamlit synthetic hospital-operations dashboard backed by Databricks SQL
 Warehouse and App service-principal authentication. It displays aggregated
 KPI, department census, alert and patient-flow data. **It is not clinical
