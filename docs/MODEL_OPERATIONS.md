@@ -14,6 +14,8 @@ The feature monitor compares seven recent days of scored intake encounters with 
 
 For rollback, restore a previously verified model version under the alias approval process. Keep the nullable intake lineage columns and nullable vital event ID. Use a writer that supports those columns if reverting other logic. An older exact-schema or timestamp-only revision writer is incompatible. Preserve the AUTO CDC checkpoint and previously appended rows. Notebook 11 optionally classifies 50 unseen synthetic complaint categories per invocation.
 
+The optional complaint-category enrichment refuses ambiguous or null target keys before invoking AI, selects at most 50 distinct nonempty generated complaint strings, and updates only to one of its six explicit labels. Unknown outputs remain unclassified. The daily core job does not depend on this manual enrichment.
+
 ## Model and forecast evidence
 
 The existing CareFlow360 workflow runs daily at 02:00 UTC. Its scoring task evaluates eligibility for training on Sundays UTC and on bootstrap. Databricks Jobs recorded the December 10, 2026 scheduled run as successful. Later scheduled runs require separate observation. The Jobs billing system table recorded 1.2571 DBUs for that scheduled run and 4.1633 DBUs across three CareFlow runs visible from December 1–10. The December 10 manual repair was absent from that billing query at check time.
