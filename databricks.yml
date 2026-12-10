@@ -31,6 +31,9 @@ variables:
   model_name:
     description: Unity Catalog model name.
     default: triage_acuity_model
+  model_code_revision:
+    description: SHA-256 of the deployed triage notebook source (including its pinned environment).
+    default: "2527d2b40e64fd781213c4a45b0aca873a169ea9d8ca30b639104350a1eedf0a"
 
 # This dashboard has an existing standalone Workspace instance.
 sync:

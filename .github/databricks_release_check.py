@@ -1,5 +1,6 @@
 """Validate the Free Edition bundle plan and verify the deployed resource bindings."""
 
+import hashlib
 import json
 import os
 import re
@@ -65,6 +66,12 @@ def check_compatibility(config):
             compute_keys.intersection(task) for task in (*tasks, *loop_tasks)
         ):
             sys.exit(f"Free Edition job must use serverless compute: {key}")
+        if key == "careflow360_job":
+            trainer = next((task for task in tasks if task.get("task_key") == "train_triage_model"), {})
+            revision = trainer.get("notebook_task", {}).get("base_parameters", {}).get("model_code_revision")
+            source = Path(__file__).resolve().parents[1] / "src/notebooks/04_train_triage_model.py"
+            if revision != hashlib.sha256(source.read_bytes()).hexdigest():
+                sys.exit("CareFlow model revision must match its deployed notebook source.")
         environments = {item["environment_key"]: item["spec"] for item in job.get("environments", [])}
         for task in (*tasks, *loop_tasks):
             if task.get("environment_key") and task["environment_key"] not in environments:

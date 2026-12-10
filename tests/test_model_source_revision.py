@@ -1,0 +1,45 @@
+"""Model release identity follows the source bytes, independent of deployment SHA."""
+
+from copy import deepcopy
+from hashlib import sha256
+from pathlib import Path
+import runpy
+import unittest
+
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "src/notebooks/04_train_triage_model.py"
+
+
+class ModelSourceRevisionTests(unittest.TestCase):
+    def setUp(self):
+        config = yaml.safe_load((ROOT / "databricks.yml").read_text(encoding="utf-8"))
+        self.revision = config["variables"]["model_code_revision"]["default"]
+        self.job = yaml.safe_load((ROOT / "resources/03_jobs.yml").read_text(encoding="utf-8"))["resources"]["jobs"]["careflow360_job"]
+        self.trainer = next(task for task in self.job["tasks"] if task["task_key"] == "train_triage_model")
+        self.parameters = self.trainer["notebook_task"]["base_parameters"]
+
+    def test_job_tracks_exact_notebook_bytes(self):
+        self.assertEqual(self.parameters["model_code_revision"], "${var.model_code_revision}")
+        self.assertEqual(self.revision, sha256(SOURCE.read_bytes()).hexdigest())
+
+    def test_resolved_target_keeps_the_same_digest_across_git_commits(self):
+        release = runpy.run_path(str(ROOT / ".github/databricks_release_check.py"))
+        self.parameters["model_code_revision"] = self.revision
+        configuration = {
+            "bundle": {"git": {"commit": "abc"}},
+            "resources": {"jobs": {"careflow360_job": self.job}},
+        }
+        release["check_compatibility"](configuration)
+        next_commit = deepcopy(configuration)
+        next_commit["bundle"]["git"]["commit"] = "def"
+        release["check_compatibility"](next_commit)
+        self.parameters["model_code_revision"] = "0" * 64
+        with self.assertRaisesRegex(SystemExit, "model revision must match"):
+            release["check_compatibility"](configuration)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -89,3 +89,21 @@ Retrying the completed training decision with fitting disabled recovered the rec
 New intake and revised-vital predictions store the bound job run ID in `scoring_job_run_id`. Use that ID to find the Databricks Jobs task and `model_run_id` to find the MLflow training run. Earlier rows and manual notebook executions without a job ID retain NULL.
 
 On December 10 an isolated registration deliberately stopped after uploading the original MLmodel file for shadow version 2. The Files API refused to generate read credentials for a PENDING_REGISTRATION version. The source tracked model was available, but the workspace could not verify the pending destination bytes. Finalizing that version through a private API would require trusting unverified destination content. The test version was removed after the check. The previously verified shadow version 1 survived, and all 19 production versions reported READY. For a stalled production version, preserve the release and source IDs, retain the verified incumbent and use Databricks support if the version stays pending beyond the bounded polling interval.
+
+
+## Model source revision
+
+The scheduled model task receives a SHA-256 of
+[the triage training notebook](../src/notebooks/04_train_triage_model.py).
+The release manifest hashes this revision with the sample and model settings.
+The GitHub deployment summary records the exact bundle commit separately.
+Changes to workflows or repository documentation keep the model source
+revision stable.
+
+After changing the training notebook, run the command below and update
+`variables.model_code_revision.default` in [databricks.yml](../databricks.yml).
+The test and deployment preview check the value against the actual bytes.
+
+```sh
+sha256sum src/notebooks/04_train_triage_model.py
+```
