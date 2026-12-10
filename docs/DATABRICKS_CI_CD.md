@@ -164,3 +164,5 @@ bundle deployment, reconcile its state ownership before binding it here. The
 first deployment switches job notebook paths to the uploaded bundle source
 and retains the daily 02:00 UTC schedule. Review the first run before
 archiving any standalone notebooks.
+
+The static retention safety check reconstructs literal SQL fragments in interpolated and concatenated SQL calls. A dynamic table identifier does not conceal a short or dynamically specified VACUUM retention interval. This is a source-pattern check, not a proof of every runtime SQL path.
