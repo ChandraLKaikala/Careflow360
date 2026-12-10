@@ -4,6 +4,7 @@ No Spark cluster is involved; live pipeline and model runs require Databricks.
 """
 from __future__ import annotations
 
+import ast
 import contextlib
 import io
 import json
@@ -18,6 +19,34 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 GENERATOR = ROOT / "src/notebooks/01_generate_sample_data.py"
 VIEWS = ROOT / "src/notebooks/03_create_views.py"
 POLICY = ROOT / "src/notebooks/05_create_policy_docs.py"
+
+
+class CheckpointResetProtectionTest(unittest.TestCase):
+    def test_all_checkpoint_owned_tables_disallow_full_refresh(self):
+        protected = set()
+        for pipeline_name in ("01_bronze.py", "02_silver.py"):
+            source = ast.parse((ROOT / "src/pipelines" / pipeline_name).read_text())
+            properties = {
+                target.id: ast.literal_eval(node.value)
+                for node in source.body if isinstance(node, ast.Assign)
+                for target in node.targets
+                if isinstance(target, ast.Name) and target.id == "CHECKPOINT_TABLE_PROPERTIES"
+            }
+            for node in ast.walk(source):
+                if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+                    continue
+                if not isinstance(node.func.value, ast.Name) or node.func.value.id != "dp":
+                    continue
+                if node.func.attr not in {"table", "create_streaming_table"}:
+                    continue
+                arguments = {item.arg: item.value for item in node.keywords}
+                protected.add(ast.literal_eval(arguments["name"]))
+                self.assertEqual(properties[arguments["table_properties"].id]["pipelines.reset.allowed"], "false")
+        self.assertEqual(protected, {
+            "bronze_triage", "bronze_vitals", "bronze_adt", "bronze_chief_complaints",
+            "silver_triage", "silver_vitals", "silver_adt", "silver_chief_complaints",
+            "silver_patient_location_history",
+        })
 
 
 class FakeWidgets:
