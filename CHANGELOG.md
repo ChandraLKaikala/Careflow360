@@ -1,5 +1,9 @@
 # CareFlow360 Changelog
 
+## December 10, 2026 — Genie prediction comparisons
+
+Versioned the live hospital operations Genie configuration, aligned its joins with the encounter keys used for model scoring, and updated the benchmark SQL to use the deployed Gold schema.
+
 ## [Unreleased]
 
 - Document the bound seven-task deployment, published Hospital Operations dashboard, aggregate verification queries, and manual deployment fallback. Add same-change documentation guidance.

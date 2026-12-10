@@ -1,0 +1,560 @@
+{
+  "version": 2,
+  "config": {
+    "sample_questions": [
+      {
+        "id": "01f1bf4fde0914659671f67de3a6a783",
+        "question": [
+          "How many patients are currently admitted?"
+        ]
+      },
+      {
+        "id": "01f1bf4fde1f1c6dbc7b1f5ca795ce84",
+        "question": [
+          "What is the current ICU census?"
+        ]
+      },
+      {
+        "id": "01f1bf4fde351087992598cc5c03ce76",
+        "question": [
+          "Which patients have active operational alerts?"
+        ]
+      },
+      {
+        "id": "01f1bf4fde4b178faf0ff93a6d6fa78d",
+        "question": [
+          "What is the triage acuity distribution across all patients?"
+        ]
+      },
+      {
+        "id": "01f1bf4fded21c34a88282c166afe7d0",
+        "question": [
+          "Show me the latest vital signs for patients with abnormal heart rates"
+        ]
+      },
+      {
+        "id": "01f1bf4fdee71094a483313d9e4dfd28",
+        "question": [
+          "How many patients are in the Emergency Department right now?"
+        ]
+      },
+      {
+        "id": "01f1bf4fdefb1acf98b6706fe26a911d",
+        "question": [
+          "What is the average triage acuity for admitted patients?"
+        ]
+      },
+      {
+        "id": "01f1bf4fdf0f18158fc3b3a9ed2fe353",
+        "question": [
+          "Which departments have the most patient activity in the last hour?"
+        ]
+      },
+      {
+        "id": "01f1bf4fdf23102bb169825f61829d98",
+        "question": [
+          "How do ML triage predictions compare to actual triage assignments?"
+        ]
+      },
+      {
+        "id": "01f1bf4fdf381c29b00f9fd667139b28",
+        "question": [
+          "What hospital policies exist for fall prevention or abnormal vitals?"
+        ]
+      }
+    ]
+  },
+  "data_sources": {
+    "tables": [
+      {
+        "identifier": "workspace.careflow360_gold.department_hourly",
+        "description": [
+          "Hourly patient flow by department — each row represents one hour of activity for one department, with event_type (A01_ADMIT, A02_TRANSFER, A03_DISCHARGE), event_count, and patient_count. Use this for time-series analysis of patient movement and department workload."
+        ],
+        "column_configs": [
+          {
+            "column_name": "department",
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "event_type",
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          }
+        ]
+      },
+      {
+        "identifier": "workspace.careflow360_gold.hospital_command_center",
+        "description": [
+          "Hospital-wide KPI summary — a single row with aggregate metrics: active patient count, ED census, ICU census, operational alert patient count, and average triage acuity for active patients. Use this for high-level operational questions about the hospital as a whole."
+        ]
+      },
+      {
+        "identifier": "workspace.careflow360_gold.live_alerts",
+        "description": [
+          "Real-time operational alerts — one row per vital-sign alert event with patient_id, timestamp, heart rate, SpO2, blood pressure, temperature, respiratory rate, fall detection flag, and operational alert flag. Use this to identify patients with abnormal vitals or fall events requiring attention."
+        ]
+      },
+      {
+        "identifier": "workspace.careflow360_gold.patient_360",
+        "description": [
+          "Master patient view — one row per encounter with current admission status, department, triage acuity, latest vital signs (heart rate, SpO2, blood pressure, temperature), operational alert flag, chief complaint, and demographics. This is the primary table for answering questions about individual patients or patient populations. Use is_currently_admitted = true to filter for active patients."
+        ],
+        "column_configs": [
+          {
+            "column_name": "age",
+            "description": [
+              "Patient age in years."
+            ]
+          },
+          {
+            "column_name": "arrival_mode",
+            "description": [
+              "How the patient arrived: Ambulance, Walk-in, or Police."
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "chief_complaint_clean",
+            "description": [
+              "Cleaned text of the patient's chief complaint at triage (e.g., 'chest pain', 'fever and persistent cough')."
+            ]
+          },
+          {
+            "column_name": "current_department",
+            "description": [
+              "Department where the patient is currently located: ICU, Emergency, Medical, Surgical, Telemetry, or Observation."
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "encounter_id",
+            "description": [
+              "Unique hospital encounter/visit identifier for this patient."
+            ]
+          },
+          {
+            "column_name": "is_currently_admitted",
+            "description": [
+              "TRUE if the patient is currently in the hospital (not discharged). Use this to filter for active patients."
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "latest_heart_rate",
+            "description": [
+              "Most recent heart rate in BPM. Normal: 60-100. Alert threshold: <50 or >120."
+            ]
+          },
+          {
+            "column_name": "latest_operational_alert_flag",
+            "description": [
+              "TRUE if the patient's latest vital signs breach clinical thresholds (abnormal heart rate, low SpO2, extreme blood pressure, fever, or fall detected)."
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "latest_spo2",
+            "description": [
+              "Most recent blood oxygen saturation (%). Normal: 95-100. Alert threshold: <90."
+            ]
+          },
+          {
+            "column_name": "latest_systolic_bp",
+            "description": [
+              "Most recent systolic blood pressure (mmHg). Normal: 90-120. Alert threshold: <90 or >180."
+            ]
+          },
+          {
+            "column_name": "latest_temperature_c",
+            "description": [
+              "Most recent temperature in Celsius. Normal: 36-37.5. Alert threshold: >38.5 or <35."
+            ]
+          },
+          {
+            "column_name": "pain_score",
+            "description": [
+              "Pain score 0-10 reported at triage. 0=no pain, 10=worst imaginable."
+            ]
+          },
+          {
+            "column_name": "patient_id",
+            "description": [
+              "Unique patient identifier (e.g., P000123). Use with encounter_id to join predictions, alerts and training rows for the same visit."
+            ]
+          },
+          {
+            "column_name": "sex",
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "shock_index",
+            "description": [
+              "Calculated as heart_rate / systolic_bp. Values >0.8 may indicate hemodynamic instability."
+            ]
+          },
+          {
+            "column_name": "triage_acuity",
+            "description": [
+              "Assigned triage acuity level 1-5 where 1=critical (highest priority) and 5=non-urgent (lowest priority). Lower number = higher acuity."
+            ]
+          }
+        ]
+      },
+      {
+        "identifier": "workspace.careflow360_gold.policy_chunks",
+        "description": [
+          "Hospital policy documents for RAG — synthetic policy chunks covering ICU escalation, ED surge, bed assignment, discharge coordination, data quality, and synthetic data use. Each row is a text chunk with document_id, title, and source. Use this to answer policy and procedure questions."
+        ],
+        "column_configs": [
+          {
+            "column_name": "document_id",
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "source",
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          }
+        ]
+      },
+      {
+        "identifier": "workspace.careflow360_gold.triage_predictions",
+        "description": [
+          "ML model predictions — batch-scored triage acuity predictions from a RandomForest classifier. Each row has patient_id, all input features, and predicted_triage_acuity (1-5). Join with patient_360 on patient_id and encounter_id to compare predicted vs actual acuity."
+        ]
+      },
+      {
+        "identifier": "workspace.careflow360_gold.triage_training",
+        "description": [
+          "ML training dataset — one row per encounter with features used to train the RandomForest triage acuity classifier: demographics (age, sex), arrival info (mode, hour, day), vital signs, GCS, pain score, prior visits, and shock index. The triage_acuity column is the prediction target (1-5)."
+        ],
+        "column_configs": [
+          {
+            "column_name": "arrival_day",
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "arrival_mode",
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "sex",
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          }
+        ]
+      }
+    ]
+  },
+  "instructions": {
+    "text_instructions": [
+      {
+        "id": "01f1bf500f951d5faf4b13c07a4f9e47",
+        "content": [
+          "### Triage Acuity Scale\n",
+          "Triage acuity is a 1-5 scale where 1 = critical/resuscitation (highest priority), 2 = emergent, 3 = urgent, 4 = less urgent, 5 = non-urgent (lowest priority). Lower numbers indicate higher acuity. When users say 'high acuity' they mean levels 1-2. 'Low acuity' means levels 4-5.\n",
+          "\n",
+          "### Hospital Departments\n",
+          "Departments in CareFlow360: ICU (Intensive Care Unit), Emergency (ED), Medical (general medicine), Surgical, Telemetry (cardiac monitoring), Observation. The current_department column in patient_360 shows where a patient is currently located.\n",
+          "\n",
+          "### Operational Alert Flag\n",
+          "The latest_operational_alert_flag in patient_360 is TRUE when a patient's latest vital signs breach clinical thresholds: heart_rate < 50 or > 120, spo2 < 90, systolic_bp < 90 or > 180, temperature_c > 38.5 or < 35, or fall_detected = TRUE. The live_alerts table contains the individual alert events.\n",
+          "\n",
+          "### Event Types in Department Hourly\n",
+          "The department_hourly table tracks patient flow events: A01_ADMIT (new admission), A02_TRANSFER (department transfer), A03_DISCHARGE (patient discharged). The event_count column counts events per hour per department. The patient_count column shows unique patients involved.\n",
+          "\n",
+          "### ML Triage Predictions\n",
+          "The triage_predictions table contains batch-scored predictions from a RandomForest classifier trained on the triage_training table. The predicted_triage_acuity column (1-5) can be compared to the actual triage_acuity in patient_360 or triage_training to evaluate model performance.\n",
+          "\n",
+          "### Shock Index\n",
+          "Shock index = heart_rate / systolic_bp. Values > 0.8 may indicate hypovolemic shock or hemodynamic instability. The shock_index column appears in both patient_360 and triage_training.\n",
+          "\n",
+          "### Time Zone\n",
+          "All timestamps in CareFlow360 are in UTC. The event_hour in department_hourly is truncated to the hour. The triage_ts in patient_360 is the original triage assessment time.\n",
+          "\n",
+          "### Policy Documents\n",
+          "The policy_chunks table contains 6 synthetic hospital policy documents chunked for RAG retrieval: ICU Capacity Escalation (POL-001), ED Surge (POL-002), Bed Assignment (POL-003), Discharge Coordination (POL-004), Data Quality Escalation (POL-005), Synthetic Data Use (POL-006). Each row is a text chunk with a chunk_id, document_id, title, and source.",
+          "\nUse both patient_id and encounter_id to compare predictions, training rows, or alerts for the same visit. Report measured accuracy from the relevant MLflow run. Use these synthetic data for operational analysis only."
+        ]
+      }
+    ],
+    "example_question_sqls": [
+      {
+        "id": "01f1bf5013e619ed812e028286041551",
+        "question": [
+          "How many patients are currently admitted?"
+        ],
+        "sql": [
+          "SELECT COUNT(*) AS currently_admitted FROM workspace.careflow360_gold.patient_360 WHERE is_currently_admitted = true"
+        ]
+      },
+      {
+        "id": "01f1bf5013e61d0fb13b3a814ca1d162",
+        "question": [
+          "What is the current ICU census?"
+        ],
+        "sql": [
+          "SELECT COUNT(*) AS icu_census FROM workspace.careflow360_gold.patient_360 WHERE is_currently_admitted = true AND current_department = 'ICU'"
+        ]
+      },
+      {
+        "id": "01f1bf5013e61f99af2122d7c4118d67",
+        "question": [
+          "Which patients have active operational alerts?"
+        ],
+        "sql": [
+          "SELECT patient_id, current_department, latest_heart_rate, latest_spo2, latest_systolic_bp, latest_temperature_c FROM workspace.careflow360_gold.patient_360 WHERE latest_operational_alert_flag = true AND is_currently_admitted = true ORDER BY patient_id"
+        ]
+      },
+      {
+        "id": "01f1bf5013e714178cd8ea176ee39af6",
+        "question": [
+          "What is the triage acuity distribution across all patients?"
+        ],
+        "sql": [
+          "SELECT triage_acuity, COUNT(*) AS patient_count FROM workspace.careflow360_gold.patient_360 GROUP BY triage_acuity ORDER BY triage_acuity"
+        ]
+      },
+      {
+        "id": "01f1bf5013e7171986eccdc7964753a8",
+        "question": [
+          "How do ML triage predictions compare to actual triage assignments?"
+        ],
+        "sql": [
+          "SELECT p.patient_id, p.encounter_id, p.triage_acuity AS actual, t.predicted_triage_acuity AS predicted, CASE WHEN p.triage_acuity = t.predicted_triage_acuity THEN 'correct' ELSE 'incorrect' END AS match_status FROM workspace.careflow360_gold.patient_360 p JOIN workspace.careflow360_gold.triage_predictions t ON p.patient_id = t.patient_id AND p.encounter_id = t.encounter_id"
+        ]
+      }
+    ],
+    "join_specs": [
+      {
+        "id": "01f1bf50191a1f72952f0b202264dd12",
+        "left": {
+          "identifier": "workspace.careflow360_gold.patient_360"
+        },
+        "right": {
+          "identifier": "workspace.careflow360_gold.triage_predictions"
+        },
+        "sql": [
+          "workspace.careflow360_gold.patient_360.patient_id = workspace.careflow360_gold.triage_predictions.patient_id AND workspace.careflow360_gold.patient_360.encounter_id = workspace.careflow360_gold.triage_predictions.encounter_id",
+          "--rt=FROM_RELATIONSHIP_TYPE_ONE_TO_ONE--"
+        ],
+        "comment": [
+          "Patient 360 to ML Predictions"
+        ]
+      },
+      {
+        "id": "01f1bf50191b127cb26fd3b4e3a3369b",
+        "left": {
+          "identifier": "workspace.careflow360_gold.patient_360"
+        },
+        "right": {
+          "identifier": "workspace.careflow360_gold.live_alerts"
+        },
+        "sql": [
+          "workspace.careflow360_gold.patient_360.patient_id = workspace.careflow360_gold.live_alerts.patient_id AND workspace.careflow360_gold.patient_360.encounter_id = workspace.careflow360_gold.live_alerts.encounter_id",
+          "--rt=FROM_RELATIONSHIP_TYPE_ONE_TO_MANY--"
+        ],
+        "comment": [
+          "Patient 360 to Live Alerts"
+        ]
+      },
+      {
+        "id": "01f1bf50191b15619478b9b25c8922b1",
+        "left": {
+          "identifier": "workspace.careflow360_gold.patient_360"
+        },
+        "right": {
+          "identifier": "workspace.careflow360_gold.triage_training"
+        },
+        "sql": [
+          "workspace.careflow360_gold.patient_360.patient_id = workspace.careflow360_gold.triage_training.patient_id AND workspace.careflow360_gold.patient_360.encounter_id = workspace.careflow360_gold.triage_training.encounter_id",
+          "--rt=FROM_RELATIONSHIP_TYPE_ONE_TO_ONE--"
+        ],
+        "comment": [
+          "Patient 360 to Triage Training"
+        ]
+      }
+    ],
+    "sql_snippets": {
+      "filters": [
+        {
+          "id": "01f1bf501921106a98e043536bd0ca62",
+          "sql": [
+            "workspace.careflow360_gold.patient_360.is_currently_admitted = true"
+          ],
+          "display_name": "Currently admitted patients"
+        },
+        {
+          "id": "01f1bf501921136d9cd4b652363937f6",
+          "sql": [
+            "workspace.careflow360_gold.patient_360.triage_acuity <= 2"
+          ],
+          "display_name": "High acuity patients (critical/emergent)"
+        },
+        {
+          "id": "01f1bf5019211631a6494dd00ab4f155",
+          "sql": [
+            "workspace.careflow360_gold.patient_360.latest_operational_alert_flag = true"
+          ],
+          "display_name": "Patients with operational alerts"
+        },
+        {
+          "id": "01f1bf50192118c593cec5d7f84b9ad9",
+          "sql": [
+            "workspace.careflow360_gold.patient_360.current_department = 'ICU' AND workspace.careflow360_gold.patient_360.is_currently_admitted = true"
+          ],
+          "display_name": "ICU patients"
+        }
+      ],
+      "measures": [
+        {
+          "id": "01f1bf5019211b508cbae61cd931bbb0",
+          "sql": [
+            "AVG(workspace.careflow360_gold.patient_360.triage_acuity)"
+          ],
+          "display_name": "Average triage acuity"
+        },
+        {
+          "id": "01f1bf5019211e16b6d6954f04647d92",
+          "sql": [
+            "COUNT(DISTINCT workspace.careflow360_gold.patient_360.patient_id)"
+          ],
+          "display_name": "Patient count"
+        },
+        {
+          "id": "01f1bf50192210c08cf9451797bee5be",
+          "sql": [
+            "SUM(CASE WHEN workspace.careflow360_gold.patient_360.latest_operational_alert_flag THEN 1 ELSE 0 END)"
+          ],
+          "display_name": "Alert patient count"
+        }
+      ]
+    }
+  },
+  "benchmarks": {
+    "questions": [
+      {
+        "id": "01f1bf502ed817aeac0233ebd8a15c8f",
+        "question": [
+          "What are the KPIs from the hospital command center?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT active_patients, ed_patients, icu_patients, operational_alert_patients, ROUND(avg_triage_acuity_active, 2) AS avg_triage_acuity, snapshot_ts FROM workspace.careflow360_gold.hospital_command_center"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1bf502d70199ea74b2419361498e0",
+        "question": [
+          "How many patients are in the Emergency Department right now?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT COUNT(*) AS ed_patients FROM workspace.careflow360_gold.patient_360 WHERE is_currently_admitted = true AND current_department = 'Emergency'"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1bf502ba215c6b55d2f1dc0554330",
+        "question": [
+          "How do ML triage predictions compare to actual triage assignments?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT p.patient_id, p.encounter_id, p.triage_acuity AS actual, t.predicted_triage_acuity AS predicted, CASE WHEN p.triage_acuity = t.predicted_triage_acuity THEN 'correct' ELSE 'incorrect' END AS match_status FROM workspace.careflow360_gold.patient_360 p JOIN workspace.careflow360_gold.triage_predictions t ON p.patient_id = t.patient_id AND p.encounter_id = t.encounter_id"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1bf502b381446b85c456735b67e1e",
+        "question": [
+          "What is the average triage acuity for admitted patients?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT ROUND(AVG(triage_acuity), 2) AS avg_triage_acuity FROM workspace.careflow360_gold.patient_360 WHERE is_currently_admitted = true"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1bf502a521102b178ae60b917dfa6",
+        "question": [
+          "What is the triage acuity distribution across all patients?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT triage_acuity, COUNT(*) AS patient_count FROM workspace.careflow360_gold.patient_360 GROUP BY triage_acuity ORDER BY triage_acuity"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1bf502a3b1a98aa559ca94c50baff",
+        "question": [
+          "Which patients have active operational alerts?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT patient_id, current_department, latest_heart_rate, latest_spo2, latest_systolic_bp, latest_temperature_c FROM workspace.careflow360_gold.patient_360 WHERE latest_operational_alert_flag = true AND is_currently_admitted = true ORDER BY patient_id"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1bf502a251cc28e822f7a9f4bea82",
+        "question": [
+          "What is the current ICU census?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT COUNT(*) AS icu_census FROM workspace.careflow360_gold.patient_360 WHERE is_currently_admitted = true AND current_department = 'ICU'"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "01f1bf502a0b1bec95ca4858630a2d89",
+        "question": [
+          "How many patients are currently admitted?"
+        ],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT COUNT(*) AS currently_admitted FROM workspace.careflow360_gold.patient_360 WHERE is_currently_admitted = true"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
