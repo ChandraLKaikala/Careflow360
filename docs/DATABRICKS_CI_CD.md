@@ -164,3 +164,5 @@ bundle deployment, reconcile its state ownership before binding it here. The
 first deployment switches job notebook paths to the uploaded bundle source
 and retains the daily 02:00 UTC schedule. Review the first run before
 archiving any standalone notebooks.
+
+The release checkout is explicitly bound to the triggering commit SHA. The workflow contract rejects alternative repositories, credentials, checkout paths, duplicate checkouts, and shallow history during validation. This keeps the recorded release commit aligned with the source actually used for the deployment plan.
