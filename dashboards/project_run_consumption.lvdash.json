@@ -1,0 +1,140 @@
+{
+  "datasets": [
+    {
+      "name": "project_dbu_usage",
+      "displayName": "Three bound jobs, 30 calendar dates",
+      "queryLines": [
+        "WITH projects(project, job_id) AS (\n",
+        "  SELECT * FROM VALUES\n",
+        "    ('CareFlow360', '484367296292508'),\n",
+        "    ('DrugSafety360', '1006176148395277'),\n",
+        "    ('Retail AI', '811838708955398')\n",
+        "), usage_window AS (\n",
+        "  SELECT usage_metadata.job_id AS job_id,\n",
+        "         usage_metadata.job_run_id AS job_run_id,\n",
+        "         usage_quantity,\n",
+        "         usage_date\n",
+        "  FROM system.billing.usage\n",
+        "  WHERE workspace_id = '7474657016054534'\n",
+        "    AND usage_unit = 'DBU'\n",
+        "    AND usage_date BETWEEN date_sub(current_date(), 29) AND current_date()\n",
+        "    AND usage_metadata.job_id IN (SELECT job_id FROM projects)\n",
+        ")\n",
+        "SELECT p.project,\n",
+        "       COUNT(u.job_id) AS usage_records,\n",
+        "       COUNT(DISTINCT u.job_run_id) AS attributed_runs,\n",
+        "       CAST(ROUND(SUM(u.usage_quantity), 4) AS DOUBLE) AS net_dbus,\n",
+        "       CAST(MAX(u.usage_date) AS STRING) AS latest_usage_date\n",
+        "FROM projects AS p\n",
+        "LEFT JOIN usage_window AS u ON u.job_id = p.job_id\n",
+        "GROUP BY p.project\n",
+        "ORDER BY p.project"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "project_run_consumption",
+      "displayName": "Project Run Consumption",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "usage_scope",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Project Run Consumption\n",
+                "DBUs attributed to the three bound jobs in the last 30 calendar dates, including today. ",
+                "A blank DBU total indicates that no matching records are available. Recent usage may arrive later. ",
+                "The totals include billing corrections and cover attributed job usage only."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "project_usage",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "project_dbu_usage",
+                  "fields": [
+                    {
+                      "name": "project",
+                      "expression": "`project`"
+                    },
+                    {
+                      "name": "usage_records",
+                      "expression": "`usage_records`"
+                    },
+                    {
+                      "name": "attributed_runs",
+                      "expression": "`attributed_runs`"
+                    },
+                    {
+                      "name": "net_dbus",
+                      "expression": "`net_dbus`"
+                    },
+                    {
+                      "name": "latest_usage_date",
+                      "expression": "`latest_usage_date`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "project",
+                    "displayName": "Project",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "usage_records",
+                    "displayName": "Usage records",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "attributed_runs",
+                    "displayName": "Runs with DBU records",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "net_dbus",
+                    "displayName": "Net DBUs",
+                    "type": "float"
+                  },
+                  {
+                    "fieldName": "latest_usage_date",
+                    "displayName": "Latest usage date",
+                    "type": "string"
+                  }
+                ]
+              },
+              "invisibleColumns": []
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 12,
+            "height": 4
+          }
+        }
+      ]
+    }
+  ]
+}

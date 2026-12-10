@@ -28,3 +28,13 @@ SELECT event_hour, event_type, SUM(event_count) AS events
 FROM department_hourly
 GROUP BY event_hour, event_type
 ORDER BY event_hour, event_type;
+
+-- Policy citation source fixture
+SELECT DISTINCT document_id, title, source
+FROM policy_chunks
+WHERE document_id = 'POL-001';
+
+-- Policy unavailable source fixture
+SELECT DISTINCT document_id, title, source
+FROM policy_chunks
+WHERE document_id = 'POL-007';

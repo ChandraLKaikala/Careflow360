@@ -7,6 +7,7 @@ Requires the Databricks CLI authenticated to the synthetic CareFlow workspace.
 """
 import argparse
 from hashlib import sha256
+from inspect import getsource
 from datetime import datetime, timezone
 import json
 from pathlib import Path, PurePosixPath
@@ -15,6 +16,39 @@ from tempfile import TemporaryDirectory
 import uuid
 
 REPO = Path(__file__).resolve().parents[1]
+
+def confidence_coverage(labels, probabilities, classes):
+    """Measure raw confidence against independent synthetic labels at fixed thresholds."""
+    import numpy as np
+
+    truth = np.asarray(labels)
+    probs = np.asarray(probabilities, dtype=float)
+    classes = np.asarray(classes)
+    if (truth.ndim != 1 or len(truth) == 0 or classes.ndim != 1
+            or len(classes) < 2 or len(np.unique(classes)) != len(classes)
+            or probs.shape != (len(truth), len(classes))
+            or not np.isin(truth, classes).all() or not np.isfinite(probs).all()
+            or np.any((probs < 0) | (probs > 1))
+            or not np.allclose(probs.sum(axis=1), 1.0, rtol=0, atol=1e-8)):
+        raise ValueError("Invalid held-out labels or class probabilities")
+    confidence = probs.max(axis=1)
+    correct = classes[probs.argmax(axis=1)] == truth
+    output = []
+    for threshold in (0.0, 0.5, 0.75, 0.9):
+        selected = confidence >= threshold
+        n = int(selected.sum())
+        output.append({
+            "raw_probability_threshold": threshold,
+            "encounters": n,
+            "coverage": n / len(truth),
+            "correct": int(correct[selected].sum()),
+            "accuracy": float(correct[selected].mean()) if n else None,
+            "confidence_minus_accuracy": (
+                float(confidence[selected].mean() - correct[selected].mean()) if n else None
+            ),
+        })
+    return output
+
 
 TEMPORAL_CHECK = '''
 # A true later-time evaluation on eligible patient IDs that were never available at training cutoff.
@@ -51,6 +85,7 @@ assert len(list(client.search_model_versions(f"name = '{full_model_name}'"))) ==
 report={"shadow_model":full_model_name,"version":str(approved_version),"ready":verified_fallback.status,
 "training_run":approved_run_id,"cutoff":attempt_time.isoformat(),"train_rows":int(release.data.metrics["train_rows"]),
 "internal_holdout_rows":int(release.data.metrics["test_rows"]), "internal_f1_macro":release.data.metrics["f1_macro"],
+"future_confidence_coverage":confidence_coverage(labels,probs,approved_pipeline.classes_),
 "future_rows":len(future),"future_patients":int(future.patient_id.nunique()),
 "future_first":str(future.triage_ts.min()),"future_last":str(future.triage_ts.max()),
 "future_f1_macro":float(f1_score(labels,predicted,average="macro")),
@@ -98,7 +133,7 @@ def main():
         raise RuntimeError("Training model guard must precede scoring boundary.")
     source = source.split(marker)[0].replace(target,target+
         f"\nassert full_model_name == {'workspace.careflow360_gold.' + name!r}"+
-        f"\nassert experiment_path == {experiment!r}") + TEMPORAL_CHECK
+        f"\nassert experiment_path == {experiment!r}") + "\n" + getsource(confidence_coverage) + "\n" + TEMPORAL_CHECK
     params = {"catalog":"workspace","schema":"careflow360_gold","pipeline_schema":"careflow360",
               "model_name":name,"experiment_path":experiment,"training_mode":"force",
               "job_started_at":cutoff.isoformat(),"model_code_revision":revision}

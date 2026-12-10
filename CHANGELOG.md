@@ -6,6 +6,8 @@ Versioned the live hospital operations Genie configuration, aligned its joins wi
 
 ## [Unreleased]
 
+- Record the evaluated Champion in the MLflow training run and recheck its identity before a retried promotion can change the alias.
+
 - Add source-linked Silver rejection evidence for all four retained Bronze streams, preserving multiple reasons per rejected row without exposing complaint text in the shared rejection view.
 
 - Require complete, recent parity receipts from two distinct isolated incremental updates before preparing a bounded-state consumer switch. Capture view IDs, owners, grants, original definitions and inverse ALTER VIEW statements without mutating live consumers. Persistent candidate scheduling, live cutover and rollback acceptance remain separate deployment work.

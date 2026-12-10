@@ -192,3 +192,9 @@ case-insensitive result names, and verifies each section's exact aggregate
 schema before display. Boolean counts and blank/non-string chart labels are
 withheld. Offline tests cover the seven guards. This does not certify live App
 permissions or change the deployed App.
+
+For read-only DBU attribution across the three project jobs, see the
+[Project Run Consumption dashboard](PROJECT_RUN_CONSUMPTION.md).
+
+Schedule reporting accepts only history for the requested job. A run counts as
+successful after Databricks reports both termination and success.
