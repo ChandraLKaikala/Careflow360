@@ -13,17 +13,17 @@ class ProspectivePairs(unittest.TestCase):
                 high_occupancy int, absolute_error real, forecast_beds real,
                 actual_beds int, capacity int)""")
             rows = [
-                ("1","2","ICU","persistence",0,1,6,5,10),
-                ("1","2","ICU","alternative",0,2,7,5,10),
-                ("2","3","ICU","persistence",0,1,6,5,10),
-                ("2","3","ICU","alternative",0,2,7,5,10),
-                ("2","3","ICU","alternative",0,2,7,5,10),
-                ("3","4","ICU","persistence",0,1,6,5,10),
-                ("3","4","ICU","alternative",0,2,8,6,10),
+                ("2026-10-01","2026-10-02","ICU","persistence",0,1,6,5,10),
+                ("2026-10-01","2026-10-02","ICU","alternative",0,2,7,5,10),
+                ("2026-10-02","2026-10-03","ICU","persistence",0,1,6,5,10),
+                ("2026-10-02","2026-10-03","ICU","alternative",0,2,7,5,10),
+                ("2026-10-02","2026-10-03","ICU","alternative",0,2,7,5,10),
+                ("2026-10-03","2026-10-04","ICU","persistence",0,1,6,5,10),
+                ("2026-10-03","2026-10-04","ICU","alternative",0,2,8,6,10),
             ]
             db.executemany("INSERT INTO errors VALUES (?,?,?,?,?,?,?,?,?)", rows)
             query = SQL.read_text().replace("workspace.careflow360_gold.department_occupancy_errors", "errors")
-            results = db.execute(query).fetchall()
+            results = db.execute(query.replace("date_add(origin_day, 1)", "date(origin_day, '+1 day')")).fetchall()
             alternative = next(row for row in results if row[1] == "alternative")
             self.assertEqual(alternative[3], 1)
             self.assertEqual(alternative[4:7], (2.0, 1.0, 2.0))

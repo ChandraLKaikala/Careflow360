@@ -10,7 +10,9 @@ WITH events AS (
 SELECT stream, count(*) AS bronze_rows,
        count_if(event_ts > _ingest_ts + INTERVAL 5 MINUTES) AS quarantined_future_timestamps,
        count_if(event_ts < _ingest_ts - INTERVAL 1 DAY) AS arrivals_over_24_hours_late,
-       count(*) - count(DISTINCT event_id) AS repeated_event_ids_in_window
+       count_if(event_id IS NULL) AS missing_event_ids_in_window,
+       count(event_id) - count(DISTINCT event_id) AS repeated_event_ids_in_window,
+       count_if(event_ts IS NULL) AS missing_event_timestamps_in_window
 FROM events
 WHERE _ingest_ts >= current_timestamp() - INTERVAL 14 DAYS
 GROUP BY stream ORDER BY stream;

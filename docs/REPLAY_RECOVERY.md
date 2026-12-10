@@ -27,6 +27,8 @@ Maintenance receipt verification is conservative: a visible landing filename mus
 
 ## Timestamp quarantine and stream diagnostics
 
+The diagnostic counts missing event IDs and timestamps visible in Bronze separately from repeated non-null IDs. Compare these counts with Lakeflow expectations for records dropped before Bronze writes.
+
 The ingestion contract admits event times at most five minutes ahead of the recorded ingestion timestamp. Bronze retains implausible rows for investigation. Silver applies the check before watermark and deduplication. The same check protects direct Bronze consumers of location, bed and vital data. A valid late event can still contribute to operational reconciliation or revised-vital scoring. Late-arrival duration and actual watermark exclusion are distinct measurements.
 
 Use the [read-only quality SQL](../sql/inspect_stream_quality.sql) for quarantined timestamps, late arrivals, repeated IDs and Lakeflow rejection telemetry. Null telemetry means Lakeflow did not expose a measurement for that flow or update. Triage quarantine additionally lists rejected records by reason. A separate bounded 14-day query distinguishes identical replay IDs from conflicting payloads across all four Bronze streams. The scheduled validator also checks event-ID uniqueness and bidirectional Bronze/Silver event identity (including patient, encounter and event timestamp) within its generated cohort, so equal totals alone cannot hide substitution or duplication. A mismatch blocks acceptance without rewriting checkpoint state.

@@ -34,7 +34,10 @@ databricks bundle run careflow_command_center \
 
 The app receives the warehouse ID and four three-part Unity Catalog table
 names through resource-bound environment variables in app.yaml. These values
-are validated before use in SQL. No access token is embedded in source code.
+are validated before use in SQL. The App validates the HTTPS hostname against the Databricks Free Edition workspace domain before requesting service-principal credentials. No access token is embedded in source code.
+
+The four Gold bindings must use a single catalog and schema with consistent
+presentation or unified `gold_` table names.
 
 ## Dashboard behavior
 
@@ -43,12 +46,13 @@ are validated before use in SQL. No access token is embedded in source code.
 - Charts are withheld when returned counts or timestamps are invalid; unknown counts are not converted to observed zeros.
 - Alert and ADT flow queries read the last **7 days** of event timestamps,
   returning at most **100 hourly groups** per section. Charts represent the
-  returned groups, not necessarily every event in that window.
+  returned groups. Missing groups indicate unavailable observations.
 - The app caches query results for **120 seconds**, not connections or
   credentials. **Refresh dashboard** clears this cache and re-queries.
   It does **not** trigger or deploy the Databricks ingestion pipeline.
 - Sections fail independently with a safe message. Logs contain exception classes rather than raw backend errors. The client fetches at most 101 rows and rejects responses over the 100-row contract or with malformed column metadata.
 - Missing, future-dated or older-than-**30-hours** snapshots are flagged.
+- Recent activity excludes future alert timestamps and future hourly flow groups.
 
 ## Offline regression checks
 

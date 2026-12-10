@@ -1,5 +1,7 @@
 # Synthetic model and hospital operations
 
+The manual CPU model comparison retains the patient/encounter keys in its capped local sample and rejects duplicate or invalid labeled encounters before splitting or fitting. Stable hash ties use both keys. This experiment still does not register or promote models.
+
 Notebook 03 publishes department capacity and encounter journeys after Lakeflow refresh. Department bed counts match the synthetic generator. The next-day occupancy forecast is a persistence baseline repeated from the current occupied-bed count. Journey events are ordered by timestamp and event ID. Completed length of stay requires admission and discharge within the same encounter. Incomplete episodes have a null completed stay.
 
 Notebook 04 fits a candidate on bootstrap or Sundays UTC and runs intake inference every day. Use the notebook widget `training_mode=inference` to skip a fit or `force` to evaluate a candidate manually. Weekly fitting and daily scoring share the existing single-concurrency task. A rejected candidate leaves the incumbent in place. Tied scores retain the existing version. The current candidate’s patient holdout can contain encounters used by an older Champion, so the comparison is a release guard on synthetic data. Independent external evaluation remains unmeasured. A candidate which passes the baseline and same-holdout comparison is registered. Before changing the Champion alias, the task loads that exact UC version, checks its source run and requires identical holdout predictions. A failed artifact check leaves the old alias intact. On a registry error the job continues daily scoring only after reading back the same READY incumbent version and run ID. It records the failure in the candidate MLflow run. A first install without a verified Champion fails closed.
@@ -13,6 +15,8 @@ The current Patient 360 location uses eligible Bronze ADT rows. Event time order
 The feature monitor compares seven recent days of scored intake encounters with the preceding 21 days. It exposes sample sizes and standardized changes in the means of three numeric inputs and the output class index. An empty window or constant reference feature yields a null shift. Version-level agreement includes in-sample encounters. Patient-held-out evaluation metrics remain in MLflow. The dashboard shows scheduled estimates, feature shift and agreement.
 
 For rollback, restore a previously verified model version under the alias approval process. Keep the nullable intake lineage columns and nullable vital event ID. Use a writer that supports those columns if reverting other logic. An older exact-schema or timestamp-only revision writer is incompatible. Preserve the AUTO CDC checkpoint and previously appended rows. Notebook 11 optionally classifies 50 unseen synthetic complaint categories per invocation.
+
+The optional complaint-category enrichment refuses ambiguous or null target keys before invoking AI, selects at most 50 distinct nonempty generated complaint strings, and updates only to one of its six explicit labels. Unknown outputs remain unclassified. The daily core job does not depend on this manual enrichment.
 
 ## Model and forecast evidence
 
@@ -41,6 +45,8 @@ The live prediction monitor uses a recent 7-day window and a preceding 21-day re
 The isolated synthetic reference and cohort had 1,400 and 600 heart-rate readings. The measured shift was −0.034 reference standard deviations under the common generator, and an injected +15 bpm shift measured +0.731. These checks exercise interpretation while live reference counts accumulate.
 
 ## Occupancy forecast backtest
+
+The optional admission-volume baseline now uses all observed flow hours, including hours with transfers/discharges but no admissions. It reports the six-hour coverage count and suppresses the estimate when any hour lacks flow evidence. This synthetic heuristic does not verify ingestion completeness.
 
 The [read-only persistence backtest](../sql/evaluate_occupancy_forecast.sql) reconstructs daily 02:00 UTC as-of census. It applies the 48-hour active-location window, counts distinct occupied beds, and scores each forecast against the next day's reconstructed census. It excludes pairs with no ADT activity in either input interval and uses deterministic event ordering for timestamp ties. The October 2–December 9, 2026 slice supplied 30 adjacent pairs and 180 department-day comparisons. The baseline produced MAE 3.14 beds, RMSE 7.30 beds, and signed forecast-minus-observed bias +1.10 beds. These are backtest results on synthetic history.
 
@@ -120,6 +126,6 @@ Encounter journey arrays expose the most recent 100 events in chronological orde
 
 The prospective evaluation excludes duplicated forecast keys, unavailable or out-of-range occupancy values, and alternative/persistence pairs that disagree on the actual observation or capacity. Its support counts reflect eligible matched pairs, not raw joined rows; investigate excluded rows before interpreting performance.
 
-The manual CPU model comparison retains the patient/encounter keys in its capped local sample and rejects duplicate or invalid labeled encounters before splitting or fitting. Stable hash ties use both keys. This experiment still does not register or promote models.
+The prospective error report requires the next-day target, a valid department, stored absolute error matching forecast minus observed magnitude, and a high-occupancy flag consistent with the observed 80% capacity threshold. Inconsistent stored rows are excluded from matched metrics; investigate their source instead of interpreting them as measured accuracy.
 
 The independent revised-vital sensitivity benchmark pairs each latest generated vital event with its original intake prediction by patient and encounter, not array position. It reports unmatched intake support and rejects ambiguous keys. It still provides no independent later-vital outcome accuracy.
