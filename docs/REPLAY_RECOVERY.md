@@ -53,7 +53,7 @@ Retain generated files, immutable per-run manifests and historical event tables 
 
 A committed replay can delete its own leftover staging directory after the prepared and committed manifests match and every published file passes exact inventory and SHA-256 verification. A missing marker, damaged landing copy or uncommitted prepared run remains available for investigation.
 
-Returning-patient, duplicate-identity, out-of-order and capacity-pressure fixtures exercise this path without changing the normal scheduled cohorts. Seasonal and surge generation is deferred to a distinct synthetic scenario so the baseline model and forecast remain comparable.
+Returning-patient, duplicate-identity and out-of-order fixtures exercise replay recovery. The [isolated seasonal capacity fixture](../tests/test_seasonal_capacity_scenarios.py) compares fixed seven-day July and December admission waves in Emergency and ICU. It exercises the production bed allocator in memory and checks boarding, reserved beds, department boundaries and reuse at discharge. The scheduled generator and model or forecast baselines continue to use their original cohorts. Run the fixture with `python -m unittest discover -s tests -p test_seasonal_capacity_scenarios.py`.
 
 For synthetic operations review, the [hospital flow query](../sql/inspect_synthetic_hospital_flow.sql) reports admissions, completed encounters, median and 90th-percentile completed stays, and synthetic admission-to-triage latency by admission department. Longer forecast horizons remain deferred until there is independent evaluation coverage for them.
 
