@@ -93,16 +93,26 @@ def main():
                "timeout_seconds":1200,"idempotency_token":"careflow-temporal-"+key,
                "tasks":[{"task_key":"verify_production_training",
                          "notebook_task":{"notebook_path":notebook,"base_parameters":params}}]}
+    # Never retry a potentially accepted submission after losing its response.
+    # Keep the unique identifiers available for manual reconciliation.
     with TemporaryDirectory() as directory:
         source_path = Path(directory)/"check.py"
         request_path = Path(directory)/"job.json"
         source_path.write_text(source)
         request_path.write_text(json.dumps(payload))
-        subprocess.run([args.cli,"workspace","mkdirs",str(folder)],check=True)
+        subprocess.run([args.cli,"workspace","mkdirs",str(folder)],check=True,timeout=60)
         subprocess.run([args.cli,"workspace","import",notebook,"--format","SOURCE","--language","PYTHON",
-                        "--file",str(source_path)],check=True)
-        run = json.loads(subprocess.check_output([args.cli,"jobs","submit","--no-wait","--json",
-                         "@"+str(request_path),"-o","json"],text=True))
+                        "--file",str(source_path)],check=True,timeout=60)
+        try:
+            run = json.loads(subprocess.check_output([args.cli,"jobs","submit","--no-wait","--json",
+                             "@"+str(request_path),"-o","json"],text=True,timeout=90))
+            if type(run.get("run_id")) is not int or run["run_id"] <= 0:
+                raise ValueError("Missing positive job run ID")
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError, ValueError, AttributeError) as exc:
+            raise RuntimeError(
+                f"Submission outcome uncertain; do not resubmit until reconciled. "
+                f"Idempotency token: {payload['idempotency_token']}; test notebook: {notebook}"
+            ) from exc
     print(json.dumps({"run_id":run["run_id"],"test_model":"workspace.careflow360_gold."+name,
                       "test_experiment":experiment,"test_notebook":notebook},indent=2))
 
