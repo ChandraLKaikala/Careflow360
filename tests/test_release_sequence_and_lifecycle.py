@@ -541,3 +541,24 @@ class TestPredictionRunProvenance(unittest.TestCase):
         assert 'widget("scoring_job_run_id", "").strip() or None' in notebook
         assert notebook.count('"scoring_job_run_id": "STRING"') == 2
         assert '.withColumn("scoring_job_run_id", F.lit(scoring_job_run_id).cast("string"))' in notebook
+
+class ClassReleaseGuardTests(unittest.TestCase):
+    def test_support_and_recall_nonregression(self):
+        scope = nodes_from_source(ML_PATH, {"class_support_ready", "class_recall_nonregression"})
+        ready = scope["class_support_ready"]
+        guard = scope["class_recall_nonregression"]
+        incumbent = {key: value for label in range(1, 6) for key, value in (
+            (f"class_{label}_support", 40), (f"class_{label}_recall", 0.8)
+        )}
+        self.assertTrue(ready(incumbent))
+        self.assertFalse(ready({**incumbent, "class_1_support": 19}))
+        self.assertFalse(ready({**incumbent, "class_1_recall": None}))
+        self.assertFalse(ready({**incumbent, "class_1_recall": float("nan")}))
+        self.assertTrue(guard({**incumbent, "class_4_recall": 0.75}, incumbent))
+        self.assertFalse(guard({**incumbent, "class_4_recall": 0.74}, incumbent))
+        self.assertFalse(guard({**incumbent, "class_4_support": 41}, incumbent))
+        source = ML_PATH.read_text(encoding="utf-8")
+        candidate = source[source.index("def train_candidate"):source.index("def training_release_manifest")]
+        self.assertLess(candidate.index("class_support_ready(metrics)"), candidate.index("mlflow.sklearn.log_model"))
+        self.assertLess(candidate.index("class_recall_nonregression(candidate_metrics, champion_metrics)"),
+                        candidate.index("mlflow.sklearn.log_model"))

@@ -118,3 +118,17 @@ class AppDashboardContracts(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ChartCountTests(unittest.TestCase):
+    def test_unknown_counts_never_become_observed_zeros(self):
+        import ast
+        import pandas as pd
+        source = HELPERS.with_name("app.py").read_text()
+        tree = ast.parse(source)
+        fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "valid_chart_counts")
+        scope = {"pd": pd}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<chart>", "exec"), scope)
+        counts = scope["valid_chart_counts"](pd.Series([0, "2", None, -1, 1.5, float("inf")]))
+        self.assertEqual(counts.iloc[:2].tolist(), [0, 2])
+        self.assertTrue(counts.iloc[2:].isna().all())
+        self.assertNotIn(".fillna(0)", source)
