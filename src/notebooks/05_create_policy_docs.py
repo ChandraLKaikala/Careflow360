@@ -51,6 +51,35 @@ policy_df = spark.createDataFrame(rows, ["chunk_id", "document_id", "title", "te
 
 # Never overwrite/drop-recreate the table: optional AI Search Delta Sync may
 # depend on its stable table identity and Change Data Feed history.
+def verify_policy_chunk_identity(spark, target_name, incoming):
+    """Do not overwrite another source's chunk or silently retain retired demo text."""
+    incoming.createOrReplaceTempView("_careflow_reviewed_policy_chunks")
+    try:
+        duplicate = spark.sql(f"""
+            SELECT chunk_id FROM {target_name}
+            GROUP BY chunk_id HAVING chunk_id IS NULL OR COUNT(*) <> 1 LIMIT 1
+        """).first()
+        if duplicate is not None:
+            raise RuntimeError("Existing policy chunk identities are ambiguous")
+        collision = spark.sql(f"""
+            SELECT t.chunk_id FROM {target_name} t
+            JOIN _careflow_reviewed_policy_chunks s ON t.chunk_id=s.chunk_id
+            WHERE NOT (t.source <=> s.source AND t.document_id <=> s.document_id)
+            LIMIT 1
+        """).first()
+        if collision is not None:
+            raise RuntimeError("Reviewed policy chunk collides with a different source or document")
+        retired = spark.sql(f"""
+            SELECT t.chunk_id FROM {target_name} t
+            LEFT ANTI JOIN _careflow_reviewed_policy_chunks s ON t.chunk_id=s.chunk_id
+            WHERE t.source='synthetic_demo_policy' LIMIT 1
+        """).first()
+        if retired is not None:
+            raise RuntimeError("Retired demo policy chunks require reviewed CDF-compatible retirement")
+    finally:
+        spark.catalog.dropTempView("_careflow_reviewed_policy_chunks")
+
+
 def upsert_policy_chunks(spark, target_name, incoming):
     if not spark.catalog.tableExists(target_name):
         # Create the table EMPTY and enable CDF BEFORE any data lands, so
@@ -69,6 +98,7 @@ def upsert_policy_chunks(spark, target_name, incoming):
     required = ["chunk_id", "document_id", "title", "text", "source"]
     if set(target.columns) != set(required):
         raise RuntimeError(f"Existing policy table schema differs: {target_name}")
+    verify_policy_chunk_identity(spark, target_name, incoming)
     cdf = spark.sql(f"SHOW TBLPROPERTIES {target_name} ('delta.enableChangeDataFeed')").first()
     if cdf is None or cdf["value"] != "true":
         spark.sql(f"ALTER TABLE {target_name} SET TBLPROPERTIES (delta.enableChangeDataFeed = true)")

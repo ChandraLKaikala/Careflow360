@@ -34,3 +34,5 @@ Use `sql/genie_benchmarks.sql` to independently verify Genie answers.
 ## Guardrail instruction
 
 When configuring an optional Genie space, identify the datasets as synthetic or approved public portfolio data. Limit the space to operational analytics and prohibit diagnoses, treatment advice and clinical recommendations.
+
+Policy updates verify existing chunk-ID uniqueness, reject an ID collision with another document/source, and stop on retired synthetic-demo chunks. Review a CDF-compatible retirement and optional index synchronization before changing the document set; the writer does not automatically delete older or unrelated records.
