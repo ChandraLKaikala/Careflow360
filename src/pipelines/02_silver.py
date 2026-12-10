@@ -28,6 +28,10 @@ from pyspark.sql import functions as F
 # Keep managed checkpoint state across accidental full-refresh requests.
 CHECKPOINT_TABLE_PROPERTIES = {"pipelines.reset.allowed": "false"}
 PLAUSIBLE_EVENT_TIME = "event_ts IS NOT NULL AND _ingest_ts IS NOT NULL AND event_ts <= _ingest_ts + INTERVAL 5 MINUTES"
+VALID_EVENT_KEYS = " AND ".join(
+    f"{key} IS NOT NULL AND length(trim({key})) > 0"
+    for key in ("event_id", "patient_id", "encounter_id")
+)
 STATE_PROFILE = spark.conf.get("careflow.streaming_state_profile", "legacy")
 SCHEMA = spark.conf.get("careflow.schema", "careflow360")
 CATALOG = spark.conf.get("careflow.catalog", "workspace")
@@ -53,7 +57,7 @@ def deduplicated_event_stream(table_name):
                   .table(f"{CATALOG}.{BRONZE_SOURCE_SCHEMA}.{table_name}"))
     else:
         stream = spark.readStream.table(table_name)
-    stream = (stream.where(PLAUSIBLE_EVENT_TIME)
+    stream = (stream.where(PLAUSIBLE_EVENT_TIME).where(VALID_EVENT_KEYS)
               .withWatermark("event_ts", "1 day"))
     if STATE_PROFILE == "isolated_v2":
         return stream.dropDuplicatesWithinWatermark(["event_id"])
@@ -101,8 +105,7 @@ def silver_triage_quarantine():
     source = f"{CATALOG}.{BRONZE_SOURCE_SCHEMA}.bronze_triage" if BRONZE_SOURCE_SCHEMA else "bronze_triage"
     df = spark.read.table(source)
     invalid = (
-        F.col("event_id").isNull()
-        | F.col("patient_id").isNull()
+        (~F.expr(VALID_EVENT_KEYS))
         | F.col("event_ts").isNull()
         | (~F.expr(PLAUSIBLE_EVENT_TIME))
         | F.col("triage_acuity").isNull()
@@ -114,8 +117,9 @@ def silver_triage_quarantine():
         df.where(invalid)
         .withColumn(
             "rejection_reason",
-            F.when(F.col("event_id").isNull(), F.lit("missing_event_id"))
-            .when(F.col("patient_id").isNull(), F.lit("missing_patient_id"))
+            F.when(F.col("event_id").isNull() | (F.length(F.trim("event_id")) == 0), F.lit("missing_event_id"))
+            .when(F.col("patient_id").isNull() | (F.length(F.trim("patient_id")) == 0), F.lit("missing_patient_id"))
+            .when(F.col("encounter_id").isNull() | (F.length(F.trim("encounter_id")) == 0), F.lit("missing_encounter_id"))
             .when(F.col("event_ts").isNull(), F.lit("missing_event_ts"))
             .when(~F.expr(PLAUSIBLE_EVENT_TIME), F.lit("implausible_event_time"))
             .when(F.col("triage_acuity").isNull(), F.lit("missing_triage_acuity"))

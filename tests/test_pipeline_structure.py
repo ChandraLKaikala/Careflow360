@@ -113,6 +113,25 @@ class CellAndPipelineTests(unittest.TestCase):
             with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "fresh isolated v2"):
                 bronze_source({**isolated, key: value})
 
+    def test_silver_identity_predicate_rejects_null_or_blank_keys(self):
+        import sqlite3
+        source = (PIPELINES / "02_silver.py").read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        node = next(node for node in tree.body if isinstance(node, ast.Assign)
+                    and ast.unparse(node.targets[0]) == "VALID_EVENT_KEYS")
+        scope = {}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), "<keys>", "exec"), scope)
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE events(event_id TEXT, patient_id TEXT, encounter_id TEXT)")
+            db.executemany("INSERT INTO events VALUES(?,?,?)", [
+                ("event", "patient", "encounter"), (None, "patient", "encounter"),
+                ("event", " ", "encounter"), ("event", "patient", ""),
+            ])
+            self.assertEqual(db.execute("SELECT count(*) FROM events WHERE " + scope["VALID_EVENT_KEYS"]).fetchone()[0], 1)
+        self.assertLess(source.index(".where(VALID_EVENT_KEYS)"), source.index(".withWatermark("))
+        self.assertIn("~F.expr(VALID_EVENT_KEYS)", source)
+        self.assertIn('F.lit("missing_encounter_id")', source)
+
     def test_all_materialized_gold_views_have_unique_names(self):
         path = PIPELINES / "03_gold.py"
         tree = ast.parse(path.read_text(encoding="utf-8"))
