@@ -23,7 +23,7 @@ class ProspectivePairs(unittest.TestCase):
             ]
             db.executemany("INSERT INTO errors VALUES (?,?,?,?,?,?,?,?,?)", rows)
             query = SQL.read_text().replace("workspace.careflow360_gold.department_occupancy_errors", "errors")
-            results = db.execute(query).fetchall()
+            results = db.execute(query.replace("date_add(origin_day, 1)", "date(origin_day, '+1 day')")).fetchall()
             alternative = next(row for row in results if row[1] == "alternative")
             self.assertEqual(alternative[3], 1)
             self.assertEqual(alternative[4:7], (2.0, 1.0, 2.0))
