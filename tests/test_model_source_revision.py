@@ -25,6 +25,12 @@ class ModelSourceRevisionTests(unittest.TestCase):
         self.assertEqual(self.parameters["model_code_revision"], "${var.model_code_revision}")
         self.assertEqual(self.revision, sha256(SOURCE.read_bytes()).hexdigest())
 
+    def test_temporal_shadow_uses_training_source_revision(self):
+        script = (ROOT / "scripts/submit_temporal_training_check.py").read_text()
+        self.assertIn("revision = sha256(source_bytes).hexdigest()", script)
+        self.assertIn('"model_code_revision":revision', script)
+        self.assertNotIn("rev-parse", script)
+
     def test_resolved_target_keeps_the_same_digest_across_git_commits(self):
         release = runpy.run_path(str(ROOT / ".github/databricks_release_check.py"))
         self.parameters["model_code_revision"] = self.revision
