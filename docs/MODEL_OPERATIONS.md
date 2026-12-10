@@ -119,3 +119,6 @@ A retry restoring an existing registration must match the originating training r
 Encounter journey arrays expose the most recent 100 events in chronological order and include the total event count and a truncation flag. Admission/discharge times, transfer counts and completed length of stay still use the full encounter history. The underlying ADT data is unchanged.
 
 The prospective evaluation excludes duplicated forecast keys, unavailable or out-of-range occupancy values, and alternative/persistence pairs that disagree on the actual observation or capacity. Its support counts reflect eligible matched pairs, not raw joined rows; investigate excluded rows before interpreting performance.
+
+### Retrospective availability cutoff
+The occupancy backtest now excludes triage and ADT events ingested at or after each reconstructed 02:00 UTC census and excludes implausible future-dated ADT events. Observed day selection also requires timely ingestion. Earlier reported metrics used event-time reconstruction and are not directly comparable; rerun the bounded read-only query for new results. This remains a retrospective proxy, not proof of actual production forecast emission.
