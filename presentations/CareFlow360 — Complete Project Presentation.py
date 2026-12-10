@@ -287,7 +287,7 @@
 # MAGIC #### Task 3: create_presentation_views
 # MAGIC - **Notebook**: `03_create_views` (created Oct 10 — see Fixes section)
 # MAGIC - **Parameters**: `catalog=workspace, pipeline_schema=careflow360, bronze/silver/gold_schema=careflow360_*`
-# MAGIC - **Purpose**: Creates/updates the 17 views in the 3 presentation schemas pointing to pipeline tables, and maintains the AI-classified chief_complaint_categories Gold table
+# MAGIC - **Purpose**: Creates 19 views across the three presentation schemas and preserves complaint categories. Unclassified complaints may be enriched separately.
 # MAGIC - **Timeout**: 10 minutes
 # MAGIC
 # MAGIC #### Task 4: create_policy_docs
@@ -297,7 +297,7 @@
 # MAGIC #### Task 5: train_triage_model (live key: train_ml_model)
 # MAGIC - **Notebook**: `04_train_triage_model`
 # MAGIC - **Parameters**: `catalog=workspace, schema=careflow360` (fixed Oct 10 — see Fixes section)
-# MAGIC - **Purpose**: Retrains the RandomForest triage classifier on the growing dataset, logs to MLflow, registers in UC, writes batch predictions
+# MAGIC - **Purpose**: Scores new synthetic encounters with the exact UC Champion. On Sundays or bootstrap, fits and evaluates a candidate and verifies the registered artifact before promotion.
 # MAGIC - **Timeout**: 20 minutes
 # MAGIC
 # MAGIC #### Task 6: validate_project
@@ -676,7 +676,7 @@
 # MAGIC | --- | --- | --- |
 # MAGIC | `00_preflight` | `src/notebooks/00_preflight.py` | UC schema + volume setup, pre-flight checks |
 # MAGIC | `01_generate_sample_data` | `src/notebooks/01_generate_sample_data.py` | Synthetic patient data generator (random 50–150/run) |
-# MAGIC | `03_create_views` | `src/notebooks/03_create_views.py` | 17 presentation views + AI gold assets |
+# MAGIC | `03_create_views` | `src/notebooks/03_create_views.py` | Layer views, journeys, capacity and forecast |
 # MAGIC | `04_train_triage_model` | `src/notebooks/04_train_triage_model.py` | RandomForest triage classifier + MLflow + UC registration |
 # MAGIC | `05_create_policy_docs` | `src/notebooks/05_create_policy_docs.py` | Policy document chunking for RAG |
 # MAGIC | `06_validate` | `src/notebooks/06_validate.py` | Runtime validation (row counts, schema, clinical ranges) |
@@ -742,7 +742,7 @@
 # MAGIC CareFlow360 demonstrates a synthetic hospital analytics workflow on Databricks Free Edition, leveraging:
 # MAGIC - **Medallion architecture** with 3-schema separation for governance
 # MAGIC - **Serverless SDP pipeline** with Auto Loader, DQ gates, and SCD Type 2
-# MAGIC - **Daily incremental job** for continuous data growth and ML retraining
+# MAGIC - **Daily incremental job** for incremental ingestion, daily inference and weekly candidate evaluation
 # MAGIC - **AI/BI dashboards** — canonical Command Center (3 pages, 29 widgets) plus a companion Operations Dashboard
 # MAGIC - **Genie space** configured for aggregate operational questions
 # MAGIC - **ML model** with MLflow tracking and UC model registry
