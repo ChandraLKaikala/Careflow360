@@ -178,7 +178,7 @@ class PolicyMergeContractTests(unittest.TestCase):
             sql=lambda statement: types.SimpleNamespace(first=lambda: {"value": "true"}),
         )
         merge = function_from_notebook(
-            POLICY, "upsert_policy_chunks", {},
+            POLICY, "upsert_policy_chunks", {"verify_policy_chunk_identity": lambda *args: None},
         )
         incoming = Source([
             {"chunk_id":"POL-001-C01","document_id":"POL-001",
