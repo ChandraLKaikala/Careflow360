@@ -135,3 +135,8 @@ The optional isolated temporal-check launcher tags the original production train
 The prospective error report requires the next-day target, a valid department, stored absolute error matching forecast minus observed magnitude, and a high-occupancy flag consistent with the observed 80% capacity threshold. Inconsistent stored rows are excluded from matched metrics; investigate their source instead of interpreting them as measured accuracy.
 
 The independent revised-vital sensitivity benchmark pairs each latest generated vital event with its original intake prediction by patient and encounter, not array position. It reports unmatched intake support and rejects ambiguous keys. It still provides no independent later-vital outcome accuracy.
+
+
+### Model-version feature-quality diagnostic
+
+Run `sql/evaluate_triage_feature_quality_by_version.sql` on the existing Free Edition SQL warehouse to compare the last seven days with the preceding 21 days **within each scoring model version**. Missing/NaN and out-of-range values have distinct denominators and only valid observations contribute to means. Zero-support rates remain null. The existing synthetic 50-observation threshold is retained for both valid cohorts; unknown legacy versions are explicitly marked. This is read-only diagnostic evidence, not a release or drift-triggered promotion decision. Offline aggregation tests are provided; workspace execution is pending.
