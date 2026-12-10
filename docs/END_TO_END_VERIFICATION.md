@@ -144,3 +144,19 @@ References:
 - https://docs.databricks.com/aws/en/getting-started/free-edition-limitations
 - https://docs.databricks.com/aws/en/dev-tools/cli/bundle-commands
 - https://docs.databricks.com/aws/en/dev-tools/bundles/migrate-resources
+
+## December 10, 2026 workspace verification
+
+The bound GitHub deployment validated and applied the serverless bootstrap fix. The local repository validation passed all 101 unit tests and the notebook, YAML and replay checks. [GitHub Actions run](https://github.com/ChandraLKaikala/Careflow360/actions/runs/48483362370)
+
+The original run ingested its synthetic batch and persisted 51 new intake predictions. Its first attempt to initialize the vital-revision history failed because the serverless writer rejected `errorifexists`. The repair used SQL Delta CTAS and reran scoring and downstream tasks on the original run. Intake row count, keys and recorded provenance survived the retry. [Databricks run and repair history](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/484367296292508/runs/874622354541110)
+
+| Live check | Observed result |
+|---|---|
+| Intake provenance | 51 new predictions with Champion v19, one source MLflow run and 51 scoring timestamps. The 2,451 pre-migration predictions still had unknown lineage. |
+| Vital revisions | 2,402 rows, 2,402 distinct patient/encounter/vital-time keys and 2,402 scoring timestamps. All referenced v19 and its source run. |
+| Feature monitoring | Each of the four monitored features had 51 scored samples in the recent window and zero in the earlier reference window. A standardized shift requires populated windows and a nonzero reference standard deviation. |
+| Synthetic operational views | Six departments, 340 configured beds, 144 admitted encounters, 130 occupied beds, and 130 beds in the next-day persistence forecast. The journey view returned 4,602 encounters with 2,200 completed stays and zero negative completed durations. |
+| Existing Hospital Operations dashboard | Nine dataset aggregate queries succeeded. The existing dashboard was republished at 05:58:14 UTC using the same SQL warehouse and credential-sharing setting. |
+
+This run exercised daily inference with the existing Champion. The controlled offline alias tests exercised exact-artifact prediction verification and rejection. A new promotion and forecast accuracy were outside this runtime check.
