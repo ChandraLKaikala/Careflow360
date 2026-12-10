@@ -42,6 +42,8 @@ jobs:
           python .github/test_databricks_schedule_status.py
       - name: Install deterministic test dependencies
         run: python -m pip install --disable-pip-version-check PyYAML==6.0.2 pandas==2.3.3 scikit-learn==1.7.2
+      - name: Verify workflow permissions and credential isolation
+        run: python .github/test_workflow_access.py
       - name: Audit resolved test and app dependencies
         timeout-minutes: 3
         run: bash .github/audit_test_dependencies.sh .github/delta_acceptance_requirements.txt extensions/app/src/requirements.txt
