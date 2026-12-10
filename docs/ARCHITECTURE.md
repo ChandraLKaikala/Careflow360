@@ -48,7 +48,7 @@ In a production hospital, the replay layer would be replaced by approved source 
 
 ## CDC / SCD2
 
-`silver_adt` is the event stream. `silver_patient_location_history` uses `dp.create_auto_cdc_flow(... stored_as_scd_type="2")` keyed by patient and encounter, ordered by event timestamp. This creates a full history of location/state changes.
+`silver_adt` is the event stream. `silver_patient_location_history` uses `dp.create_auto_cdc_flow(... stored_as_scd_type="2")` keyed by patient and encounter, ordered by event timestamp. This maintains the legacy streaming history without changing its checkpoint compatibility. The Silver presentation location-history view reads valid Silver ADT events in deterministic timestamp, event-type precedence, and event-ID order. It preserves the existing timestamp endpoint columns and consumer view identity. At identical times, earlier events may have equal start and end timestamps; the final ordered event remains open.
 
 ## Security boundary
 

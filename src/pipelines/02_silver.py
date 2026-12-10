@@ -19,6 +19,8 @@ Presentation views in workspace.careflow360_silver expose these to consumers.
 Author: CareFlow360 Team
 """
 
+import re
+
 from pyspark import pipelines as dp
 from pyspark.sql import functions as F
 
@@ -26,6 +28,14 @@ from pyspark.sql import functions as F
 PLAUSIBLE_EVENT_TIME = "event_ts IS NOT NULL AND _ingest_ts IS NOT NULL AND event_ts <= _ingest_ts + INTERVAL 5 MINUTES"
 STATE_PROFILE = spark.conf.get("careflow.streaming_state_profile", "legacy")
 SCHEMA = spark.conf.get("careflow.schema", "careflow360")
+CATALOG = spark.conf.get("careflow.catalog", "workspace")
+BRONZE_SOURCE_SCHEMA = spark.conf.get("careflow.bronze_source_schema", "")
+if BRONZE_SOURCE_SCHEMA and (
+    STATE_PROFILE != "isolated_v2"
+    or BRONZE_SOURCE_SCHEMA == SCHEMA
+    or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", BRONZE_SOURCE_SCHEMA)
+):
+    raise ValueError("External Bronze seeding is only supported by a fresh isolated v2 pipeline")
 if STATE_PROFILE not in ("legacy", "isolated_v2"):
     raise ValueError("Unknown CareFlow streaming state profile")
 if STATE_PROFILE == "isolated_v2" and not SCHEMA.endswith("_state_v2"):
@@ -33,8 +43,15 @@ if STATE_PROFILE == "isolated_v2" and not SCHEMA.endswith("_state_v2"):
 
 
 def deduplicated_event_stream(table_name):
-    stream = (spark.readStream.table(table_name)
-              .where(PLAUSIBLE_EVENT_TIME)
+    if BRONZE_SOURCE_SCHEMA:
+        # Seed from the already-committed Bronze Delta snapshot while retaining
+        # ingestion timestamps and source-file evidence. Event-time ordering
+        # protects historical rows before the first streaming watermark.
+        stream = (spark.readStream.option("withEventTimeOrder", "true")
+                  .table(f"{CATALOG}.{BRONZE_SOURCE_SCHEMA}.{table_name}"))
+    else:
+        stream = spark.readStream.table(table_name)
+    stream = (stream.where(PLAUSIBLE_EVENT_TIME)
               .withWatermark("event_ts", "1 day"))
     if STATE_PROFILE == "isolated_v2":
         return stream.dropDuplicatesWithinWatermark(["event_id"])
@@ -79,7 +96,8 @@ def silver_triage():
     comment="Rejected triage records retained for data-quality investigation rather than silently discarded.",
 )
 def silver_triage_quarantine():
-    df = spark.read.table("bronze_triage")
+    source = f"{CATALOG}.{BRONZE_SOURCE_SCHEMA}.bronze_triage" if BRONZE_SOURCE_SCHEMA else "bronze_triage"
+    df = spark.read.table(source)
     invalid = (
         F.col("event_id").isNull()
         | F.col("patient_id").isNull()

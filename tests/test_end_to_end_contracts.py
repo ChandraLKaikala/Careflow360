@@ -300,6 +300,35 @@ class GeneratorOutputTests(unittest.TestCase):
         self.assertFalse(any(name in fs.files for name in staged))
         self.assertEqual(restored.jobs.taskValues.values["run_id"], "staging-proof")
 
+    def test_pending_files_block_publication_before_staging(self):
+        fs = FakeFs()
+        settings = {**self.settings("guarded", batches="2"), "max_files_per_stream_update": "2"}
+        source = "/Volumes/workspace/careflow360/landing/events/adt"
+        fs.mkdirs(source)
+        fs.put(f"{source}/waiting.json", "{}\n")
+        before = dict(fs.files)
+        with self.assertRaisesRegex(RuntimeError, r"adt: 1 pending \+ 2 planned > 2"):
+            execute_code(GENERATOR, FakeSpark(), FakeDbutils(settings, fs))
+        self.assertEqual(fs.files, before)
+
+    def test_recovery_counts_published_files_only_once_at_exact_cap(self):
+        class InterruptSecondMove(FakeFs):
+            moves = 0
+
+            def mv(self, source, destination):
+                self.moves += 1
+                if self.moves == 2:
+                    return False
+                return super().mv(source, destination)
+
+        fs = InterruptSecondMove()
+        settings = {**self.settings("limit-retry", batches="2"), "max_files_per_stream_update": "2"}
+        with self.assertRaisesRegex(IOError, "Could not publish"):
+            execute_code(GENERATOR, FakeSpark(), FakeDbutils(settings, fs))
+        task = FakeDbutils(settings, fs)
+        execute_code(GENERATOR, FakeSpark(), task)
+        self.assertEqual(task.jobs.taskValues.values["run_id"], "limit-retry")
+
     def test_partial_run_files_cannot_be_overwritten(self):
         fs = FakeFs()
         base = "/Volumes/workspace/careflow360/landing/events/triage"
@@ -367,7 +396,8 @@ class ViewOutputTests(unittest.TestCase):
                   "silver_schema": "careflow360_silver",
                   "gold_schema": "careflow360_gold"}
         execute_code(VIEWS, spark, FakeDbutils(values))
-        statements = [x for x in spark.statements if "CREATE OR REPLACE VIEW" in x]
+        statements = [x for x in spark.statements
+                      if x.lstrip().startswith(("CREATE OR REPLACE VIEW ", "CREATE VIEW ", "ALTER VIEW "))]
         self.assertEqual(len(statements), 19)
         self.assertEqual(len(set(statements)), 19)
         self.assertTrue(any("careflow360_gold.triage_model_quality" in sql
@@ -392,6 +422,19 @@ class ViewOutputTests(unittest.TestCase):
         self.assertTrue(any("careflow360_silver.patient_location_history" in sql
                             for sql in statements))
 
+    def test_existing_location_history_view_is_altered_in_place(self):
+        view = "workspace.careflow360_silver.patient_location_history"
+        catalog = FakeSparkCatalog()
+        catalog.existing.add(view)
+        spark = FakeSpark(catalog)
+        execute_code(VIEWS, spark, FakeDbutils({}))
+        statements = [statement for statement in spark.statements if view in statement]
+        self.assertEqual(len(statements), 1)
+        self.assertTrue(statements[0].startswith(f"ALTER VIEW {view} AS"))
+        self.assertIn("FROM workspace.careflow360.silver_adt", statements[0])
+        self.assertIn("lead(event_ts)", statements[0])
+        self.assertIn("WHEN 'A03_DISCHARGE' THEN 3", statements[0])
+
     def test_first_install_defers_prediction_dependent_views(self):
         # Fresh install: the ML task has not written triage_predictions yet,
         # so the prediction-dependent views must be deferred, not fail the
@@ -405,7 +448,8 @@ class ViewOutputTests(unittest.TestCase):
         # Must not raise: the prediction-dependent views are deferred instead
         # of failing the whole views task on a fresh install.
         execute_code(VIEWS, spark, FakeDbutils(values))
-        statements = [x for x in spark.statements if "CREATE OR REPLACE VIEW" in x]
+        statements = [x for x in spark.statements
+                      if x.lstrip().startswith(("CREATE OR REPLACE VIEW ", "CREATE VIEW ", "ALTER VIEW "))]
         self.assertEqual(len(statements), 17)
         self.assertFalse(any("triage_model_quality" in sql for sql in statements))
         self.assertFalse(any("triage_predictions_current" in sql for sql in statements))

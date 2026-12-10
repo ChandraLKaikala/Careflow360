@@ -56,15 +56,43 @@ for t in bronze_tables:
     )
     print(f"  ✓ {BRONZE_SCHEMA}.{view_name}")
 
+def deterministic_location_history_sql(source_table):
+    """Read ordered intervals while retaining the legacy timestamp column contract."""
+    return f"""
+        SELECT event_id, patient_id, encounter_id, event_ts, event_type, department, bed_id, source,
+               event_ts AS __START_AT,
+               lead(event_ts) OVER (
+                   PARTITION BY patient_id, encounter_id
+                   ORDER BY event_ts,
+                            CASE event_type WHEN 'A01_ADMIT' THEN 1
+                                            WHEN 'A02_TRANSFER' THEN 2
+                                            WHEN 'A03_DISCHARGE' THEN 3 END,
+                            event_id
+               ) AS __END_AT
+        FROM {source_table}
+        WHERE event_type IN ('A01_ADMIT', 'A02_TRANSFER', 'A03_DISCHARGE')
+          AND event_ts IS NOT NULL AND _ingest_ts IS NOT NULL
+          AND event_ts <= _ingest_ts + INTERVAL 5 MINUTES
+    """
+
+
 # Silver views
 silver_tables = ["silver_triage", "silver_triage_quarantine", "silver_vitals", "silver_adt", "silver_chief_complaints", "silver_patient_location_history"]
 for t in silver_tables:
     view_name = t.replace("silver_", "")
-    spark.sql(
-        f"CREATE OR REPLACE VIEW {CATALOG}.{SILVER_SCHEMA}.{view_name} "
-        f"COMMENT 'Silver view -> {CATALOG}.{PIPELINE_SCHEMA}.{t}' "
-        f"AS SELECT * FROM {CATALOG}.{PIPELINE_SCHEMA}.{t}"
-    )
+    destination = f"{CATALOG}.{SILVER_SCHEMA}.{view_name}"
+    if t == "silver_patient_location_history":
+        # Keep the existing presentation view identity and grants. The managed
+        # timestamp-only SCD2 table and its checkpoint remain untouched.
+        action = "ALTER VIEW" if spark.catalog.tableExists(destination) else "CREATE VIEW"
+        history = deterministic_location_history_sql(f"{CATALOG}.{PIPELINE_SCHEMA}.silver_adt")
+        spark.sql(f"{action} {destination} AS {history}")
+    else:
+        spark.sql(
+            f"CREATE OR REPLACE VIEW {destination} "
+            f"COMMENT 'Silver view -> {CATALOG}.{PIPELINE_SCHEMA}.{t}' "
+            f"AS SELECT * FROM {CATALOG}.{PIPELINE_SCHEMA}.{t}"
+        )
     print(f"  ✓ {SILVER_SCHEMA}.{view_name}")
 
 # Gold views (pipeline tables only; predictions and policy_chunks are physical tables)
