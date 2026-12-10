@@ -95,7 +95,7 @@ class SameHoldoutDecisionTests(unittest.TestCase):
         scope = nodes_from_source(ML_PATH, {"candidate_wins_same_holdout"})
         wins = scope["candidate_wins_same_holdout"]
         champion = {"f1_macro": 0.5, "balanced_accuracy": 0.6}
-        self.assertTrue(wins({"f1_macro": 0.5, "balanced_accuracy": 0.6}, champion))
+        self.assertFalse(wins({"f1_macro": 0.5, "balanced_accuracy": 0.6}, champion))
         self.assertTrue(wins({"f1_macro": 0.6, "balanced_accuracy": 0.7}, champion))
         self.assertFalse(wins({"f1_macro": 0.49, "balanced_accuracy": 0.9}, champion))
         self.assertFalse(wins({"f1_macro": 0.9, "balanced_accuracy": 0.59}, champion))
@@ -143,6 +143,25 @@ class SameHoldoutDecisionTests(unittest.TestCase):
 
 
 class ApprovedModelScoringTests(unittest.TestCase):
+    def test_alias_moves_only_after_exact_version_load_and_prediction_match(self):
+        from unittest.mock import Mock
+        registry, mlflow = Mock(), Mock()
+        candidate = types.SimpleNamespace(version="12", status="READY", run_id="abc")
+        mlflow.register_model.return_value = candidate
+        registry.get_model_version.return_value = candidate
+        verified = mlflow.sklearn.load_model.return_value
+        fn = nodes_from_source(ML_PATH, {"register_verified_candidate"}, {
+            "client": registry, "mlflow": mlflow, "full_model_name": "cat.gold.demo",
+        })["register_verified_candidate"]
+        verified.predict.return_value = [2, 3]
+        with self.assertRaisesRegex(RuntimeError, "differ"):
+            fn("abc", [0, 1], [1, 3])
+        registry.set_registered_model_alias.assert_not_called()
+        verified.predict.return_value = [1, 3]
+        self.assertIs(fn("abc", [0, 1], [1, 3]), candidate)
+        registry.set_registered_model_alias.assert_called_once_with("cat.gold.demo", "Champion", "12")
+        mlflow.sklearn.load_model.assert_called_with("models:/cat.gold.demo/12")
+
     def test_rejected_candidate_never_scores_new_patients(self):
         source = ML_PATH.read_text(encoding="utf-8")
         # When the candidate loses, the approved pipeline is the LOADED

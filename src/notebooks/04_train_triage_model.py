@@ -6,6 +6,7 @@
 # COMMAND ----------
 
 import re
+from datetime import datetime, timezone
 import mlflow
 import mlflow.sklearn
 import pandas as pd
@@ -87,25 +88,6 @@ df = (
 max_local_rows = int(widget("max_local_rows", "4000"))
 if max_local_rows < 100 or max_local_rows > 4000:
     raise ValueError("max_local_rows must be between 100 and 4000 in Free Edition")
-candidates = (
-    df.orderBy(F.xxhash64("patient_id", "encounter_id"))
-    .limit(max_local_rows + 1)
-    .toPandas()
-)
-training_capped = len(candidates) > max_local_rows
-pdf = candidates.iloc[:max_local_rows].copy()
-if len(pdf) < 100 or pdf["patient_id"].nunique() < 10:
-    raise ValueError(
-        "Need at least 100 training rows and 10 distinct patients for group-held-out evaluation"
-    )
-print(f"Training examples: {len(pdf)}; sample capped: {training_capped}; "
-      f"unique training patients: {pdf['patient_id'].nunique()}")
-
-X = pdf[features]
-y = pdf["triage_acuity"].astype(int)
-if y.nunique() < 2:
-    raise ValueError("Training target contains fewer than 2 classes")
-
 # Split by *patient*, not encounter: legacy synthetic history has
 # multiple encounters for each patient and a row split inflates metrics.
 def split_patient_holdout(features_df, labels, patient_ids):
@@ -123,30 +105,6 @@ def split_patient_holdout(features_df, labels, patient_ids):
         features_df.iloc[train_idx], features_df.iloc[test_idx],
         train_labels, test_labels, train_groups, test_groups,
     )
-
-
-X_train, X_test, y_train, y_test, train_groups, test_groups = (
-    split_patient_holdout(X, y, pdf["patient_id"])
-)
-
-numeric_pipe = Pipeline([("imputer", SimpleImputer(strategy="median"))])
-categorical_pipe = Pipeline([
-    ("imputer", SimpleImputer(strategy="most_frequent")),
-    ("onehot", OneHotEncoder(handle_unknown="ignore")),
-])
-preprocessor = ColumnTransformer([
-    ("numeric", numeric_pipe, numeric),
-    ("categorical", categorical_pipe, categorical),
-])
-model = RandomForestClassifier(
-    n_estimators=96,
-    max_depth=12,
-    min_samples_leaf=2,
-    random_state=42,
-    class_weight="balanced_subsample",
-    n_jobs=2,  # Limit Free Edition serverless CPU contention.
-)
-pipeline = Pipeline([("preprocessor", preprocessor), ("model", model)])
 
 
 def beats_majority_baseline(results):
@@ -168,62 +126,6 @@ def beats_majority_baseline(results):
 
 mlflow.set_experiment(experiment_path)
 mlflow.set_registry_uri("databricks-uc")
-
-with mlflow.start_run(run_name="careflow360-random-forest") as run:
-    pipeline.fit(X_train, y_train)
-    pred = pipeline.predict(X_test)
-
-    dummy = DummyClassifier(strategy="most_frequent")
-    dummy.fit(X_train, y_train)
-    dummy_pred = dummy.predict(X_test)
-    metrics = {
-        "accuracy": float(accuracy_score(y_test, pred)),
-        "balanced_accuracy": float(balanced_accuracy_score(y_test, pred)),
-        "dummy_accuracy": float(accuracy_score(y_test, dummy_pred)),
-        "dummy_balanced_accuracy": float(balanced_accuracy_score(y_test, dummy_pred)),
-        "dummy_f1_macro": float(f1_score(y_test, dummy_pred, average="macro", zero_division=0)),
-        "f1_macro": float(f1_score(y_test, pred, average="macro", zero_division=0)),
-        "precision_macro": float(precision_score(y_test, pred, average="macro", zero_division=0)),
-        "recall_macro": float(recall_score(y_test, pred, average="macro", zero_division=0)),
-        "train_rows": int(len(X_train)),
-        "test_rows": int(len(X_test)),
-        "train_unique_patients": int(len(train_groups)),
-        "test_unique_patients": int(len(test_groups)),
-        "training_sample_capped": int(training_capped),
-    }
-    mlflow.log_params({
-        "model_type": "RandomForestClassifier",
-        "n_estimators": 96,
-        "max_depth": 12,
-        "train_test_strategy": "patient_group_shuffle_split",
-        "sampling_strategy": "stable_xxhash64_cap",
-        "max_local_rows": max_local_rows,
-        "n_jobs": 2,
-        "data_classification": "synthetic_or_public",
-        "clinical_use": "prohibited_demo_only",
-        "release_gate": "majority_baseline_then_same_holdout_champion_comparison",
-    })
-    mlflow.log_metrics(metrics)
-    if not beats_majority_baseline(metrics):
-        raise RuntimeError(
-            "Retrained model did not beat the majority-class holdout baseline. "
-            "Champion was not updated and new predictions were not written."
-        )
-    mlflow.sklearn.log_model(
-        sk_model=pipeline,
-        artifact_path="model",
-        input_example=X_train.head(5),
-    )
-    run_id = run.info.run_id
-
-print("Run ID:", run_id)
-print("Metrics:", metrics)
-
-# COMMAND ----------
-
-registered = mlflow.register_model(f"runs:/{run_id}/model", full_model_name)
-client = MlflowClient()
-
 
 def find_champion_version(registry_client, model_name, alias="Champion"):
     """Return the aliased Champion version, or None only for a genuine first
@@ -267,66 +169,139 @@ def candidate_wins_same_holdout(candidate_metrics, champion_metrics):
     return (
         candidate_metrics["f1_macro"] >= champion_metrics["f1_macro"]
         and candidate_metrics["balanced_accuracy"] >= champion_metrics["balanced_accuracy"]
+        and (candidate_metrics["f1_macro"] > champion_metrics["f1_macro"]
+             or candidate_metrics["balanced_accuracy"] > champion_metrics["balanced_accuracy"])
     )
 
 
-champion_version = find_champion_version(client, full_model_name)
-candidate_metrics = {k: metrics[k] for k in ("f1_macro", "balanced_accuracy")}
-if champion_version is None:
-    # First install: no previous Champion exists, and the candidate has
-    # already passed the majority-baseline gate. It is the approved model.
-    champion_metrics = None
-    promote = True
-    approved_version = registered.version
-    approved_pipeline = pipeline
-else:
-    # Compare on the SAME evaluation set: re-score the incumbent Champion on
-    # this run's holdout instead of trusting metrics from a different
-    # historical run's test dataset.
-    champion_metrics = evaluate_version_on_holdout(
-        f"models:/{full_model_name}/{champion_version.version}", X_test, y_test
+def train_candidate(champion_version):
+    candidates = (
+        df.orderBy(F.xxhash64("patient_id", "encounter_id"))
+        .limit(max_local_rows + 1)
+        .toPandas()
     )
-    promote = candidate_wins_same_holdout(candidate_metrics, champion_metrics)
-    if promote:
-        approved_version = registered.version
-        approved_pipeline = pipeline
-    else:
-        # The candidate was REJECTED: new patients must be scored with the
-        # approved incumbent Champion, never with the rejected candidate.
-        approved_version = champion_version.version
-        approved_pipeline = mlflow.sklearn.load_model(
-            f"models:/{full_model_name}/{approved_version}"
+    training_capped = len(candidates) > max_local_rows
+    pdf = candidates.iloc[:max_local_rows].copy()
+    if len(pdf) < 100 or pdf["patient_id"].nunique() < 10:
+        raise ValueError(
+            "Need at least 100 training rows and 10 distinct patients for group-held-out evaluation"
         )
+    print(f"Training examples: {len(pdf)}; sample capped: {training_capped}; "
+          f"unique training patients: {pdf['patient_id'].nunique()}")
 
-# Promotion happens only after every required check has succeeded: the
-# majority-baseline gate above, then the same-holdout Champion comparison.
-if champion_version is None:
-    client.set_registered_model_alias(full_model_name, "Champion", registered.version)
-    print(f"First release: alias Champion set to version {registered.version}")
-elif promote:
-    client.set_registered_model_alias(full_model_name, "Champion", registered.version)
-    print(
-        f"Candidate f1_macro={candidate_metrics['f1_macro']:.4f} / "
-        f"balanced_accuracy={candidate_metrics['balanced_accuracy']:.4f} meets Champion "
-        f"v{champion_version.version} f1_macro={champion_metrics['f1_macro']:.4f} / "
-        f"balanced_accuracy={champion_metrics['balanced_accuracy']:.4f} on the SAME holdout; "
-        f"alias Champion moved to version {registered.version}"
-    )
-else:
-    print(
-        f"WARNING: candidate f1_macro={candidate_metrics['f1_macro']:.4f} / "
-        f"balanced_accuracy={candidate_metrics['balanced_accuracy']:.4f} loses to Champion "
-        f"v{champion_version.version} f1_macro={champion_metrics['f1_macro']:.4f} / "
-        f"balanced_accuracy={champion_metrics['balanced_accuracy']:.4f} on the SAME holdout. "
-        f"Champion stays on version {champion_version.version}; candidate registered as "
-        f"version {registered.version} WITHOUT alias promotion. New patients will be scored "
-        f"with the approved Champion, not the rejected candidate."
-    )
-print(
-    f"Registered version {registered.version}; scoring will use approved version {approved_version}"
-)
+    X = pdf[features]
+    y = pdf["triage_acuity"].astype(int)
+    if y.nunique() < 2:
+        raise ValueError("Training target contains fewer than 2 classes")
 
-# COMMAND ----------
+    X_train, X_test, y_train, y_test, train_groups, test_groups = (
+        split_patient_holdout(X, y, pdf["patient_id"])
+    )
+
+    numeric_pipe = Pipeline([("imputer", SimpleImputer(strategy="median"))])
+    categorical_pipe = Pipeline([
+        ("imputer", SimpleImputer(strategy="most_frequent")),
+        ("onehot", OneHotEncoder(handle_unknown="ignore")),
+    ])
+    preprocessor = ColumnTransformer([
+        ("numeric", numeric_pipe, numeric),
+        ("categorical", categorical_pipe, categorical),
+    ])
+    model = RandomForestClassifier(
+        n_estimators=96,
+        max_depth=12,
+        min_samples_leaf=2,
+        random_state=42,
+        class_weight="balanced_subsample",
+        n_jobs=2,  # Limit Free Edition serverless CPU contention.
+    )
+    pipeline = Pipeline([("preprocessor", preprocessor), ("model", model)])
+
+
+    with mlflow.start_run(run_name="careflow360-random-forest") as run:
+        pipeline.fit(X_train, y_train)
+        pred = pipeline.predict(X_test)
+
+        dummy = DummyClassifier(strategy="most_frequent")
+        dummy.fit(X_train, y_train)
+        dummy_pred = dummy.predict(X_test)
+        metrics = {
+            "accuracy": float(accuracy_score(y_test, pred)),
+            "balanced_accuracy": float(balanced_accuracy_score(y_test, pred)),
+            "dummy_accuracy": float(accuracy_score(y_test, dummy_pred)),
+            "dummy_balanced_accuracy": float(balanced_accuracy_score(y_test, dummy_pred)),
+            "dummy_f1_macro": float(f1_score(y_test, dummy_pred, average="macro", zero_division=0)),
+            "f1_macro": float(f1_score(y_test, pred, average="macro", zero_division=0)),
+            "precision_macro": float(precision_score(y_test, pred, average="macro", zero_division=0)),
+            "recall_macro": float(recall_score(y_test, pred, average="macro", zero_division=0)),
+            "train_rows": int(len(X_train)),
+            "test_rows": int(len(X_test)),
+            "train_unique_patients": int(len(train_groups)),
+            "test_unique_patients": int(len(test_groups)),
+            "training_sample_capped": int(training_capped),
+        }
+        mlflow.log_params({
+            "model_type": "RandomForestClassifier",
+            "n_estimators": 96,
+            "max_depth": 12,
+            "train_test_strategy": "patient_group_shuffle_split",
+            "sampling_strategy": "stable_xxhash64_cap",
+            "max_local_rows": max_local_rows,
+            "n_jobs": 2,
+            "data_classification": "synthetic_or_public",
+            "clinical_use": "prohibited_demo_only",
+            "release_gate": "majority_baseline_then_same_holdout_champion_comparison",
+        })
+        mlflow.log_metrics(metrics)
+        if not beats_majority_baseline(metrics):
+            if champion_version is None:
+                raise RuntimeError("Bootstrap candidate failed the majority baseline")
+            mlflow.set_tag("release_decision", "retained_champion_baseline")
+            return champion_version
+        candidate_metrics = {k: metrics[k] for k in ("f1_macro", "balanced_accuracy")}
+        if champion_version is not None:
+            champion_metrics = evaluate_version_on_holdout(
+                f"models:/{full_model_name}/{champion_version.version}", X_test, y_test
+            )
+            if not candidate_wins_same_holdout(candidate_metrics, champion_metrics):
+                mlflow.set_tag("release_decision", "retained_champion_holdout")
+                return champion_version
+        mlflow.sklearn.log_model(
+            sk_model=pipeline,
+            artifact_path="model",
+            input_example=X_train.head(5),
+        )
+        run_id = run.info.run_id
+
+        return register_verified_candidate(run_id, X_test, pred)
+
+
+def register_verified_candidate(run_id, X_test, pred):
+    registered = mlflow.register_model(f"runs:/{run_id}/model", full_model_name)
+    # Read back the exact Unity Catalog artifact before changing the alias.
+    exact = client.get_model_version(full_model_name, registered.version)
+    if exact.status != "READY" or exact.run_id != run_id:
+        raise RuntimeError("Registered artifact has unexpected readiness or run lineage")
+    verified = mlflow.sklearn.load_model(f"models:/{full_model_name}/{registered.version}")
+    if list(verified.predict(X_test)) != list(pred):
+        raise RuntimeError("Registered candidate predictions differ from the validated artifact")
+    client.set_registered_model_alias(full_model_name, "Champion", registered.version)
+    return exact
+
+client = MlflowClient()
+champion_version = find_champion_version(client, full_model_name)
+mode = widget("training_mode", "weekly")
+if mode not in {"weekly", "force", "inference"}:
+    raise ValueError("training_mode must be weekly, force or inference")
+if champion_version is None and mode == "inference":
+    raise RuntimeError("Inference requires an existing Champion")
+if champion_version is None or mode == "force" or (mode == "weekly" and datetime.now(timezone.utc).weekday() == 6):
+    champion_version = train_candidate(champion_version)
+approved_version = str(champion_version.version)
+approved_run_id = champion_version.run_id
+if not approved_run_id:
+    raise RuntimeError("Champion is missing its originating MLflow run ID")
+approved_pipeline = mlflow.sklearn.load_model(f"models:/{full_model_name}/{approved_version}")
 
 # Batch scoring stores one prediction per *current encounter* — keyed by
 # (patient_id, encounter_id) — while the full append-only history is kept:
@@ -356,6 +331,11 @@ current_keys = (
 # though the patient was already scored for an earlier encounter. Do not
 # bring 600, 20,000, or more already-scored encounters back to pandas.
 if spark.catalog.tableExists(prediction_table):
+    existing_columns = set(spark.table(prediction_table).columns)
+    lineage = {"model_version": "STRING", "model_run_id": "STRING", "scored_at": "TIMESTAMP"}
+    additions = [f"{k} {v}" for k, v in lineage.items() if k not in existing_columns]
+    if additions:
+        spark.sql(f"ALTER TABLE {prediction_table} ADD COLUMNS ({', '.join(additions)})")
     existing_pairs = (
         spark.table(prediction_table).select("patient_id", "encounter_id").dropDuplicates()
     )
@@ -386,7 +366,10 @@ if new_encounter_count:
     score_pdf["predicted_triage_acuity"] = (
         approved_pipeline.predict(score_pdf[features]).astype(int)
     )
-    score_sdf = spark.createDataFrame(score_pdf)
+    score_sdf = (spark.createDataFrame(score_pdf)
+                 .withColumn("model_version", F.lit(approved_version))
+                 .withColumn("model_run_id", F.lit(approved_run_id))
+                 .withColumn("scored_at", F.current_timestamp()))
 else:
     print("Idempotent scoring: no previously unseen patients; existing predictions preserved.")
 
@@ -465,3 +448,62 @@ spark.sql(
     """
 )
 print(f"Model analytics views refreshed in {catalog}.{schema}")
+# Track the latest observed vital revision independently of the immutable intake
+# prediction. Keep one row per observed (patient, encounter, vital timestamp).
+# Older revisions missed between daily runs are not reconstructed.
+history_table = f"{catalog}.{schema}.triage_vital_prediction_history"
+observations = spark.table(current_patient_table).where(F.col("latest_vital_ts").isNotNull())
+revision_keys = ["patient_id", "encounter_id", "latest_vital_ts"]
+if spark.catalog.tableExists(history_table):
+    observations = observations.join(spark.table(history_table).select(*revision_keys), revision_keys, "left_anti")
+observations = observations.select(*revision_keys, *[
+    "latest_heart_rate", "latest_spo2", "latest_systolic_bp", "latest_diastolic_bp", "latest_temperature_c"
+]).join(df, ["patient_id", "encounter_id"])
+for feature in ["heart_rate", "spo2", "systolic_bp", "diastolic_bp", "temperature_c"]:
+    observations = observations.withColumn(feature, F.coalesce(F.col("latest_" + feature), F.col(feature)))
+observations = observations.withColumn("shock_index", F.try_divide(F.col("heart_rate"), F.col("systolic_bp")))
+revision_batch = (observations.select(*revision_keys, *features)
+                  .orderBy("latest_vital_ts", "patient_id", "encounter_id")
+                  .limit(max_local_rows).toPandas())
+if not revision_batch.empty:
+    if revision_batch.duplicated(revision_keys).any():
+        raise RuntimeError("Duplicate vital revisions in scoring input")
+    revision_batch["predicted_triage_acuity"] = approved_pipeline.predict(revision_batch[features]).astype(int)
+    updates = (spark.createDataFrame(revision_batch)
+               .withColumn("model_version", F.lit(approved_version))
+               .withColumn("model_run_id", F.lit(approved_run_id))
+               .withColumn("scored_at", F.current_timestamp()))
+    if spark.catalog.tableExists(history_table):
+        equality = " AND ".join(f"t.{k} = s.{k}" for k in revision_keys)
+        (DeltaTable.forName(spark, history_table).alias("t").merge(updates.alias("s"), equality)
+         .whenNotMatchedInsertAll().execute())
+    else:
+        updates.write.format("delta").mode("errorifexists").saveAsTable(history_table)
+
+# Compare recent synthetic intake with the preceding three weeks, retaining
+# each window's sample size. Legacy rows have unknown score times and lineage.
+spark.sql(f"""
+CREATE OR REPLACE VIEW {catalog}.{schema}.triage_feature_monitor AS
+WITH features AS (
+  SELECT scored_at, model_version,
+         stack(4,'heart_rate',double(heart_rate),'systolic_bp',double(systolic_bp),
+                 'spo2',double(spo2),'predicted_class',double(predicted_triage_acuity)) AS (feature,value)
+  FROM {prediction_table} WHERE scored_at >= current_timestamp() - INTERVAL 28 DAYS
+), stats AS (
+  SELECT feature,count_if(scored_at >= current_timestamp()-INTERVAL 7 DAYS AND value IS NOT NULL) AS recent_n,
+         count_if(scored_at < current_timestamp()-INTERVAL 7 DAYS AND value IS NOT NULL) AS reference_n,
+         avg(value) FILTER (WHERE scored_at >= current_timestamp()-INTERVAL 7 DAYS) AS recent_mean,
+         avg(value) FILTER (WHERE scored_at < current_timestamp()-INTERVAL 7 DAYS) AS reference_mean,
+         stddev_samp(value) FILTER (WHERE scored_at < current_timestamp()-INTERVAL 7 DAYS) AS reference_sd
+  FROM features GROUP BY feature
+)
+SELECT *,try_divide(recent_mean-reference_mean,reference_sd) AS standardized_mean_shift
+FROM stats
+""")
+spark.sql(f"""
+CREATE OR REPLACE VIEW {catalog}.{schema}.triage_version_agreement AS
+SELECT coalesce(p.model_version,'unknown legacy') AS model_version, count(*) AS scored_encounters,
+       100.0*avg(int(p.predicted_triage_acuity=t.triage_acuity)) AS agreement_pct
+FROM {prediction_table} p JOIN {source_table} t USING(patient_id,encounter_id)
+GROUP BY p.model_version
+""")

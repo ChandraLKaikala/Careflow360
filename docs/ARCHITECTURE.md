@@ -28,7 +28,12 @@ Bronze ADT   Bronze Triage  Bronze Vitals ...
   Patient 360 / command center / alerts / ML features
        |                     |
        v                     v
-    AI/BI                  MLflow
+    AI/BI                  MLflow (bootstrap / Sunday candidate)
+ capacity / journeys          | exact verified Champion
+                              v
+                     daily intake + vital history
+                              |
+                       feature shift / agreement
 ```
 
 ## Deployed schemas and manual demo

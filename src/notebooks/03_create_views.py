@@ -135,58 +135,53 @@ else:
         f"The next daily run after the ML task creates them."
     )
 
-# 2) AI complaint categories: physical table, created ONCE with ai_classify.
-#    Re-running classification daily would burn Free Edition AI-function
-#    quota, so this only builds when the table is missing. Delete the table
-#    to force a one-off re-classification of new complaints.
+# Keep the dashboard table available even when the optional model endpoint
+# is inaccessible. Preserve earlier classifications and label new inputs.
 categories_table = f"{CATALOG}.{GOLD_SCHEMA}.chief_complaint_categories"
 if not spark.catalog.tableExists(categories_table):
-    spark.sql(
-        f"""
-        CREATE TABLE {categories_table}
-        COMMENT 'AI-classified clinical category for each distinct ED chief complaint (ai_classify). Synthetic demo data.'
-        AS SELECT chief_complaint_clean,
-                  ai_classify(
-                      chief_complaint_clean,
-                      ARRAY('trauma', 'cardiac', 'respiratory',
-                            'neurological', 'gastrointestinal', 'general')
-                  ) AS clinical_category
-        FROM (SELECT DISTINCT chief_complaint_clean
-              FROM {CATALOG}.{SILVER_SCHEMA}.chief_complaints)
-        """
-    )
-    print(f"  ✓ {GOLD_SCHEMA}.chief_complaint_categories (created)")
-else:
-    # Incremental classification: complaints that arrived after the table
-    # was created are classified here, quota-safe (at most 50 per run) and
-    # non-fatal (an ai_classify failure never breaks the views task; the
-    # complaint's category simply falls back to 'general').
-    try:
-        spark.sql(
-            f"""
-            INSERT INTO {categories_table}
-            SELECT chief_complaint_clean,
-                   COALESCE(
-                       ai_classify(
-                           chief_complaint_clean,
-                           ARRAY('trauma', 'cardiac', 'respiratory',
-                                 'neurological', 'gastrointestinal', 'general')
-                       ),
-                       'general'
-                   ) AS clinical_category
-            FROM (
-                SELECT DISTINCT c.chief_complaint_clean
-                FROM {CATALOG}.{SILVER_SCHEMA}.chief_complaints c
-                WHERE NOT EXISTS (
-                    SELECT 1 FROM {categories_table} t
-                    WHERE t.chief_complaint_clean = c.chief_complaint_clean
-                )
-                LIMIT 50
-            )
-            """
-        )
-        print(f"  ✓ {GOLD_SCHEMA}.chief_complaint_categories (incremental: classified up to 50 unseen complaints)")
-    except Exception as exc:
-        print(f"  ! incremental complaint classification skipped (non-fatal): {exc}")
+    spark.sql(f"CREATE TABLE {categories_table} (chief_complaint_clean STRING, clinical_category STRING) USING DELTA")
+spark.sql(f"""
+MERGE INTO {categories_table} t USING (
+  SELECT DISTINCT chief_complaint_clean FROM {CATALOG}.{SILVER_SCHEMA}.chief_complaints
+  WHERE chief_complaint_clean IS NOT NULL
+) s ON t.chief_complaint_clean=s.chief_complaint_clean
+WHEN NOT MATCHED THEN INSERT (chief_complaint_clean,clinical_category)
+VALUES (s.chief_complaint_clean,'unclassified')
+""")
 
 print("\nAll presentation views created successfully!")
+
+# The census uses only synthetic beds in the generator's department pools.
+# A persistence forecast repeats the latest observed census for the next day.
+spark.sql(f"""
+CREATE OR REPLACE VIEW {CATALOG}.{GOLD_SCHEMA}.department_capacity_forecast AS
+WITH capacities(department, capacity) AS (
+  VALUES ('Emergency',80),('Observation',60),('Medical',60),('Surgical',60),('ICU',40),('Telemetry',40)
+), census AS (
+  SELECT current_department AS department, count(*) AS admitted,
+         count(DISTINCT current_bed_id) AS occupied_beds
+  FROM {CATALOG}.{GOLD_SCHEMA}.patient_360 WHERE is_currently_admitted
+  GROUP BY current_department
+)
+SELECT c.department, c.capacity, coalesce(s.admitted,0) AS admitted,
+       coalesce(s.occupied_beds,0) AS occupied_beds,
+       c.capacity - coalesce(s.occupied_beds,0) AS available_beds,
+       current_date()+1 AS forecast_date,
+       coalesce(s.occupied_beds,0) AS forecast_occupied_beds
+FROM capacities c LEFT JOIN census s ON c.department=s.department
+""")
+spark.sql(f"""
+CREATE OR REPLACE VIEW {CATALOG}.{GOLD_SCHEMA}.encounter_journeys AS
+WITH events AS (
+  SELECT patient_id, encounter_id,
+         min(CASE WHEN event_type='A01_ADMIT' THEN event_ts END) AS admitted_at,
+         max(CASE WHEN event_type='A03_DISCHARGE' THEN event_ts END) AS discharged_at,
+         count_if(event_type='A02_TRANSFER') AS transfers,
+         sort_array(collect_list(named_struct('event_ts',event_ts,'event_id',event_id,
+                                              'department',department,'event_type',event_type))) AS journey
+  FROM {CATALOG}.{SILVER_SCHEMA}.adt GROUP BY patient_id,encounter_id
+)
+SELECT *, CASE WHEN discharged_at >= admitted_at
+               THEN timestampdiff(MINUTE,admitted_at,discharged_at)/60.0 END AS completed_stay_hours
+FROM events
+""")
