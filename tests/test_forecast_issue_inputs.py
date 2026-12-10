@@ -1,0 +1,31 @@
+"""Execute the production forecast input joins, including duplicate historical days."""
+from datetime import date, timedelta
+from pathlib import Path
+import sqlite3
+import unittest
+
+
+class IssuanceInputs(unittest.TestCase):
+    def forecast(self, snapshots, clock="2026-12-10"):
+        source = (Path(__file__).resolve().parents[1] / "src/notebooks/03_create_views.py").read_text()
+        query = "WITH daily AS (" + source.split(" WITH daily AS (", 1)[1].split(
+            " SELECT origin_day,target_day,department,method,forecast_beds", 1)[0]
+        query += " SELECT occupied_beds, trailing, weekday FROM captured"
+        query = query.replace("{observed}", "fixture").replace("DATE '{capture_day}'", "'2026-12-10'")
+        query = query.replace("CAST(convert_timezone(current_timezone(), 'UTC', current_timestamp()) AS DATE)", ":utc_day")
+        with sqlite3.connect(":memory:") as db:
+            db.create_function("date_add", 2, lambda d, n: str(date.fromisoformat(d) + timedelta(days=n)))
+            db.create_function("date_sub", 2, lambda d, n: str(date.fromisoformat(d) - timedelta(days=n)))
+            db.execute("CREATE TABLE fixture(department TEXT,snapshot_day TEXT,occupied_beds INTEGER,capacity INTEGER)")
+            db.executemany("INSERT INTO fixture VALUES ('ICU', ?, ?, 40)", snapshots)
+            return db.execute(query, {"utc_day": clock}).fetchall()
+
+    def test_exact_days_and_midnight(self):
+        rows = [("2026-12-04", 9), ("2026-12-08", 3), ("2026-12-09", 6), ("2026-12-10", 12)]
+        self.assertEqual(self.forecast(rows), [(12, 7, 9)])
+        self.assertEqual(self.forecast(rows, clock="2026-12-11"), [])
+
+    def test_ambiguous_or_invalid_days_do_not_supply_lags(self):
+        rows = [("2026-12-04", 41), ("2026-12-09", 6), ("2026-12-09", 6), ("2026-12-10", 12)]
+        self.assertEqual(self.forecast(rows), [(12, None, None)])
+        self.assertEqual(self.forecast(rows + [("2026-12-10", 12)]), [])

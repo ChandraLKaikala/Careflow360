@@ -17,6 +17,7 @@ Parameters (via widgets):
 """
 
 import re
+from datetime import datetime, timezone
 
 # Read widget parameters
 dbutils.widgets.text("catalog", "workspace")
@@ -249,7 +250,7 @@ WITH capacities(department, capacity) AS (
 SELECT c.department, c.capacity, coalesce(s.admitted,0) AS admitted,
        coalesce(s.occupied_beds,0) AS occupied_beds,
        c.capacity - coalesce(s.occupied_beds,0) AS available_beds,
-       current_date()+1 AS forecast_date,
+       date_add(CAST(convert_timezone(current_timezone(), 'UTC', current_timestamp()) AS DATE), 1) AS forecast_date,
        coalesce(s.occupied_beds,0) AS forecast_occupied_beds
 FROM capacities c LEFT JOIN census s ON c.department=s.department
 """)
@@ -279,6 +280,8 @@ FROM events
 
 # Freeze the first observed post-refresh census each UTC day. A retry cannot
 # revise yesterday's observation or a forecast after its target is known.
+capture_time = datetime.now(timezone.utc)
+capture_day = capture_time.date().isoformat()
 observed = f"{CATALOG}.{GOLD_SCHEMA}.department_daily_occupancy"
 forecasts = f"{CATALOG}.{GOLD_SCHEMA}.department_occupancy_forecast_history"
 errors = f"{CATALOG}.{GOLD_SCHEMA}.department_occupancy_errors"
@@ -286,22 +289,31 @@ spark.sql(f"""CREATE TABLE IF NOT EXISTS {observed} (
  snapshot_day DATE, observed_at TIMESTAMP, department STRING, occupied_beds BIGINT, capacity BIGINT
 ) USING DELTA""")
 spark.sql(f"""MERGE INTO {observed} t USING (
- SELECT current_date() AS snapshot_day,current_timestamp() AS observed_at,department,
+ SELECT DATE '{capture_day}' AS snapshot_day, TIMESTAMP '{capture_time.isoformat()}' AS observed_at, department,
         occupied_beds,cast(capacity as bigint) AS capacity FROM {CATALOG}.{GOLD_SCHEMA}.department_capacity_forecast
+ WHERE CAST(convert_timezone(current_timezone(), 'UTC', current_timestamp()) AS DATE) = DATE '{capture_day}'
 ) s ON t.department=s.department AND t.snapshot_day=s.snapshot_day
 WHEN NOT MATCHED THEN INSERT *""")
 spark.sql(f"""CREATE TABLE IF NOT EXISTS {forecasts} (
  origin_day DATE,target_day DATE,department STRING,method STRING,forecast_beds DOUBLE
 ) USING DELTA""")
 spark.sql(f"""MERGE INTO {forecasts} t USING (
- WITH captured AS (
- SELECT a.snapshot_day AS origin_day,date_add(a.snapshot_day,1) AS target_day,a.department,
-        a.occupied_beds, CASE WHEN count(h.snapshot_day)=3 THEN avg(h.occupied_beds) END AS trailing,
-        max(prior.occupied_beds) AS weekday
- FROM {observed} a LEFT JOIN {observed} h ON a.department=h.department
-  AND h.snapshot_day BETWEEN date_sub(a.snapshot_day,2) AND a.snapshot_day
- LEFT JOIN {observed} prior ON a.department=prior.department AND prior.snapshot_day=date_sub(a.snapshot_day,6)
- WHERE a.snapshot_day=current_date() GROUP BY a.snapshot_day,a.department,a.occupied_beds)
+ WITH daily AS (
+   SELECT department, snapshot_day, max(occupied_beds) AS occupied_beds
+   FROM {observed}
+   WHERE snapshot_day BETWEEN date_sub(DATE '{capture_day}', 6) AND DATE '{capture_day}'
+   GROUP BY department, snapshot_day
+   HAVING count(*) = 1 AND max(capacity) > 0 AND max(occupied_beds) BETWEEN 0 AND max(capacity)
+ ), captured AS (
+   SELECT a.snapshot_day AS origin_day, date_add(a.snapshot_day,1) AS target_day, a.department,
+          a.occupied_beds, CASE WHEN count(h.snapshot_day)=3 THEN avg(h.occupied_beds) END AS trailing,
+          max(prior.occupied_beds) AS weekday
+   FROM daily a LEFT JOIN daily h ON a.department=h.department
+     AND h.snapshot_day BETWEEN date_sub(a.snapshot_day,2) AND a.snapshot_day
+   LEFT JOIN daily prior ON a.department=prior.department AND prior.snapshot_day=date_sub(a.snapshot_day,6)
+   WHERE a.snapshot_day=DATE '{capture_day}'
+     AND CAST(convert_timezone(current_timezone(), 'UTC', current_timestamp()) AS DATE) = a.snapshot_day
+   GROUP BY a.snapshot_day, a.department, a.occupied_beds)
  SELECT origin_day,target_day,department,method,forecast_beds FROM captured
  LATERAL VIEW stack(3,'persistence',double(occupied_beds),'trailing_three_days',double(trailing),
   'same_weekday',double(weekday)) z AS method,forecast_beds WHERE forecast_beds IS NOT NULL
