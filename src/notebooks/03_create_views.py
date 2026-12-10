@@ -185,3 +185,45 @@ SELECT *, CASE WHEN discharged_at >= admitted_at
                THEN timestampdiff(MINUTE,admitted_at,discharged_at)/60.0 END AS completed_stay_hours
 FROM events
 """)
+
+# Freeze the first observed post-refresh census each UTC day. A retry cannot
+# revise yesterday's observation or a forecast after its target is known.
+observed = f"{CATALOG}.{GOLD_SCHEMA}.department_daily_occupancy"
+forecasts = f"{CATALOG}.{GOLD_SCHEMA}.department_occupancy_forecast_history"
+errors = f"{CATALOG}.{GOLD_SCHEMA}.department_occupancy_errors"
+spark.sql(f"""CREATE TABLE IF NOT EXISTS {observed} (
+ snapshot_day DATE, observed_at TIMESTAMP, department STRING, occupied_beds BIGINT, capacity BIGINT
+) USING DELTA""")
+spark.sql(f"""MERGE INTO {observed} t USING (
+ SELECT current_date() AS snapshot_day,current_timestamp() AS observed_at,department,
+        occupied_beds,cast(capacity as bigint) AS capacity FROM {CATALOG}.{GOLD_SCHEMA}.department_capacity_forecast
+) s ON t.department=s.department AND t.snapshot_day=s.snapshot_day
+WHEN NOT MATCHED THEN INSERT *""")
+spark.sql(f"""CREATE TABLE IF NOT EXISTS {forecasts} (
+ origin_day DATE,target_day DATE,department STRING,method STRING,forecast_beds DOUBLE
+) USING DELTA""")
+spark.sql(f"""MERGE INTO {forecasts} t USING (
+ WITH captured AS (
+ SELECT a.snapshot_day AS origin_day,date_add(a.snapshot_day,1) AS target_day,a.department,
+        a.occupied_beds, CASE WHEN count(h.snapshot_day)=3 THEN avg(h.occupied_beds) END AS trailing,
+        max(prior.occupied_beds) AS weekday
+ FROM {observed} a LEFT JOIN {observed} h ON a.department=h.department
+  AND h.snapshot_day BETWEEN date_sub(a.snapshot_day,2) AND a.snapshot_day
+ LEFT JOIN {observed} prior ON a.department=prior.department AND prior.snapshot_day=date_sub(a.snapshot_day,6)
+ WHERE a.snapshot_day=current_date() GROUP BY a.snapshot_day,a.department,a.occupied_beds)
+ SELECT origin_day,target_day,department,method,forecast_beds FROM captured
+ LATERAL VIEW stack(3,'persistence',double(occupied_beds),'trailing_three_days',double(trailing),
+  'same_weekday',double(weekday)) z AS method,forecast_beds WHERE forecast_beds IS NOT NULL
+) s ON t.origin_day=s.origin_day AND t.department=s.department AND t.method=s.method
+WHEN NOT MATCHED THEN INSERT *""")
+spark.sql(f"""CREATE TABLE IF NOT EXISTS {errors} (
+ origin_day DATE,target_day DATE,department STRING,method STRING,forecast_beds DOUBLE,
+ actual_beds BIGINT,capacity BIGINT,absolute_error DOUBLE,high_occupancy BOOLEAN
+) USING DELTA""")
+spark.sql(f"""MERGE INTO {errors} t USING (
+ SELECT f.*,a.occupied_beds AS actual_beds,a.capacity,abs(f.forecast_beds-a.occupied_beds) AS absolute_error,
+   try_divide(a.occupied_beds,a.capacity)>=0.8 AS high_occupancy
+ FROM {forecasts} f JOIN {observed} a ON a.department=f.department AND a.snapshot_day=f.target_day
+ WHERE f.target_day=current_date()
+) s ON t.origin_day=s.origin_day AND t.department=s.department AND t.method=s.method
+WHEN NOT MATCHED THEN INSERT *""")

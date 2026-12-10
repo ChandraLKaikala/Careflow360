@@ -166,3 +166,7 @@ This update demonstrates:
 ## Previous Updates
 
 See git history for earlier changes.
+
+### Historical encounter coverage and model checks (December 10, 2026)
+
+Use durable Silver intake keys for bounded scoring, preserve feature timestamps, pin the Champion-compatible scikit-learn release, and verify probability outputs and alias readback. Add repeatable synthetic scenario evaluation, version-specific prediction distributions and observed daily occupancy with as-issued forecasts.
