@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from databricks_schedule_status import latest_daily_tick, recent_runs, summarize
+from databricks_schedule_status import latest_daily_tick, recent_runs, scheduled_task_timings, summarize
 
 
 UTC = timezone.utc
@@ -115,6 +115,28 @@ class ScheduleStatusTests(unittest.TestCase):
                 cli.return_value = SimpleNamespace(stdout=json.dumps([record, invalid]))
                 with self.assertRaisesRegex(SystemExit, "requested job"):
                     recent_runs("42", self.now)
+
+    @patch("databricks_schedule_status.subprocess.run")
+    def test_task_timings_require_exact_successful_scheduled_run(self, cli):
+        selected = fake_run(101, self.tick)
+        successful = {"life_cycle_state": "TERMINATED", "result_state": "SUCCESS"}
+        tasks = [{"task_key": "generate", "state": successful, "execution_duration": 10},
+                 {"task_key": "validate", "state": successful, "execution_duration": 0},
+                 {"task_key": "optional", "state": {"life_cycle_state": "SKIPPED"}}]
+        detail = {**selected, "job_id": 42, "tasks": tasks}
+        cli.return_value = SimpleNamespace(stdout=json.dumps(detail))
+        self.assertEqual(scheduled_task_timings("42", selected), [("generate", 10), ("validate", 0)])
+        self.assertEqual(cli.call_args.args[0], ["databricks", "jobs", "get-run", "101", "-o", "json"])
+        for changed in (
+            {"job_id": 43}, {"run_id": 102}, {"start_time": 1}, {"trigger": "ONE_TIME"},
+            {"next_page_token": "another-page"}, {"state": {}},
+            {"tasks": [tasks[0], tasks[0]]},
+            {"tasks": [{**tasks[0], "execution_duration": True}]},
+            {"tasks": [{**tasks[0], "task_key": "free form\nnot metadata"}]},
+        ):
+            with self.subTest(changed=changed):
+                cli.return_value = SimpleNamespace(stdout=json.dumps({**detail, **changed}))
+                self.assertIsNone(scheduled_task_timings("42", selected))
 
     def test_date_rollover_and_dst_in_schedule_timezone(self):
         schedule = {**self.schedule, "quartz_cron_expression": "0 0 0 * * ?", "timezone_id": "America/Chicago"}

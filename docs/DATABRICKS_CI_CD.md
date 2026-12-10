@@ -112,8 +112,11 @@ eight days. The report keeps manual successes distinct from periodic runs and
 retains the last observed periodic failure after later successes. A paused
 schedule reports its configured state.
 
-This check reports scheduling activity. The project’s data quality checks
-verify whether the published data is current.
+The status workflow also reads the latest successful periodic run by ID and
+reports successful task execution times when Databricks returns matching run
+metadata and a complete task list. Task durations exclude queue time and can
+overlap when tasks run in parallel. For DBUs, use the separate billing dashboard.
+The project’s data quality checks verify whether the published data is current.
 
 ## Plan and recovery
 
