@@ -45,11 +45,40 @@ def latest_per_patient(table_name, selected=None, partition_cols=("patient_id",)
     return out.select(*selected) if selected else out
 
 
+def reconcile_latest_adt():
+    # Reconcile the current operational location from keyed Bronze events.
+    # AUTO CDC history retains its timestamp checkpoint and table schema.
+    # An equal-time discharge supersedes a transfer or admission.
+    event_priority = (
+        F.when(F.col("event_type") == "A03_DISCHARGE", 3)
+        .when(F.col("event_type") == "A02_TRANSFER", 2)
+        .otherwise(1)
+    )
+    location_window = Window.partitionBy("patient_id", "encounter_id").orderBy(
+        F.col("event_ts").desc(), event_priority.desc(), F.col("event_id").desc(),
+        F.col("_ingest_ts"), F.col("_source_file"),
+    )
+    return (
+        spark.read.table("bronze_adt")
+        .where(F.col("event_type").isin("A01_ADMIT", "A02_TRANSFER", "A03_DISCHARGE"))
+        .withColumn("_rn", F.row_number().over(location_window))
+        .where("_rn = 1")
+        .select(
+            F.col("patient_id").alias("location_patient_id"),
+            F.col("encounter_id").alias("location_encounter_id"),
+            F.col("department").alias("current_department"),
+            F.col("bed_id").alias("current_bed_id"),
+            F.col("event_type").alias("current_adt_event"),
+            F.col("event_ts").alias("location_event_ts"),
+        )
+    )
+
+
 # ---------------------------------------------------------------------------
 # Patient 360 — latest triage, vitals, complaints, and location per patient
 # ---------------------------------------------------------------------------
 
-@dp.materialized_view(name="gold_patient_360", comment="Latest operational Patient 360 assembled from triage, vitals, complaints and SCD2 location history.")
+@dp.materialized_view(name="gold_patient_360", comment="Latest operational Patient 360 assembled from triage, vitals, complaints and reconciled ADT events.")
 def gold_patient_360():
     triage = latest_per_patient(
         "silver_triage",
@@ -76,23 +105,7 @@ def gold_patient_360():
         ["patient_id", "encounter_id", "chief_complaint_clean"],
         partition_cols=("patient_id", "encounter_id"),
     )
-    location_window = Window.partitionBy("patient_id", "encounter_id").orderBy(
-        F.col("__START_AT").desc()
-    )
-    location = (
-        spark.read.table("silver_patient_location_history")
-        .where(F.col("__END_AT").isNull())
-        .withColumn("_rn", F.row_number().over(location_window))
-        .where("_rn = 1")
-        .select(
-            F.col("patient_id").alias("location_patient_id"),
-            F.col("encounter_id").alias("location_encounter_id"),
-            F.col("department").alias("current_department"),
-            F.col("bed_id").alias("current_bed_id"),
-            F.col("event_type").alias("current_adt_event"),
-            F.col("event_ts").alias("location_event_ts"),
-        )
-    )
+    location = reconcile_latest_adt()
     return (
         triage
         .join(vitals, ["patient_id", "encounter_id"], "left")

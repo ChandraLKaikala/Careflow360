@@ -4,9 +4,10 @@
 WITH settings AS (
   SELECT DATE '2026-10-02' AS first_day, DATE '2026-12-10' AS end_day
 ), adt AS (
-  SELECT a.* FROM workspace.careflow360_silver.adt a CROSS JOIN settings s
+  SELECT a.* FROM workspace.careflow360.bronze_adt a CROSS JOIN settings s
   WHERE a.event_ts >= CAST(s.first_day AS TIMESTAMP) - INTERVAL 2 DAYS
     AND a.event_ts < CAST(s.end_day AS TIMESTAMP) + INTERVAL 2 HOURS
+    AND a.event_type IN ('A01_ADMIT', 'A02_TRANSFER', 'A03_DISCHARGE')
 ), observed_days AS (
   SELECT DISTINCT date_add(to_date(event_ts - INTERVAL 2 HOURS), 1) AS day
   FROM adt
@@ -38,16 +39,36 @@ WITH settings AS (
   FROM snapshots s CROSS JOIN departments d LEFT JOIN latest_location a
     ON a.day = s.day AND a.department = d.department AND a.event_type <> 'A03_DISCHARGE'
   GROUP BY s.day, d.department
-), errors AS (
-  SELECT o.origin_day, p.department, p.occupied AS predicted, a.occupied AS actual
-  FROM origins o JOIN census p ON p.day = o.origin_day
+), rolling AS (
+  SELECT *,
+         avg(occupied) OVER (PARTITION BY department ORDER BY unix_date(day)
+                              RANGE BETWEEN 2 PRECEDING AND CURRENT ROW) AS trailing_mean,
+         count(*) OVER (PARTITION BY department ORDER BY unix_date(day)
+                         RANGE BETWEEN 2 PRECEDING AND CURRENT ROW) AS trailing_days
+  FROM census
+), forecasts AS (
+  SELECT o.origin_day, p.department, p.occupied AS current_beds, a.occupied AS actual,
+         CASE WHEN p.trailing_days = 3 THEN p.trailing_mean END AS trailing_forecast,
+         prior.occupied AS weekday_forecast
+  FROM origins o JOIN rolling p ON p.day = o.origin_day
   JOIN census a ON a.day = o.target_day AND a.department = p.department
+  LEFT JOIN census prior ON prior.day = date_sub(o.target_day, 7) AND prior.department = p.department
+), errors AS (
+  SELECT origin_day, department, actual, method, predicted FROM forecasts
+  LATERAL VIEW stack(
+    5, 'persistence_all', double(current_beds),
+       'persistence_matched_trailing', CASE WHEN trailing_forecast IS NOT NULL THEN double(current_beds) END,
+       'trailing_three_days', trailing_forecast,
+       'persistence_matched_weekday', CASE WHEN weekday_forecast IS NOT NULL THEN double(current_beds) END,
+       'same_weekday_last_week', double(weekday_forecast)
+  ) AS method, predicted
+  WHERE predicted IS NOT NULL
 )
-SELECT coalesce(department, 'All departments') AS department,
+SELECT method, coalesce(department, 'All departments') AS department,
        count(DISTINCT origin_day) AS evaluated_forecast_days,
        count(*) AS evaluated_department_days,
        round(avg(abs(predicted - actual)), 2) AS mae_beds,
        round(sqrt(avg(pow(predicted - actual, 2))), 2) AS rmse_beds,
        round(avg(predicted - actual), 2) AS signed_bias_beds
-FROM errors GROUP BY GROUPING SETS ((department), ())
-ORDER BY department
+FROM errors GROUP BY GROUPING SETS ((method, department), (method))
+ORDER BY method, department

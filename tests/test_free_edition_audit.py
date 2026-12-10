@@ -66,7 +66,7 @@ class FreeEditionAuditTests(unittest.TestCase):
             script.index("client.set_registered_model_alias("),
         )
         self.assertIn(
-            'pipeline.predict(score_pdf[features]).astype(int)', script
+            'pipeline.predict(pdf[features]).astype(int)', script
         )
         self.assertNotIn("mlflow.pyfunc.load_model(", script)
         self.assertIn('.select("patient_id", "encounter_id", "triage_acuity", *features)', script)

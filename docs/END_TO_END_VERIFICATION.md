@@ -51,7 +51,7 @@ WHERE p.latest_vital_ts IS NOT NULL
 
 **Optional CPU benchmark.** The manual `09_compare_free_edition_models.py` notebook compares Logistic Regression, Random Forest, Extra Trees, histogram gradient boosting, and a dummy baseline on patient-disjoint splits. It reports validation-selected and held-out metrics with CPU time. Champion promotion remains part of the daily Random Forest training notebook.
 
-**Free Edition ML release checks:** The default historical training sample is capped at 4,000 rows and the Random Forest uses 96 trees with at most two parallel workers. Group-held-out metrics are not comparable with historical random-encounter-split accuracy claims. Inspect the real MLflow run for `train_unique_patients`, `test_unique_patients`, `training_sample_capped`, `balanced_accuracy`, `f1_macro`, and `dummy_f1_macro`. There must be no patient overlap between train and test; `f1_macro` should be compared with its dummy baseline. Existing prediction rows are not rescored by the append-only table contract; the SQL row count should grow by the number of previously unscored current encounters.
+**Free Edition ML release checks:** The default historical training sample is capped at 4,000 rows and the Random Forest uses 96 trees with at most two parallel workers. Group-held-out metrics are not comparable with historical random-encounter-split accuracy claims. Inspect the real MLflow run for `train_unique_patients`, `test_unique_patients`, `training_sample_capped`, `balanced_accuracy`, `f1_macro`, and `dummy_f1_macro`. There must be no patient overlap between train and test; `f1_macro` should be compared with its dummy baseline. Existing prediction rows retain their original lineage. The scheduled cohort must receive every expected intake prediction. Older pending encounters can drain over bounded batches. Vital revisions have their own event IDs and preserve the separate legacy timestamp rows.
 
 ## Required live Databricks output test — existing resources only
 
@@ -123,7 +123,7 @@ FROM workspace.careflow360_gold.patient_360
 WHERE is_currently_admitted AND current_department IS NULL;
 ```
 
-Expected values are zero invalid labels, equality between scored rows and distinct scored pairs, zero missing current predictions, one Patient 360 row per distinct patient, and zero admitted patients without a department. Prediction history and training can include multiple encounters per patient.
+Expected values are zero invalid labels, equality between scored rows and distinct scored pairs, one Patient 360 row per distinct patient, and zero admitted patients without a department. The current replay must have zero missing predictions; older workload can remain during bounded catch-up. Prediction history and training can include multiple encounters per patient.
 
 ### Scheduled refresh and dashboard
 

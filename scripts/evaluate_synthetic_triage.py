@@ -44,7 +44,8 @@ def production_contract(model_source=None):
                  and node.name == "train_candidate")
     top = {"numeric", "categorical", "features"}
     model = {"numeric_pipe", "categorical_pipe", "preprocessor", "model", "pipeline"}
-    helpers = {"beats_majority_baseline", "candidate_wins_same_holdout", "register_verified_candidate"}
+    helpers = {"beats_majority_baseline", "candidate_wins_same_holdout",
+               "find_registered_release", "register_verified_candidate"}
     selected = [
         node for node in tree.body
         if (isinstance(node, ast.FunctionDef) and node.name in helpers)
@@ -68,6 +69,13 @@ def metrics(labels, predictions):
     }
 
 
+def class_recall(labels, predictions):
+    return {
+        int(label): float((predictions[labels == label] == label).mean())
+        for label in sorted(labels.unique())
+    }
+
+
 def log_local_model(model, X, directory):
     path = directory / "model"
     suffix = X.head(5)
@@ -81,15 +89,19 @@ def log_local_model(model, X, directory):
     return run_id
 
 
-def exercise_promotion(scope, client, name, log_model, candidate, baseline, X, predictions):
+def exercise_promotion(scope, client, name, log_model, candidate, baseline, X, predictions, replay_key=None):
     scope["client"], scope["full_model_name"] = client, name
     weak_run = log_model(baseline)
     weak = mlflow.register_model(f"runs:/{weak_run}/model", name)
     client.set_registered_model_alias(name, "Champion", weak.version)
 
     candidate_run = log_model(candidate)
-    checked = scope["register_verified_candidate"](candidate_run, X, predictions)
+    context = {"careflow_release_key": replay_key, "careflow_training_manifest": "validation"} if replay_key else None
+    checked = scope["register_verified_candidate"](candidate_run, X, predictions, context)
     assert checked.run_id == candidate_run
+    if context:
+        reused = scope["register_verified_candidate"]("retry-without-new-model", X, predictions, context)
+        assert reused.version == checked.version and reused.run_id == candidate_run
     assert client.get_model_version_by_alias(name, "Champion").version == checked.version
 
     try:
@@ -103,6 +115,7 @@ def exercise_promotion(scope, client, name, log_model, candidate, baseline, X, p
     return {
         "starting_alias": weak.version,
         "verified_alias": checked.version,
+        "manifest_reused_verified_version": bool(context),
         "mismatched_artifact_preserved_alias": True,
     }
 
@@ -154,6 +167,7 @@ def workspace_promotion(scope, candidate, baseline, X, predictions, validation_i
 
     return {"registry_model": name, **exercise_promotion(
         scope, client, name, log_model, candidate, baseline, X, predictions,
+        replay_key=f"isolated-{validation_id}",
     )}
 
 
@@ -180,6 +194,7 @@ def evaluate(pinned_version, model_source=None, validation_id=None, experiment_p
         "training_patients": len(training), "unseen_patients": len(evaluation),
         "patient_overlap": 0, "fit_seconds_local": fit_seconds,
         "candidate": candidate_metrics, "majority_baseline": baseline_metrics,
+        "candidate_recall_by_class": class_recall(labels, predictions),
         "class_support": {int(label): int(rows) for label, rows in labels.value_counts().items()},
     }
 
@@ -195,10 +210,7 @@ def evaluate(pinned_version, model_source=None, validation_id=None, experiment_p
         report["pinned_champion"] = {
             "version": before.version, "run_id": before.run_id,
             **metrics(labels, champion_predictions),
-            "recall_by_class": {
-                int(label): float((champion_predictions[labels == label] == label).mean())
-                for label in sorted(labels.unique())
-            },
+            "recall_by_class": class_recall(labels, champion_predictions),
         }
 
     if validation_id:

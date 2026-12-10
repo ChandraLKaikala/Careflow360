@@ -155,6 +155,7 @@ def open_beds_sql(table_name, cutoff):
                    ) AS rn
             FROM {table_name}
             WHERE event_ts >= TIMESTAMP '{cutoff}'
+              AND event_type IN ('A01_ADMIT', 'A02_TRANSFER', 'A03_DISCHARGE')
         ) WHERE rn = 1
           AND event_type != 'A03_DISCHARGE'
           AND bed_id IS NOT NULL
@@ -174,6 +175,7 @@ def load_open_beds(now):
     """
     cutoff = iso(now - timedelta(hours=48))
     for table_name in (
+        f"{catalog}.{schema}.bronze_adt",
         f"{catalog}.{schema}.silver_adt",
         f"{catalog}.careflow360_silver.adt",
     ):
