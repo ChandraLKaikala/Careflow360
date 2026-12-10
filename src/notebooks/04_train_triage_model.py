@@ -499,7 +499,14 @@ WITH features AS (
          stddev_samp(value) FILTER (WHERE scored_at < current_timestamp()-INTERVAL 7 DAYS) AS reference_sd
   FROM features GROUP BY feature
 )
-SELECT *,try_divide(recent_mean-reference_mean,reference_sd) AS standardized_mean_shift
+SELECT *,
+       CASE WHEN recent_n >= 50 AND reference_n >= 50 AND reference_sd > 0
+            THEN try_divide(recent_mean-reference_mean,reference_sd) END AS standardized_mean_shift,
+       CASE WHEN reference_n < 50 THEN 'INSUFFICIENT_REFERENCE'
+            WHEN recent_n < 50 THEN 'INSUFFICIENT_RECENT'
+            WHEN reference_sd IS NULL OR reference_sd <= 0 THEN 'CONSTANT_REFERENCE'
+            WHEN abs(try_divide(recent_mean-reference_mean,reference_sd)) >= 0.5 THEN 'REVIEW_SHIFT'
+            ELSE 'WITHIN_REVIEW_THRESHOLD' END AS drift_status
 FROM stats
 """)
 spark.sql(f"""

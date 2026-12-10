@@ -9,3 +9,29 @@ Intake predictions retain their original patient/encounter key. New rows carry t
 The feature monitor compares seven recent days of scored intake encounters with the preceding 21 days. It exposes sample sizes and standardized changes in the means of three numeric inputs and the output class index. An empty window or constant reference feature yields a null shift. Version-level agreement includes in-sample encounters. Patient-held-out evaluation metrics remain in MLflow. The dashboard shows scheduled estimates, feature shift and agreement.
 
 For rollback, restore a previous verified version as Champion and run inference with the pinned artifact. Existing predictions and their recorded provenance remain intact. For a software rollback keep the three nullable lineage columns and a compatible writer. The older writer enforces exact source/target schema equality and would reject the expanded table. Notebook 11 optionally classifies 50 unseen synthetic complaint categories per invocation.
+
+## Model and forecast evidence
+
+The existing CareFlow360 workflow runs daily at 02:00 UTC. Its scoring task evaluates eligibility for training on Sundays UTC and on bootstrap. Databricks Jobs recorded the December 10, 2026 scheduled run as successful. Later scheduled runs require separate observation. The Jobs billing system table recorded 1.2571 DBUs for that scheduled run and 4.1633 DBUs across three CareFlow runs visible from December 1–10. The December 10 manual repair was absent from that billing query at check time.
+
+The exact Unity Catalog Champion version 19 scored 600 freshly generated synthetic patients that were never ingested into the live workspace. The reference candidate used 1,400 different synthetic patients from the same generator. There was zero patient overlap. These results measure performance on this synthetic data-generating process.
+
+| Model | Accuracy | Balanced accuracy | Macro-F1 |
+| --- | ---: | ---: | ---: |
+| Majority baseline | 0.3133 | 0.2000 | 0.0954 |
+| Pinned Champion v19 | 0.8050 | 0.8528 | 0.8444 |
+| Candidate | 0.8533 | 0.8866 | 0.8795 |
+
+The cohort held 34, 89, 188, 177 and 112 observations across acuity classes 1 through 5. Champion recall in class 4 was 0.5141 on 177 synthetic patients, the lowest class result. The benchmark recorded no production alias change. The temporary local MLflow registry advanced its test alias from v1 to v2 after exact artifact prediction verification and held the alias when tested with a mismatched artifact.
+
+Run the bounded local benchmark with `python scripts/evaluate_synthetic_triage.py` using the project's test dependencies and MLflow (tested with MLflow 3.18.1 and scikit-learn 1.7.2). Add `--read-champion-version 19` with workspace authentication for the optional read-only comparison against the pinned version while it remains Champion. The script keeps generated cohort rows and local registry files outside the workspace. Use the uniquely named shadow model and private experiment path for a serverless validation run.
+
+## Monitoring and retraining
+
+The live prediction monitor uses a recent 7-day window and a preceding 21-day reference window. On December 10 all four features had 51 recent observations and zero reference observations. The updated view emits `INSUFFICIENT_REFERENCE` until at least 50 reference observations exist. It also checks for at least 50 recent observations and nonzero reference variance. With sufficient data, a standardized absolute mean shift of at least 0.5 prompts review. It does not promote or trigger retraining. Review data quality and run a held-out evaluation before choosing a manual candidate fit.
+
+The isolated synthetic reference and cohort had 1,400 and 600 heart-rate readings. The measured shift was −0.034 reference standard deviations under the common generator, and an injected +15 bpm shift measured +0.731. These checks exercise interpretation while live reference counts accumulate.
+
+## Occupancy forecast backtest
+
+The [read-only persistence backtest](../sql/evaluate_occupancy_forecast.sql) reconstructs daily 02:00 UTC as-of census. It applies the 48-hour active-location window, counts distinct occupied beds, and scores each forecast against the next day's reconstructed census. It excludes pairs with no ADT activity in either input interval and uses deterministic event ordering for timestamp ties. The October 2–December 9, 2026 slice supplied 30 adjacent pairs and 180 department-day comparisons. The baseline produced MAE 3.14 beds, RMSE 7.30 beds, and signed forecast-minus-observed bias +1.10 beds. These are backtest results on synthetic history.
