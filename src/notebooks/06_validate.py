@@ -289,6 +289,7 @@ if spark.catalog.tableExists(command):
 
 def expected_stream_counts_from_manifest(run_id, patient_count, catalog_name, schema_name, volume_name):
     """Read the immutable generator manifest and verify the exact run contract."""
+    import re
     if not isinstance(run_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", run_id):
         raise ValueError("Invalid generator run identity")
     if any(not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name)
