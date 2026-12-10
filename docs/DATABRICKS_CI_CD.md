@@ -164,3 +164,15 @@ bundle deployment, reconcile its state ownership before binding it here. The
 first deployment switches job notebook paths to the uploaded bundle source
 and retains the daily 02:00 UTC schedule. Review the first run before
 archiving any standalone notebooks.
+
+## Live job execution contract
+
+The post-deployment read-only smoke check compares the bound job with the
+resolved bundle configuration: exact unique task keys, dependency edges,
+run conditions, job and task timeouts, explicit retry counts, timeout retry
+policy, queue enablement, and maximum concurrent runs. A mismatch fails the
+release check rather than reporting success. The provider authorization
+flag, when configured, must remain false by default. These checks do not
+start any job, prove account-wide quota availability, or replace a full
+Databricks workflow acceptance run. Offline regression tests are in
+`.github/test_databricks_release_check.py`.
