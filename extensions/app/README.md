@@ -34,7 +34,7 @@ databricks bundle run careflow_command_center \
 
 The app receives the warehouse ID and four three-part Unity Catalog table
 names through resource-bound environment variables in app.yaml. These values
-are validated before use in SQL. No access token is embedded in source code.
+are validated before use in SQL. The App accepts an HTTPS workspace hostname on the Databricks Free Edition cloud domain, not arbitrary HTTPS endpoints, so its service-principal authentication is not forwarded to an unrelated host. No access token is embedded in source code.
 
 ## Dashboard behavior
 
