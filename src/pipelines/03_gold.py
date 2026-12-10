@@ -48,13 +48,16 @@ BRONZE_ADT_SOURCE = f"{CATALOG}.{BRONZE_SOURCE_SCHEMA}.bronze_adt" if BRONZE_SOU
 
 
 
-def latest_per_patient(table_name, selected=None, partition_cols=("patient_id",)):
+def latest_per_patient(table_name, selected=None, partition_cols=("patient_id",), eligible_keys=None):
     """Latest record by patient or encounter, with event_id as a stable tiebreaker.
 
     The current encounter's vitals and complaints must never be borrowed from
     a different encounter of the same returning patient.
     """
     df = spark.read.table(table_name).where(PLAUSIBLE_EVENT_TIME)
+    if eligible_keys is not None:
+        # Filter whole encounter partitions before ranking; never filter individual events.
+        df = df.join(eligible_keys.select(*partition_cols), list(partition_cols), "left_semi")
     w = Window.partitionBy(*partition_cols).orderBy(
         F.col("event_ts").desc(), F.col("event_id").desc()
     )
@@ -111,6 +114,7 @@ def gold_patient_360():
             "arrival_mode", "triage_acuity", "pain_score", "num_prior_visits", "shock_index",
         ],
     )
+    current_encounters = triage.select("patient_id", "encounter_id")
     vitals = latest_per_patient(
         "silver_vitals",
         [
@@ -123,11 +127,13 @@ def gold_patient_360():
             F.col("operational_alert_flag").alias("latest_operational_alert_flag"),
         ],
         partition_cols=("patient_id", "encounter_id"),
+        eligible_keys=current_encounters,
     )
     complaints = latest_per_patient(
         "silver_chief_complaints",
         ["patient_id", "encounter_id", "chief_complaint_clean"],
         partition_cols=("patient_id", "encounter_id"),
+        eligible_keys=current_encounters,
     )
     location = reconcile_latest_adt()
     return (
@@ -192,13 +198,14 @@ def gold_department_hourly():
 def gold_live_alerts():
     # Only current-encounter alerts for actively admitted patients; a previous
     # discharged encounter must not appear as a new "live" alert.
-    latest = latest_per_patient(
-        "silver_vitals", partition_cols=("patient_id", "encounter_id")
-    )
     admitted = (
         spark.read.table("gold_patient_360")
         .where(F.col("is_currently_admitted"))
         .select("patient_id", "encounter_id")
+    )
+    latest = latest_per_patient(
+        "silver_vitals", partition_cols=("patient_id", "encounter_id"),
+        eligible_keys=admitted,
     )
     return (
         latest.join(admitted, ["patient_id", "encounter_id"], "inner")

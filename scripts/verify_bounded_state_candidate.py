@@ -36,6 +36,8 @@ def column(name):
 def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, timeout=60):
     """Bound a read-only verification statement and cancel when polling fails."""
     endpoint = "/api/2.0/sql/statements"
+    if type(timeout) not in (int, float) or not 0 < timeout <= 300:
+        raise ValueError("Invalid verification polling budget")
     deadline = clock() + timeout
     response = cli("api", "post", endpoint, payload={
         "warehouse_id": warehouse_id,
@@ -54,6 +56,8 @@ def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, ti
             reported_state = status.get("state") if isinstance(status, dict) else None
             if not isinstance(reported_state, str) or reported_state not in known:
                 raise RuntimeError("Invalid verification statement status")
+            if isinstance(response, dict) and response.get("statement_id", statement_id) != statement_id:
+                raise RuntimeError("Verification statement identity changed")
             state = reported_state
             if state in terminal:
                 break
@@ -67,10 +71,18 @@ def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, ti
             response = cli("api", "get", f"{endpoint}/{statement_id}")
         if state != "SUCCEEDED":
             raise RuntimeError("Read-only verification statement did not succeed")
-        result = response.get("result", {}).get("data_array")
-        if not isinstance(result, list):
+        result = response.get("result")
+        manifest = response.get("manifest", {})
+        if (not isinstance(result, dict) or not isinstance(manifest, dict)
+                or not isinstance(result.get("data_array"), list)):
             raise RuntimeError("Missing inline verification rows")
-        return result
+        rows = result["data_array"]
+        if (manifest.get("truncated") or result.get("next_chunk_index") is not None
+                or result.get("next_chunk_internal_link")
+                or ("total_row_count" in manifest and manifest["total_row_count"] != len(rows))
+                or any(not isinstance(row, list) for row in rows)):
+            raise RuntimeError("Incomplete inline verification rows")
+        return rows
     except Exception:
         if usable_id and state not in terminal:
             try:
@@ -78,6 +90,20 @@ def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, ti
             except Exception:
                 pass  # Preserve the original failure; never launch a replacement query.
         raise
+
+
+def checked_counts(values, names):
+    if len(values) != len(names):
+        raise RuntimeError("Unexpected verification count shape")
+    result = {}
+    for name, value in zip(names, values):
+        if type(value) is int and value >= 0:
+            result[name] = value
+        elif type(value) is str and re.fullmatch(r"[0-9]+", value):
+            result[name] = int(value)
+        else:
+            raise RuntimeError("Invalid verification count")
+    return result
 
 
 def main():
@@ -136,7 +162,11 @@ def main():
                    (SELECT count(*) FROM ({first} EXCEPT ALL {second})),
                    (SELECT count(*) FROM ({second} EXCEPT ALL {first}))
         """)
-        return dict(zip(("live", "candidate", "live_only", "candidate_only"), map(int, result)))
+        values = checked_counts(result, ("live", "candidate", "live_only", "candidate_only"))
+        if (values["live_only"] > values["live"] or values["candidate_only"] > values["candidate"]
+                or values["live"] - values["live_only"] != values["candidate"] - values["candidate_only"]):
+            raise RuntimeError("Inconsistent verification row counts")
+        return values
 
     before = source_versions()
     update_id = completed_update_id()
@@ -149,7 +179,7 @@ def main():
             FROM (SELECT event_id, count(*) AS occurrences, count(DISTINCT struct({payload})) AS payloads
                   FROM {table} GROUP BY event_id)
         """)
-        event_ids[stream] = dict(zip(("repeated", "conflicting"), map(int, outcome)))
+        event_ids[stream] = checked_counts(outcome, ("repeated", "conflicting"))
     readings = {}
     for name in OUTPUTS:
         source_info = columns(f"{live}.{name}")
