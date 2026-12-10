@@ -62,10 +62,19 @@ def upsert_policy_chunks(spark, target_name, incoming):
         )
         incoming.write.format("delta").mode("append").saveAsTable(target_name)
         return "created"
-    from delta.tables import DeltaTable
-    required = {"chunk_id", "document_id", "title", "text", "source"}
-    if set(spark.table(target_name).columns) != required:
+    target = spark.table(target_name)
+    required = ["chunk_id", "document_id", "title", "text", "source"]
+    if set(target.columns) != set(required):
         raise RuntimeError(f"Existing policy table schema differs: {target_name}")
+    cdf = spark.sql(f"SHOW TBLPROPERTIES {target_name} ('delta.enableChangeDataFeed')").first()
+    if cdf is None or cdf["value"] != "true":
+        spark.sql(f"ALTER TABLE {target_name} SET TBLPROPERTIES (delta.enableChangeDataFeed = true)")
+    # Only the small source is required to be present. Keep other existing
+    # chunks and skip the Delta transaction when source values are unchanged.
+    if incoming.select(*required).exceptAll(target.select(*required)).limit(1).isEmpty():
+        return "unchanged"
+    from delta.tables import DeltaTable
+
     (DeltaTable.forName(spark, target_name).alias("target")
         .merge(incoming.alias("incoming"), "target.chunk_id = incoming.chunk_id")
         # Preserve CDF continuity; emit change rows only for modified policies.
@@ -81,5 +90,4 @@ def upsert_policy_chunks(spark, target_name, incoming):
 
 
 write_mode = upsert_policy_chunks(spark, table_name, policy_df)
-spark.sql(f"ALTER TABLE {table_name} SET TBLPROPERTIES (delta.enableChangeDataFeed = true)")
 print("Policy table:", table_name, "mode:", write_mode, "source chunks:", len(rows))

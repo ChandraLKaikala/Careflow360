@@ -45,11 +45,17 @@ class FakeFs:
         if path not in self.dirs:
             raise FileNotFoundError(path)
         prefix = path.rstrip("/") + "/"
-        return [
+        files = [
             types.SimpleNamespace(name=p.removeprefix(prefix))
             for p in sorted(self.files)
             if p.startswith(prefix) and "/" not in p[len(prefix):]
         ]
+        dirs = [
+            types.SimpleNamespace(name=p.removeprefix(prefix) + "/")
+            for p in sorted(self.dirs)
+            if p.startswith(prefix) and "/" not in p[len(prefix):]
+        ]
+        return files + dirs
 
     def put(self, path, content, overwrite=False):
         if path in self.files and not overwrite:
@@ -195,14 +201,78 @@ class GeneratorOutputTests(unittest.TestCase):
             self.assertEqual(manifest["rows"]["chief_complaints"], 50)
             self.assertIn("Not clinically validated", manifest["disclaimer"])
 
-    def test_duplicate_run_id_is_rejected_without_overwrite(self):
+    def test_committed_retry_restores_task_values_without_writes(self):
         fs = FakeFs()
-        dbutils = FakeDbutils(self.settings("same01"), fs)
-        execute_code(GENERATOR, FakeSpark(), dbutils)
+        execute_code(GENERATOR, FakeSpark(), FakeDbutils(self.settings("same01"), fs))
         before = dict(fs.files)
-        with self.assertRaisesRegex(ValueError, "already exists"):
-            execute_code(GENERATOR, FakeSpark(), FakeDbutils(self.settings("same01"), fs))
+        retry = FakeDbutils(self.settings("same01", n="60"), fs)
+        execute_code(GENERATOR, FakeSpark(), retry)
+        self.assertEqual(retry.jobs.taskValues.values, {"run_id": "same01", "num_patients": 50})
         self.assertEqual(before, fs.files)
+
+    def test_interrupted_publish_resumes_original_inventory(self):
+        class InterruptedFs(FakeFs):
+            moves = 0
+            def mv(self, src, dst):
+                self.moves += 1
+                if self.moves == 2:
+                    return False
+                return super().mv(src, dst)
+
+        fs = InterruptedFs()
+        original = FakeDbutils(self.settings("resume01"), fs)
+        with self.assertRaisesRegex(IOError, "Could not publish"):
+            execute_code(GENERATOR, FakeSpark(), original)
+        self.assertEqual(original.jobs.taskValues.values, {})
+        published = {path: payload for path, payload in fs.files.items() if "/events/" in path}
+        self.assertEqual(len(published), 1)
+        with self.assertRaisesRegex(ValueError, "must be repaired"):
+            execute_code(GENERATOR, FakeSpark(), FakeDbutils(self.settings("another-run"), fs))
+        retry = FakeDbutils(self.settings("resume01", n="70"), fs)
+        execute_code(GENERATOR, FakeSpark(), retry)
+        self.assertEqual(retry.jobs.taskValues.values["num_patients"], 50)
+        self.assertEqual(fs.moves, 9)
+        for path, payload in published.items():
+            self.assertEqual(fs.files[path], payload)
+        self.assertEqual(len(event_rows(fs, "triage")), 50)
+        self.assertTrue(any("/manifests/resume01.json" in path for path in fs.files))
+
+    def test_manifest_commit_failure_reuses_fully_published_files(self):
+        class InterruptedFs(FakeFs):
+            fail_next_commit = True
+
+            def put(self, path, content, overwrite=False):
+                if self.fail_next_commit and "/manifests/" in path:
+                    self.fail_next_commit = False
+                    return False
+                return super().put(path, content, overwrite)
+
+        fs = InterruptedFs()
+        settings = self.settings("commit-retry")
+        with self.assertRaisesRegex(IOError, "Could not commit"):
+            execute_code(GENERATOR, FakeSpark(), FakeDbutils(settings, fs))
+        published = {path: payload for path, payload in fs.files.items() if "/events/" in path}
+        self.assertEqual(len(published), 8)
+        retry = FakeDbutils(settings, fs)
+        execute_code(GENERATOR, FakeSpark(), retry)
+        self.assertEqual(retry.jobs.taskValues.values["num_patients"], 50)
+        self.assertEqual(published, {path: payload for path, payload in fs.files.items()
+                                     if "/events/" in path})
+
+    def test_interrupted_publish_refuses_changed_batch(self):
+        class InterruptedFs(FakeFs):
+            def mv(self, src, dst):
+                return False
+
+        fs = InterruptedFs()
+        settings = self.settings("resume02")
+        with self.assertRaisesRegex(IOError, "Could not publish"):
+            execute_code(GENERATOR, FakeSpark(), FakeDbutils(settings, fs))
+        batch = next(path for path in fs.files if path.endswith("_0000.json"))
+        fs.files[batch] += "tampered"
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            execute_code(GENERATOR, FakeSpark(), FakeDbutils(settings, fs))
+        self.assertFalse(any("/events/" in path for path in fs.files))
 
     def test_partial_run_files_cannot_be_overwritten(self):
         fs = FakeFs()

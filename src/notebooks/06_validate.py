@@ -289,20 +289,23 @@ def expected_stream_counts_from_manifest(run_id, patient_count, catalog_name, sc
         f"/Volumes/{catalog_name}/{schema_name}/{volume_name}/manifests/{run_id}.json"
     )
     manifest = json.loads(dbutils.fs.head(manifest_path, 65536))
-    if manifest.get("run_id") != run_id or manifest.get("num_patients") != patient_count:
+    if (not isinstance(manifest, dict) or manifest.get("run_id") != run_id
+            or type(manifest.get("num_patients")) is not int
+            or manifest["num_patients"] != patient_count):
         raise RuntimeError(
             f"Generator manifest disagrees with job task values for run {run_id}"
         )
     counts = manifest.get("rows")
     names = ("triage", "vitals", "adt", "chief_complaints")
-    if not isinstance(counts, dict):
-        raise RuntimeError("Generator manifest has no stream row counts")
-    for name in names:
-        value = counts.get(name)
-        if type(value) is not int or value < patient_count:
+    if manifest.get("format_version", 1) != 1:
+        raise RuntimeError("Unsupported generator manifest format version")
+    if not isinstance(counts, dict) or counts.keys() != set(names):
+        raise RuntimeError("Generator manifest must have exactly four stream row counts")
+    bounds = {"triage": (1, 1), "vitals": (3, 7), "adt": (1, 3), "chief_complaints": (1, 1)}
+    for name, (minimum, maximum) in bounds.items():
+        value = counts[name]
+        if type(value) is not int or not minimum * patient_count <= value <= maximum * patient_count:
             raise RuntimeError(f"Generator manifest has invalid {name} count: {value!r}")
-    if counts["triage"] != patient_count or counts["chief_complaints"] != patient_count:
-        raise RuntimeError("Generator manifest is not one triage/complaint per new patient")
     return {name: counts[name] for name in names}
 
 

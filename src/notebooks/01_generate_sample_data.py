@@ -95,34 +95,13 @@ if reset_events:
 spark.sql(f"CREATE SCHEMA IF NOT EXISTS `{catalog}`.`{schema}`")
 spark.sql(f"CREATE VOLUME IF NOT EXISTS `{catalog}`.`{schema}`.`{volume}`")
 
+STREAMS = ("adt", "triage", "vitals", "chief_complaints")
 manifest_dir = f"{base}/manifests"
+staging_dir = f"{base}/_staging"
+staging_root = f"{staging_dir}/{run_id}"
+prepared_name = "prepared.json"
+MAX_BATCH_BYTES = 4 * 1024 * 1024
 dbutils.fs.mkdirs(manifest_dir)
-# Publication staging area: batch files are written here FIRST and moved
-# into the Auto Loader event directories only after ALL batches complete,
-# so an interruption mid-generation never leaves a partial batch visible
-# to Auto Loader. Staging leftovers are the generator's own temp data and
-# are safe to clean on retry.
-staging_root = f"{base}/_staging/{run_id}"
-if any(entry.name == f"{run_id}.json" for entry in dbutils.fs.ls(manifest_dir)):
-    raise ValueError(f"Run ID {run_id!r} already exists; use a new run_id")
-
-dbutils.fs.rm(staging_root, True)  # stale staging from an interrupted retry
-for stream_name in ["adt", "triage", "vitals", "chief_complaints"]:
-    stream_dir = f"{events_root}/{stream_name}"
-    dbutils.fs.mkdirs(stream_dir)
-    dbutils.fs.mkdirs(f"{staging_root}/{stream_name}")
-    # A prior interrupted run may have event files but no manifest. Do not
-    # overwrite paths that Auto Loader might have already checkpointed.
-    if any(x.name.startswith(f"batch_{run_id}_") for x in dbutils.fs.ls(stream_dir)):
-        raise ValueError(f"Partial run {run_id!r} already has {stream_name} files; investigate before replaying")
-
-random.seed(int(hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:16], 16))
-now = datetime.now(timezone.utc).replace(microsecond=0)
-# Leave enough lookback for all batches and discharge offsets. This makes
-# synthetic event timestamps historical, not accidentally future-dated.
-largest_batch = math.ceil(num_patients / num_batches)
-lookback_minutes = (num_batches - 1) * 10 + 480 + math.ceil(largest_batch * 7 / 60) + 2
-base_time = now - timedelta(minutes=lookback_minutes)
 
 FIRST_COMPLAINTS = [
     "chest discomfort and shortness of breath",
@@ -182,7 +161,7 @@ def open_beds_sql(table_name, cutoff):
         """
 
 
-def load_open_beds():
+def load_open_beds(now):
     """Beds still occupied by an open encounter in the live pipeline.
 
     Read-only best effort: the generator never writes pipeline tables.
@@ -268,9 +247,13 @@ def iso(ts):
 
 def write_jsonl(path, records):
     payload = "\n".join(json.dumps(record, separators=(",", ":")) for record in records) + "\n"
+    payload_bytes = payload.encode("utf-8")
+    if len(payload_bytes) >= MAX_BATCH_BYTES:
+        raise ValueError(f"Batch exceeds recovery size limit: {path}")
     # Never overwrite Auto Loader landing files, including after interrupted replays.
     if not dbutils.fs.put(path, payload, False):
         raise IOError(f"Could not stage batch: {path}")
+    return hashlib.sha256(payload_bytes).hexdigest()
 
 
 def synthetic_triage(age):
@@ -320,206 +303,307 @@ def synthetic_triage(age):
 
 # COMMAND ----------
 
-# An append run must never reuse an earlier patient identifier.
-patient_ids = [f"P{run_id}-{i:06d}" for i in range(1, num_patients + 1)]
-per_batch = math.ceil(num_patients / num_batches)
-summary = {"triage": 0, "vitals": 0, "adt": 0, "chief_complaints": 0}
+def stage_batches():
+    random.seed(int(hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:16], 16))
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    largest_batch = math.ceil(num_patients / num_batches)
+    lookback_minutes = (num_batches - 1) * 10 + 480 + math.ceil(largest_batch * 7 / 60) + 2
+    base_time = now - timedelta(minutes=lookback_minutes)
+    batches = {name: {} for name in STREAMS}
+    # An append run must never reuse an earlier patient identifier.
+    patient_ids = [f"P{run_id}-{i:06d}" for i in range(1, num_patients + 1)]
+    per_batch = math.ceil(num_patients / num_batches)
+    summary = {"triage": 0, "vitals": 0, "adt": 0, "chief_complaints": 0}
 
-# Capacity-aware allocator seeded with beds still occupied by open live
-# encounters. See BedAllocator for the uniqueness invariants.
-bed_allocator = BedAllocator(BED_POOLS, load_open_beds())
+    # Capacity-aware allocator seeded with beds still occupied by open live
+    # encounters. See BedAllocator for the uniqueness invariants.
+    bed_allocator = BedAllocator(BED_POOLS, load_open_beds(now))
 
-for batch_idx in range(num_batches):
-    batch_patients = patient_ids[batch_idx * per_batch : (batch_idx + 1) * per_batch]
-    if not batch_patients:
-        continue
+    for batch_idx in range(num_batches):
+        batch_patients = patient_ids[batch_idx * per_batch : (batch_idx + 1) * per_batch]
+        if not batch_patients:
+            continue
 
-    triage_rows = []
-    vital_rows = []
-    adt_rows = []
-    chief_rows = []
+        triage_rows = []
+        vital_rows = []
+        adt_rows = []
+        chief_rows = []
 
-    batch_anchor = base_time + timedelta(minutes=batch_idx * 10)
+        batch_anchor = base_time + timedelta(minutes=batch_idx * 10)
 
-    for j, patient_id in enumerate(batch_patients):
-        encounter_id = f"E{patient_id[1:]}-{batch_idx:03d}"
-        arrival = batch_anchor + timedelta(seconds=j * 7 + random.randint(0, 30))
-        age = random.randint(1, 94)
-        sex = random.choice(SEXES)
-        acuity, hr, spo2, sbp, rr, temp, gcs = synthetic_triage(age)
-        dbp = max(40, min(110, int(sbp * random.uniform(0.55, 0.72))))
-        pain = random.randint(0, 10)
-        arrival_mode = random.choices(ARRIVAL_MODES, weights=[58, 26, 7, 2, 7], k=1)[0]
-        complaint = random.choice(FIRST_COMPLAINTS)
+        for j, patient_id in enumerate(batch_patients):
+            encounter_id = f"E{patient_id[1:]}-{batch_idx:03d}"
+            arrival = batch_anchor + timedelta(seconds=j * 7 + random.randint(0, 30))
+            age = random.randint(1, 94)
+            sex = random.choice(SEXES)
+            acuity, hr, spo2, sbp, rr, temp, gcs = synthetic_triage(age)
+            dbp = max(40, min(110, int(sbp * random.uniform(0.55, 0.72))))
+            pain = random.randint(0, 10)
+            arrival_mode = random.choices(ARRIVAL_MODES, weights=[58, 26, 7, 2, 7], k=1)[0]
+            complaint = random.choice(FIRST_COMPLAINTS)
 
-        triage_rows.append({
-            "event_id": f"TRI-{run_id}-{patient_id}-{batch_idx:03d}",
-            "patient_id": patient_id,
-            "encounter_id": encounter_id,
-            "event_ts": iso(arrival + timedelta(minutes=random.randint(1, 8))),
-            "arrival_mode": arrival_mode,
-            "arrival_hour": arrival.hour,
-            "arrival_day": arrival.strftime("%A"),
-            "age": age,
-            "sex": sex,
-            "systolic_bp": sbp,
-            "diastolic_bp": dbp,
-            "heart_rate": hr,
-            "respiratory_rate": rr,
-            "temperature_c": temp,
-            "spo2": spo2,
-            "gcs_total": gcs,
-            "pain_score": pain,
-            "num_prior_visits": max(0, int(random.expovariate(0.55)) - 1),
-            "triage_acuity": acuity,
-            "source": "careflow360_synthetic",
-        })
-
-        chief_rows.append({
-            "event_id": f"CC-{run_id}-{patient_id}-{batch_idx:03d}",
-            "patient_id": patient_id,
-            "encounter_id": encounter_id,
-            "event_ts": iso(arrival + timedelta(minutes=1)),
-            "chief_complaint_raw": complaint,
-            "source": "careflow360_synthetic",
-        })
-
-        initial_department = "Emergency"
-        # Encounter closure rules: decide the full admit -> (transfer) ->
-        # discharge timeline up front, so the capacity-aware allocator can
-        # grant beds only for non-overlapping occupancy intervals — transfer
-        # releases the ED bed, discharge releases the final bed. Most
-        # encounters close inside the run window; the rest stay admitted,
-        # which is the only way a later run sees occupied beds.
-        transfer_department = None
-        transfer_ts = None
-        discharge_ts = None
-        will_discharge = random.random() < 0.55
-        if will_discharge:
-            discharge_ts = arrival + timedelta(minutes=random.randint(220, 470))
-        if random.random() < 0.62:
-            if acuity <= 2:
-                transfer_department = random.choice(["ICU", "Telemetry", "Observation"])
-            else:
-                transfer_department = random.choice(["Observation", "Medical", "Surgical"])
-            transfer_ts = arrival + timedelta(minutes=random.randint(45, 180))
-        ed_bed = bed_allocator.allocate(
-            "Emergency", arrival,
-            transfer_ts if transfer_ts is not None else discharge_ts,
-        )
-        transfer_bed = (
-            bed_allocator.allocate(transfer_department, transfer_ts, discharge_ts)
-            if transfer_department is not None
-            else None
-        )
-        adt_rows.append({
-            "event_id": f"ADT-A01-{run_id}-{patient_id}-{batch_idx:03d}",
-            "patient_id": patient_id,
-            "encounter_id": encounter_id,
-            "event_ts": iso(arrival),
-            "event_type": "A01_ADMIT",
-            "department": initial_department,
-            # None means ED boarding under capacity pressure, never a shared bed.
-            "bed_id": ed_bed,
-            "operation": "UPSERT",
-            "source": "careflow360_synthetic",
-        })
-
-        if transfer_department is not None:
-            adt_rows.append({
-                "event_id": f"ADT-A02-{run_id}-{patient_id}-{batch_idx:03d}",
+            triage_rows.append({
+                "event_id": f"TRI-{run_id}-{patient_id}-{batch_idx:03d}",
                 "patient_id": patient_id,
                 "encounter_id": encounter_id,
-                "event_ts": iso(transfer_ts),
-                "event_type": "A02_TRANSFER",
-                "department": transfer_department,
-                # None means boarding in the target department without a bed.
-                "bed_id": transfer_bed,
+                "event_ts": iso(arrival + timedelta(minutes=random.randint(1, 8))),
+                "arrival_mode": arrival_mode,
+                "arrival_hour": arrival.hour,
+                "arrival_day": arrival.strftime("%A"),
+                "age": age,
+                "sex": sex,
+                "systolic_bp": sbp,
+                "diastolic_bp": dbp,
+                "heart_rate": hr,
+                "respiratory_rate": rr,
+                "temperature_c": temp,
+                "spo2": spo2,
+                "gcs_total": gcs,
+                "pain_score": pain,
+                "num_prior_visits": max(0, int(random.expovariate(0.55)) - 1),
+                "triage_acuity": acuity,
+                "source": "careflow360_synthetic",
+            })
+
+            chief_rows.append({
+                "event_id": f"CC-{run_id}-{patient_id}-{batch_idx:03d}",
+                "patient_id": patient_id,
+                "encounter_id": encounter_id,
+                "event_ts": iso(arrival + timedelta(minutes=1)),
+                "chief_complaint_raw": complaint,
+                "source": "careflow360_synthetic",
+            })
+
+            initial_department = "Emergency"
+            # Encounter closure rules: decide the full admit -> (transfer) ->
+            # discharge timeline up front, so the capacity-aware allocator can
+            # grant beds only for non-overlapping occupancy intervals — transfer
+            # releases the ED bed, discharge releases the final bed. Most
+            # encounters close inside the run window; the rest stay admitted,
+            # which is the only way a later run sees occupied beds.
+            transfer_department = None
+            transfer_ts = None
+            discharge_ts = None
+            will_discharge = random.random() < 0.55
+            if will_discharge:
+                discharge_ts = arrival + timedelta(minutes=random.randint(220, 470))
+            if random.random() < 0.62:
+                if acuity <= 2:
+                    transfer_department = random.choice(["ICU", "Telemetry", "Observation"])
+                else:
+                    transfer_department = random.choice(["Observation", "Medical", "Surgical"])
+                transfer_ts = arrival + timedelta(minutes=random.randint(45, 180))
+            ed_bed = bed_allocator.allocate(
+                "Emergency", arrival,
+                transfer_ts if transfer_ts is not None else discharge_ts,
+            )
+            transfer_bed = (
+                bed_allocator.allocate(transfer_department, transfer_ts, discharge_ts)
+                if transfer_department is not None
+                else None
+            )
+            adt_rows.append({
+                "event_id": f"ADT-A01-{run_id}-{patient_id}-{batch_idx:03d}",
+                "patient_id": patient_id,
+                "encounter_id": encounter_id,
+                "event_ts": iso(arrival),
+                "event_type": "A01_ADMIT",
+                "department": initial_department,
+                # None means ED boarding under capacity pressure, never a shared bed.
+                "bed_id": ed_bed,
                 "operation": "UPSERT",
                 "source": "careflow360_synthetic",
             })
 
-        if will_discharge:
-            adt_rows.append({
-                "event_id": f"ADT-A03-{run_id}-{patient_id}-{batch_idx:03d}",
-                "patient_id": patient_id,
-                "encounter_id": encounter_id,
-                "event_ts": iso(discharge_ts),
-                "event_type": "A03_DISCHARGE",
-                "department": transfer_department or initial_department,
-                "bed_id": None,
-                "operation": "UPSERT",
-                "source": "careflow360_synthetic",
-            })
+            if transfer_department is not None:
+                adt_rows.append({
+                    "event_id": f"ADT-A02-{run_id}-{patient_id}-{batch_idx:03d}",
+                    "patient_id": patient_id,
+                    "encounter_id": encounter_id,
+                    "event_ts": iso(transfer_ts),
+                    "event_type": "A02_TRANSFER",
+                    "department": transfer_department,
+                    # None means boarding in the target department without a bed.
+                    "bed_id": transfer_bed,
+                    "operation": "UPSERT",
+                    "source": "careflow360_synthetic",
+                })
 
-        vital_count = random.randint(3, 7)
-        for v in range(vital_count):
-            vital_ts = arrival + timedelta(minutes=15 * v + random.randint(0, 4))
-            vital_rows.append({
-                "event_id": f"VIT-{run_id}-{patient_id}-{batch_idx:03d}-{v:02d}",
-                "patient_id": patient_id,
-                "encounter_id": encounter_id,
-                "event_ts": iso(vital_ts),
-                "heart_rate": max(35, min(190, hr + random.randint(-12, 12))),
-                "spo2": max(75, min(100, spo2 + random.randint(-2, 3))),
-                "systolic_bp": max(65, min(220, sbp + random.randint(-12, 15))),
-                "diastolic_bp": max(35, min(130, dbp + random.randint(-8, 10))),
-                "temperature_c": round(max(34.0, min(41.0, temp + random.uniform(-0.4, 0.5))), 1),
-                "respiratory_rate": max(7, min(45, rr + random.randint(-3, 4))),
-                "fall_detected": random.random() < 0.005,
-                "source": "careflow360_synthetic",
-            })
+            if will_discharge:
+                adt_rows.append({
+                    "event_id": f"ADT-A03-{run_id}-{patient_id}-{batch_idx:03d}",
+                    "patient_id": patient_id,
+                    "encounter_id": encounter_id,
+                    "event_ts": iso(discharge_ts),
+                    "event_type": "A03_DISCHARGE",
+                    "department": transfer_department or initial_department,
+                    "bed_id": None,
+                    "operation": "UPSERT",
+                    "source": "careflow360_synthetic",
+                })
 
-    batch_name = f"batch_{run_id}_{batch_idx:04d}.json"
-    # Stage OUTSIDE the event directories while generating; nothing is
-    # visible to Auto Loader until every batch of every stream is complete.
-    write_jsonl(f"{staging_root}/triage/{batch_name}", triage_rows)
-    write_jsonl(f"{staging_root}/vitals/{batch_name}", vital_rows)
-    write_jsonl(f"{staging_root}/adt/{batch_name}", adt_rows)
-    write_jsonl(f"{staging_root}/chief_complaints/{batch_name}", chief_rows)
+            vital_count = random.randint(3, 7)
+            for v in range(vital_count):
+                vital_ts = arrival + timedelta(minutes=15 * v + random.randint(0, 4))
+                vital_rows.append({
+                    "event_id": f"VIT-{run_id}-{patient_id}-{batch_idx:03d}-{v:02d}",
+                    "patient_id": patient_id,
+                    "encounter_id": encounter_id,
+                    "event_ts": iso(vital_ts),
+                    "heart_rate": max(35, min(190, hr + random.randint(-12, 12))),
+                    "spo2": max(75, min(100, spo2 + random.randint(-2, 3))),
+                    "systolic_bp": max(65, min(220, sbp + random.randint(-12, 15))),
+                    "diastolic_bp": max(35, min(130, dbp + random.randint(-8, 10))),
+                    "temperature_c": round(max(34.0, min(41.0, temp + random.uniform(-0.4, 0.5))), 1),
+                    "respiratory_rate": max(7, min(45, rr + random.randint(-3, 4))),
+                    "fall_detected": random.random() < 0.005,
+                    "source": "careflow360_synthetic",
+                })
 
-    summary["triage"] += len(triage_rows)
-    summary["vitals"] += len(vital_rows)
-    summary["adt"] += len(adt_rows)
-    summary["chief_complaints"] += len(chief_rows)
+        batch_name = f"batch_{run_id}_{batch_idx:04d}.json"
+        # Stage OUTSIDE the event directories while generating; nothing is
+        # visible to Auto Loader until every batch of every stream is complete.
+        batches["triage"][batch_name] = write_jsonl(f"{staging_root}/triage/{batch_name}", triage_rows)
+        batches["vitals"][batch_name] = write_jsonl(f"{staging_root}/vitals/{batch_name}", vital_rows)
+        batches["adt"][batch_name] = write_jsonl(f"{staging_root}/adt/{batch_name}", adt_rows)
+        batches["chief_complaints"][batch_name] = write_jsonl(f"{staging_root}/chief_complaints/{batch_name}", chief_rows)
 
-    print(f"Staged micro-batch {batch_idx + 1}/{num_batches}: {batch_name}")
-    if seconds_between_batches > 0 and batch_idx < num_batches - 1:
-        time.sleep(seconds_between_batches)
+        summary["triage"] += len(triage_rows)
+        summary["vitals"] += len(vital_rows)
+        summary["adt"] += len(adt_rows)
+        summary["chief_complaints"] += len(chief_rows)
 
-# Publish: move every staged file into its event directory, THEN write the
-# manifest (the commit marker). An interruption during the moves leaves
-# event files without a manifest, which the run-id guards and 06_validate
-# reject loudly instead of silently ingesting a partial batch.
-for stream_name in ["adt", "triage", "vitals", "chief_complaints"]:
-    for entry in dbutils.fs.ls(f"{staging_root}/{stream_name}"):
-        if not dbutils.fs.mv(
-            f"{staging_root}/{stream_name}/{entry.name}",
-            f"{events_root}/{stream_name}/{entry.name}",
-        ):
-            raise IOError(f"Could not publish {stream_name} batch: {entry.name}")
-dbutils.fs.rm(staging_root, True)
+        print(f"Staged micro-batch {batch_idx + 1}/{num_batches}: {batch_name}")
+        if seconds_between_batches > 0 and batch_idx < num_batches - 1:
+            time.sleep(seconds_between_batches)
+    return {
+        "format_version": 1,
+        "generated_at_utc": iso(now),
+        "num_patients": num_patients,
+        "num_batches": num_batches,
+        "run_id": run_id,
+        "seconds_between_batches": seconds_between_batches,
+        "rows": summary,
+        "batches": batches,
+        "disclaimer": "Synthetic portfolio data. Not clinically validated.",
+    }
 
-manifest = {
-    "generated_at_utc": iso(now),
-    "num_patients": num_patients,
-    "num_batches": num_batches,
-    "run_id": run_id,
-    "seconds_between_batches": seconds_between_batches,
-    "rows": summary,
-    "disclaimer": "Synthetic portfolio data. Not clinically validated.",
-}
-manifest_content = json.dumps(manifest, indent=2)
-if not dbutils.fs.put(f"{manifest_dir}/{run_id}.json", manifest_content, False):
-    raise IOError(f"Could not commit manifest for run {run_id}")
-if not dbutils.fs.put(f"{base}/source_manifest.json", manifest_content, True):
-    raise IOError(f"Could not update the latest manifest for run {run_id}")
 
-# Publish the exact run identity to the downstream validation task. Without
-# this, a job can succeed while repeatedly refreshing the same patient IDs.
-# In a standalone interactive notebook Databricks ignores taskValues.set().
+def list_names(path):
+    return {entry.name for entry in dbutils.fs.ls(path)}
+
+
+def validate_manifest(manifest):
+    if not isinstance(manifest, dict) or manifest.get("run_id") != run_id:
+        raise ValueError(f"Invalid manifest identity for run {run_id}")
+    patients = manifest.get("num_patients")
+    counts = manifest.get("rows")
+    if (type(patients) is not int or not 50 <= patients <= 2000
+            or not isinstance(counts, dict) or counts.keys() != set(STREAMS)
+            or any(type(value) is not int or value < patients for value in counts.values())
+            or counts["triage"] != patients or counts["chief_complaints"] != patients
+            or not patients <= counts["adt"] <= 3 * patients
+            or not 3 * patients <= counts["vitals"] <= 7 * patients):
+        raise ValueError(f"Invalid manifest row counts for run {run_id}")
+    return patients
+
+
+def read_manifest(path):
+    manifest = json.loads(dbutils.fs.head(path, 65536))
+    validate_manifest(manifest)
+    return manifest
+
+
+def publish_batches(manifest, resume):
+    if manifest.get("format_version") != 1:
+        raise ValueError(f"Unsupported prepared manifest version for run {run_id}")
+    batch_count = manifest.get("num_batches")
+    batches = manifest.get("batches")
+    if (type(batch_count) is not int or not 1 <= batch_count <= 50
+            or not isinstance(batches, dict) or batches.keys() != set(STREAMS)):
+        raise ValueError(f"Invalid prepared batch inventory for run {run_id}")
+    per_batch = math.ceil(manifest["num_patients"] / batch_count)
+    expected = {
+        f"batch_{run_id}_{index:04d}.json"
+        for index in range(math.ceil(manifest["num_patients"] / per_batch))
+    }
+    for entries in batches.values():
+        if (not isinstance(entries, dict) or entries.keys() != expected
+                or any(not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+                       for digest in entries.values())):
+            raise ValueError(f"Invalid prepared batch names or digests for run {run_id}")
+
+    # First inspect all streams. A damaged recovery must fail before publishing
+    # any additional files. The exact pattern avoids treating a longer run ID
+    # with this ID as a prefix as part of the same run.
+    pending = []
+    for stream in STREAMS:
+        destination = f"{events_root}/{stream}"
+        source = f"{staging_root}/{stream}"
+        staged = list_names(source)
+        published = {name for name in list_names(destination) if is_run_batch(name)}
+        if staged - expected or published - expected or (staged | published) != expected:
+            raise ValueError(f"Incomplete or unexpected {stream} inventory for run {run_id}")
+        for name, digest in sorted(batches[stream].items()):
+            path = f"{destination if name in published else source}/{name}"
+            if resume and hashlib.sha256(dbutils.fs.head(path, MAX_BATCH_BYTES).encode("utf-8")).hexdigest() != digest:
+                raise ValueError(f"Batch digest mismatch for run {run_id}: {stream}/{name}")
+            if name not in published:
+                pending.append((f"{source}/{name}", f"{destination}/{name}"))
+    for source, destination in pending:
+        if not dbutils.fs.mv(source, destination):
+            raise IOError(f"Could not publish batch: {destination}")
+
+
+def is_run_batch(name):
+    return bool(re.fullmatch(rf"batch_{re.escape(run_id)}_[0-9]{{4}}[.]json", name))
+
+
+def replay():
+    committed = list_names(manifest_dir)
+    if f"{run_id}.json" in committed:
+        # The immutable marker commits the event files. A task-value failure
+        # after commit can be repaired without generating or publishing again.
+        manifest = read_manifest(f"{manifest_dir}/{run_id}.json")
+        return manifest
+
+    dbutils.fs.mkdirs(staging_dir)
+    for entry in dbutils.fs.ls(staging_dir):
+        other_run = entry.name.rstrip("/")
+        if (entry.name.endswith("/") and other_run != run_id
+                and f"{other_run}.json" not in committed
+                and prepared_name in list_names(f"{staging_dir}/{other_run}")):
+            raise ValueError(f"Prepared run {other_run!r} must be repaired before starting another replay")
+    dbutils.fs.mkdirs(staging_root)
+    resume = prepared_name in list_names(staging_root)
+    for stream in STREAMS:
+        dbutils.fs.mkdirs(f"{events_root}/{stream}")
+        if not resume and any(is_run_batch(name) for name in list_names(f"{events_root}/{stream}")):
+            raise ValueError(f"Partial run {run_id!r} has {stream} files without a prepared manifest")
+    if resume:
+        manifest = read_manifest(f"{staging_root}/{prepared_name}")
+    else:
+        # Staging without the immutable prepared marker was never published.
+        dbutils.fs.rm(staging_root, True)
+        dbutils.fs.mkdirs(staging_root)
+        for stream in STREAMS:
+            dbutils.fs.mkdirs(f"{staging_root}/{stream}")
+        manifest = stage_batches()
+        validate_manifest(manifest)
+        manifest_content = json.dumps(manifest, separators=(",", ":"))
+        if not dbutils.fs.put(f"{staging_root}/{prepared_name}", manifest_content, False):
+            raise IOError(f"Could not prepare manifest for run {run_id}")
+    publish_batches(manifest, resume)
+    manifest_content = json.dumps(manifest, separators=(",", ":"))
+    if not dbutils.fs.put(f"{manifest_dir}/{run_id}.json", manifest_content, False):
+        raise IOError(f"Could not commit manifest for run {run_id}")
+    dbutils.fs.rm(staging_root, True)
+    if not dbutils.fs.put(f"{base}/source_manifest.json", manifest_content, True):
+        print(f"Could not update the advisory latest manifest for run {run_id}")
+    return manifest
+
+
+manifest = replay()
 dbutils.jobs.taskValues.set(key="run_id", value=run_id)
-dbutils.jobs.taskValues.set(key="num_patients", value=num_patients)
-
-print(json.dumps(manifest, indent=2))
-print("Synthetic micro-batches are ready. Start/refresh the Lakeflow pipeline next.")
+dbutils.jobs.taskValues.set(key="num_patients", value=manifest["num_patients"])
+print(f"Committed synthetic run {run_id}: {manifest['num_patients']} patients")

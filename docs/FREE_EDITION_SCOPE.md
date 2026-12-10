@@ -35,7 +35,7 @@ This repository therefore:
 5. Provides an optional, **manual** 2,000-row CPU comparison of Logistic Regression, Random Forest, Extra Trees and histogram gradient boosting against a majority-class baseline, using patient-disjoint train/validation/test groups; never automatically registers or promotes a candidate.
 6. Joins current Patient 360 vitals, complaints and location by both patient ID and encounter ID, avoiding contamination across revisits.
 7. Keeps the optional Streamlit App source separate from the scheduled bundle. The core job has no Lakebase, Genie or Model Serving dependency.
-8. Runs explicit Delta maintenance as the seventh job task: OPTIMIZE + `VACUUM RETAIN 168 HOURS` (never a DAYS interval) on the 12 owned Delta-backed tables. Materialized views are excluded — they are recomputed by the pipeline refresh and are pipeline-managed — and Databricks predictive optimization also manages OPTIMIZE/VACUUM for Unity Catalog pipeline tables automatically.
+8. Checks the 12 owned Delta tables weekly. It compacts tables with enough files and gates VACUUM on recent Lakeflow update history. See the [maintenance runbook](REPLAY_RECOVERY.md).
 
 ## Reviewed notebook and pipeline implementation
 
