@@ -15,6 +15,8 @@ import base64
 import copy
 import json
 import posixpath
+import re
+from itertools import islice
 import uuid
 from datetime import datetime, timezone
 from databricks.sdk import WorkspaceClient
@@ -122,6 +124,19 @@ def check_job(settings):
     return schedule
 
 
+def canonical_notebook_root(root):
+    if not isinstance(root, str) or any(ord(c) < 32 or ord(c) == 127 for c in root):
+        raise ValueError("Invalid notebook root")
+    root = root.rstrip("/")
+    if not root.startswith(("/Users/", "/Workspace/Users/", "/Shared/", "/Workspace/Shared/")):
+        raise ValueError("notebook_root must be a Databricks Workspace Git folder path")
+    if any(part in ("", ".", "..") for part in root.split("/")[1:]):
+        raise ValueError("Noncanonical notebook root")
+    if not root.endswith("/src/notebooks"):
+        raise ValueError("Expected the reviewed src/notebooks directory")
+    return root
+
+
 def checked_notebooks(client, root):
     expected = {
         "01_generate_sample_data.py": [
@@ -151,6 +166,7 @@ def checked_notebooks(client, root):
     }
     resolved = {}
     for filename, markers in expected.items():
+        matches = []
         for candidate in (root + "/" + filename[:-3], root + "/" + filename):
             try:
                 status = client.workspace.get_status(path=candidate)
@@ -163,13 +179,15 @@ def checked_notebooks(client, root):
             response = client.workspace.export(
                 path=candidate, format=workspace.ExportFormat.SOURCE
             )
-            source = base64.b64decode(response.content or "").decode("utf-8")
+            if not isinstance(response.content, str) or len(response.content) > 4_000_000:
+                raise RuntimeError(f"Invalid or oversized notebook export: {candidate}")
+            source = base64.b64decode(response.content, validate=True).decode("utf-8")
             if any(marker not in source for marker in markers):
                 raise RuntimeError(f"Outdated notebook: {candidate}; pull GitHub main first")
-            resolved[filename] = candidate
-            break
-        else:
-            raise RuntimeError(f"Missing executable notebook {filename} under {root}")
+            matches.append(candidate)
+        if len(matches) != 1:
+            raise RuntimeError(f"Expected one executable notebook {filename} under {root}; found {len(matches)}")
+        resolved[filename] = matches[0]
     return resolved
 
 
@@ -177,6 +195,8 @@ def pipeline_source_paths(spec, notebook_root):
     """Fail closed when the live pipeline does not use the pulled Git code."""
     expected = posixpath.normpath(posixpath.join(notebook_root, "..", "pipelines"))
     def normalize(path):
+        if not isinstance(path, str) or any(ord(c) < 32 or ord(c) == 127 for c in path) or any(part in (".", "..") for part in path.split("/")):
+            raise RuntimeError("Unsafe pipeline library path")
         if path.startswith("/Workspace/"):
             path = path[len("/Workspace"):]
         return posixpath.normpath(path)
@@ -192,6 +212,8 @@ def pipeline_source_paths(spec, notebook_root):
     sources = []
     for library in spec.libraries or []:
         d = library.as_dict()
+        if not isinstance(d, dict) or len(d) != 1:
+            raise RuntimeError("Ambiguous pipeline library")
         if "glob" in d:
             source = d["glob"].get("include")
         elif "file" in d:
@@ -217,11 +239,16 @@ def pipeline_source_paths(spec, notebook_root):
             "Update the EXISTING Lakeflow pipeline's source paths in Databricks "
             "before applying this job upgrade (do not create a new pipeline)."
         )
-    if not any(p.startswith(expected + "/") and p.endswith("/**") for p in sources):
+    if len(set(sources)) != len(sources):
+        raise RuntimeError("Duplicate pipeline libraries")
+    if sources != [expected + "/**"]:
         required = {"01_bronze", "02_silver", "03_gold"}
+        allowed = {expected + "/" + name + suffix for name in required for suffix in ("", ".py")}
         found = {posixpath.basename(p).removesuffix(".py") for p in sources}
         if not required <= found:
             raise RuntimeError(f"Live pipeline is missing source files: {sorted(required - found)}")
+        if len(sources) != len(required) or any(path not in allowed for path in sources):
+            raise RuntimeError("Unexpected extra or nested pipeline source files")
     return sources
 
 
@@ -256,11 +283,10 @@ apply_changes = dbutils.widgets.get("apply_changes") == "true"
 verify_now = dbutils.widgets.get("verify_with_new_run") == "true"
 if verify_now and not apply_changes:
     raise ValueError("Set apply_changes=true to enable verify_with_new_run")
-root = dbutils.widgets.get("notebook_root").rstrip("/")
+root = dbutils.widgets.get("notebook_root")
 if not root:
     raise ValueError("Supply notebook_root explicitly; internal notebook context is not required.")
-if not root.startswith(("/Users/", "/Workspace/Users/", "/Shared/", "/Workspace/Shared/")):
-    raise ValueError("notebook_root must be a Databricks Workspace Git folder path")
+root = canonical_notebook_root(root)
 
 client = WorkspaceClient()
 current = client.jobs.get(job_id=JOB_ID)
@@ -269,7 +295,7 @@ if not current.settings or not current.settings.tasks:
 schedule_before = check_job(current.settings)
 # Never rewrite task definitions while another scheduled/manual run is active.
 # This is read-only and keeps the updater safe around the 02:00 UTC trigger.
-active_runs = list(client.jobs.list_runs(job_id=JOB_ID, active_only=True, limit=1))
+active_runs = list(islice(client.jobs.list_runs(job_id=JOB_ID, active_only=True, limit=1), 1))
 if active_runs:
     raise RuntimeError(
         f"Existing job {JOB_ID} has an active run "
@@ -294,6 +320,13 @@ if not apply_changes:
 else:
     backup_path = save_backup(client, current.settings)
     print("Saved private job-settings backup:", backup_path)
+    # The backup can take time. Recheck the exact settings and active runs
+    # immediately before updating; this is not an atomic server-side lock.
+    refreshed = client.jobs.get(job_id=JOB_ID)
+    if not refreshed.settings or refreshed.settings.as_dict() != current.settings.as_dict():
+        raise RuntimeError("Existing job settings changed during upgrade review")
+    if next(iter(client.jobs.list_runs(job_id=JOB_ID, active_only=True, limit=1)), None) is not None:
+        raise RuntimeError("Existing job became active during upgrade review")
     client.jobs.update(
         job_id=JOB_ID,
         new_settings=jobs.JobSettings(
@@ -339,6 +372,8 @@ else:
             raise RuntimeError(
                 f"Generator manifest {manifest_path} does not match run {result.run_id}"
             )
+        if type(manifest.get("num_patients")) is not int or not 50 <= manifest["num_patients"] <= 2000:
+            raise RuntimeError("Invalid generator patient count in verification run")
         expected_new = int(manifest["num_patients"])
         if after_count - before_count != expected_new:
             raise RuntimeError(

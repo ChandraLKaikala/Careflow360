@@ -16,7 +16,9 @@ class QueryBounds(unittest.TestCase):
             calls.append((args, kwargs))
             if len(calls) == 1:
                 return {"statement_id": ID, "status": {"state": "PENDING"}}
-            return {"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["1"]]}}
+            return {"status": {"state": "SUCCEEDED"},
+                    "manifest": {"total_row_count": 1, "total_chunk_count": 1, "truncated": False},
+                    "result": {"data_array": [["1"]]}}
         self.assertEqual(MODULE.read_query(cli, "fixture", "SELECT 1", clock=lambda: 0, pause=lambda _: None), [["1"]])
         self.assertEqual(len(calls), 2)
 
@@ -96,12 +98,22 @@ class QueryBounds(unittest.TestCase):
         self.assertTrue(calls[-1][-1].endswith(ID + "/cancel"))
 
     def test_partial_inline_result_is_not_accepted(self):
-        for result, manifest in (({"data_array": [["1"]], "next_chunk_index": 1}, {}),
-                                 ({"data_array": [["1"]]}, {"truncated": True}),
-                                 ({"data_array": [["1"]]}, {"total_row_count": 2}),
-                                 ({"data_array": [1]}, {})):
-            with self.assertRaisesRegex(RuntimeError, "Incomplete"):
-                MODULE.read_query(lambda *a, **k: {"status": {"state": "SUCCEEDED"}, "result": result, "manifest": manifest}, "fixture", "SELECT 1")
+        complete = {"total_row_count": 1, "total_chunk_count": 1, "truncated": False}
+        inline = {"data_array": [["1"]]}
+        for result, manifest in (
+            (inline, None),
+            (inline, {"total_row_count": 1, "total_chunk_count": 1}),
+            (inline, {**complete, "truncated": True}),
+            (inline, {**complete, "total_row_count": 2}),
+            (inline, {**complete, "total_row_count": True}),
+            (inline, {**complete, "total_chunk_count": 2}),
+            ({**inline, "next_chunk_index": 1}, complete),
+            ({**inline, "next_chunk_internal_link": "/next"}, complete),
+            ({"data_array": [1]}, complete),
+        ):
+            with self.subTest(result=result, manifest=manifest), self.assertRaisesRegex(RuntimeError, "Incomplete"):
+                response = {"status": {"state": "SUCCEEDED"}, "result": result, "manifest": manifest}
+                MODULE.read_query(lambda *args, **kwargs: response, "fixture", "SELECT 1")
 
     def test_counts_require_nonnegative_exact_integers_and_shape(self):
         self.assertEqual(MODULE.checked_counts(["0", 2], ("a", "b")), {"a": 0, "b": 2})

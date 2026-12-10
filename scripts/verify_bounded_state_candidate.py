@@ -72,16 +72,19 @@ def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, ti
         if state != "SUCCEEDED":
             raise RuntimeError("Read-only verification statement did not succeed")
         result = response.get("result")
-        manifest = response.get("manifest", {})
-        if (not isinstance(result, dict) or not isinstance(manifest, dict)
-                or not isinstance(result.get("data_array"), list)):
+        rows = result.get("data_array") if isinstance(result, dict) else None
+        if not isinstance(rows, list):
             raise RuntimeError("Missing inline verification rows")
-        rows = result["data_array"]
-        if (manifest.get("truncated") or result.get("next_chunk_index") is not None
-                or result.get("next_chunk_internal_link")
-                or ("total_row_count" in manifest and manifest["total_row_count"] != len(rows))
+        manifest = response.get("manifest")
+        if (not isinstance(manifest, dict) or manifest.get("truncated") is not False
+                or type(manifest.get("total_row_count")) is not int
+                or manifest["total_row_count"] != len(rows)
+                or type(manifest.get("total_chunk_count")) is not int
+                or manifest["total_chunk_count"] != 1
+                or result.get("next_chunk_index") is not None
+                or result.get("next_chunk_internal_link") is not None
                 or any(not isinstance(row, list) for row in rows)):
-            raise RuntimeError("Incomplete inline verification rows")
+            raise RuntimeError("Incomplete migration verification result")
         return rows
     except Exception:
         if usable_id and state not in terminal:

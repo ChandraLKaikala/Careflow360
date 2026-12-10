@@ -182,3 +182,5 @@ A scoring-only continuation reused the deployed notebook with `training_mode=inf
 ### Maintenance replay safety hardening (source change)
 
 Maintenance refuses ambiguous latest pipeline update evidence; counts only unique latest completed flow statuses at or before the current time; treats unknown ingestion state as unsettled; rejects invalid Delta file metadata and impossible landing counters; and requires complete four-stream inventory. The retention gate is refreshed immediately before each VACUUM, including after compaction. This reduces stale-evidence risk but is not an account-wide writer lock. Existing explicit consumer-retention approval and 168-hour retention remain mandatory. The offline regression tests exercise malformed metadata and changed evidence; live isolated acceptance remains required.
+
+The scheduled bed-collision validator returns one aggregate row from SQL. A bed conflict involving a new-era synthetic patient fails validation. Legacy-only conflicts produce a warning, with counts of affected beds and patients.
