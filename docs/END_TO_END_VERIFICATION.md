@@ -149,7 +149,7 @@ References:
 
 The bound GitHub deployment validated and applied the serverless bootstrap fix. The local repository validation passed all 101 unit tests and the notebook, YAML and replay checks. [GitHub Actions run](https://github.com/ChandraLKaikala/Careflow360/actions/runs/48483362370)
 
-The original run ingested its synthetic batch and persisted 51 new intake predictions. Its first attempt to initialize the vital-revision history failed because the serverless writer rejected `errorifexists`. The repair used SQL Delta CTAS and reran scoring and downstream tasks on the original run. Intake row count, keys and recorded provenance survived the retry. [Databricks run and repair history](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/484367296292508/runs/874622354541110)
+The original run ingested its synthetic batch and persisted 51 new intake predictions. Its first attempt to initialize the vital-revision history failed because the serverless writer rejected `errorifexists`. The repair used SQL Delta CTAS and reran scoring and downstream tasks on the original run. The repaired run terminated successfully with all seven latest task attempts successful. All 20 event-file checksums matched the manifest. Intake row count, keys and recorded provenance survived the retry. [Databricks run and repair history](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/484367296292508/runs/874622354541110)
 
 | Live check | Observed result |
 |---|---|
