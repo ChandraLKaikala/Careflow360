@@ -164,3 +164,5 @@ bundle deployment, reconcile its state ownership before binding it here. The
 first deployment switches job notebook paths to the uploaded bundle source
 and retains the daily 02:00 UTC schedule. Review the first run before
 archiving any standalone notebooks.
+
+The protected job must declare a positive job deadline and a positive deadline for every unique task. The resolved target is checked before planning; the live readback must have exactly the planned task keys, deadlines and timeout-retry flags. Added, duplicate, missing, or unbounded tasks cannot pass the readback.
