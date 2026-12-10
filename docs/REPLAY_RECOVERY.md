@@ -11,6 +11,8 @@ The scheduled CareFlow360 job allows one active run. Use **Repair run** on the o
 
 A checksum or inventory error requires investigation. Preserve the staged and published files and check what Lakeflow has already consumed. If later data has advanced the event-time watermark, compare all four Bronze and Silver run counts and review late-event metrics before deciding how to recover. The job's final validation compares all layer counts with the manifest. The mutable latest-manifest file is for browsing.
 
+Before committing a newly published run, the generator checks the complete destination inventory and recomputes each batch digest. It also checks staged content on first publication, not only on retry. A corrupted move acknowledgement leaves the prepared marker for investigation and does not emit a successful task hand-off.
+
 ## Static policy chunks
 
 The first run creates the Delta table through SQL with Change Data Feed enabled, then appends the synthetic policy chunks. Repairs preserve the table identity and merge source rows that changed.
@@ -21,6 +23,8 @@ The final job task inspects 13 owned Delta tables, including the vital-event pre
 
 The task allows `VACUUM RETAIN 168 HOURS` only with a current successful update and its previous success within retention, completion of all nine streaming flows, no intervening flow errors, and verified landing inventory with zero unsettled source files. Set `verified_consumer_retention=true` only after confirming downstream consumers can recover within 168 hours. Unknown progress, commit acknowledgements or consumer retention skip VACUUM. File-count-triggered OPTIMIZE can still run. Forecast-history tables use their separate forecasting lifecycle. Use the [read-only maintenance checks](../sql/maintenance.sql) for file metadata.
 
+Maintenance receipt verification is conservative: a visible landing filename must be unique within its stream and have exactly one corresponding committed receipt for the same relative path. Duplicate basenames or ambiguous receipts count as unsettled, rather than allowing a join to inflate the apparent file inventory. Unknown or negative backlog counts and future-dated update timestamps cannot authorize VACUUM. OPTIMIZE remains independently eligible under the existing file-size and file-count policy. The existing checkpoint layout and retention interval stay in place. A read-only workspace check verified that a same-name receipt for another directory stays unsettled and that matching committed receipts pass.
+
 ## Timestamp quarantine and stream diagnostics
 
 The ingestion contract admits event times at most five minutes ahead of the recorded ingestion timestamp. Bronze retains implausible rows for investigation. Silver applies the check before watermark and deduplication. The same check protects direct Bronze consumers of location, bed and vital data. A valid late event can still contribute to operational reconciliation or revised-vital scoring. Late-arrival duration and actual watermark exclusion are distinct measurements.
@@ -28,6 +32,8 @@ The ingestion contract admits event times at most five minutes ahead of the reco
 Use the [read-only quality SQL](../sql/inspect_stream_quality.sql) for quarantined timestamps, late arrivals, repeated IDs and Lakeflow rejection telemetry. Null telemetry means Lakeflow did not expose a measurement for that flow or update. Triage quarantine additionally lists rejected records by reason. A separate bounded 14-day query distinguishes identical replay IDs from conflicting payloads across all four Bronze streams. The scheduled validator also checks event-ID uniqueness and bidirectional Bronze/Silver event identity (including patient, encounter and event timestamp) within its generated cohort, so equal totals alone cannot hide substitution or duplication. A mismatch blocks acceptance without rewriting checkpoint state.
 
 Bronze uses an explicit schema and allows up to 50 files per Auto Loader microbatch. The scheduled generator checks the full visible landing inventory against Bronze source paths and committed checkpoint entries before publishing. Pending plus planned files may total at most 50 per stream. Repairs count already published pending files only once. Keep the generator and pipeline serialized and use the bounded scheduled job for releases. Existing files above the cap need investigation before an update. A direct managed-pipeline refresh can process multiple microbatches and bypasses the generator's admission check. Preserve discovered files until checkpoint state and the manifest reconcile.
+
+Interactive generation limits intentional inter-batch sleeping to 300 seconds across populated batches, in addition to the existing patient and file caps. An excessive total wait is rejected before resource creation or landing writes. The scheduled no-delay configuration is unchanged.
 
 ## State compatibility and bounded-state pilot
 

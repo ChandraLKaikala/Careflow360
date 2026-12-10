@@ -181,6 +181,19 @@ def workspace_promotion(scope, candidate, baseline, X, predictions, validation_i
     )}
 
 
+def match_vital_revisions(evaluation, vitals, intake_predictions):
+    keys = ["patient_id", "encounter_id"]
+    if evaluation[keys].isna().any().any() or evaluation.duplicated(keys).any():
+        raise ValueError("Synthetic evaluation encounters must have unique complete keys")
+    if len(intake_predictions) != len(evaluation):
+        raise ValueError("Intake prediction length differs from the evaluation cohort")
+    if vitals[keys + ["event_ts", "event_id"]].isna().any().any() or vitals.duplicated("event_id").any():
+        raise ValueError("Synthetic vital revisions must have complete unique event identities")
+    keyed = evaluation.assign(_intake_prediction=intake_predictions)
+    latest = vitals.sort_values(["event_ts", "event_id"]).drop_duplicates(keys, keep="last")
+    return keyed.merge(latest, on=keys, how="inner", validate="one_to_one", suffixes=("", "_updated"))
+
+
 def evaluate(pinned_version, model_source=None, validation_id=None, experiment_path=None):
     scope = production_contract(model_source)
     features = scope["features"]
@@ -227,15 +240,17 @@ def evaluate(pinned_version, model_source=None, validation_id=None, experiment_p
         label_array = np.asarray(labels)
         report["class4_prediction_counts"] = {int(k):int(v) for k,v in
             pd.Series(champion_predictions[label_array==4]).value_counts().items()}
-        revised=evaluation.merge(vitals.sort_values(["event_ts","event_id"]).drop_duplicates(
-            ["patient_id","encounter_id"],keep="last"),on=["patient_id","encounter_id"],suffixes=("","_updated"))
+        revised = match_vital_revisions(evaluation, vitals, champion_predictions)
+        if revised.empty:
+            raise RuntimeError("No matched synthetic vital revisions")
         for feature in ("heart_rate","spo2","systolic_bp","diastolic_bp","respiratory_rate","temperature_c"):
             revised[feature]=revised[feature+"_updated"]
         revised["shock_index"]=revised["heart_rate"]/revised["systolic_bp"]
         revised_predictions=champion.predict(revised[features])
         report["revised_vital_sensitivity"]={"encounters":len(revised),
-            "class_changed_fraction":float(np.mean(champion_predictions!=revised_predictions)),
-            "change_two_or_more_fraction":float(np.mean(abs(champion_predictions-revised_predictions)>=2)),
+            "unmatched_intake_encounters":len(evaluation)-len(revised),
+            "class_changed_fraction":float(np.mean(revised["_intake_prediction"].to_numpy()!=revised_predictions)),
+            "change_two_or_more_fraction":float(np.mean(abs(revised["_intake_prediction"].to_numpy()-revised_predictions)>=2)),
             "independent_post_vital_outcome_labels":0}
         second=cohort("independent-eval-second-seed",600)
         report["second_seed_holdout"]=metrics(second.triage_acuity,champion.predict(second[features]))
