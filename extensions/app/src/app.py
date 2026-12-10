@@ -38,8 +38,8 @@ try:
     settings = AppSettings.from_env(os.environ)
     cfg = Config()
     hostname = warehouse_hostname(cfg.host)
-except Exception:
-    LOG.exception("CareFlow360 App configuration failed")
+except Exception as exc:
+    LOG.warning("CareFlow360 App configuration failed (%s)", type(exc).__name__)
     st.error(
         "App resources or workspace authentication are not configured. "
         "Check the app bindings and service-principal permissions."
@@ -47,6 +47,16 @@ except Exception:
     st.stop()
 
 queries = build_queries(settings, lookback_days=LOOKBACK_DAYS, row_limit=ROW_LIMIT)
+
+
+def bounded_result(cursor, limit):
+    columns = [column[0] for column in (cursor.description or [])]
+    if not columns or len(columns) != len(set(columns)):
+        raise RuntimeError("Unexpected dashboard result schema")
+    rows = cursor.fetchmany(limit + 1)
+    if len(rows) > limit or any(len(row) != len(columns) for row in rows):
+        raise RuntimeError("Dashboard result exceeded its bound or has an invalid row")
+    return pd.DataFrame.from_records(rows, columns=columns)
 
 
 @st.cache_data(ttl=CACHE_TTL_SECONDS, max_entries=32, show_spinner=False)
@@ -59,15 +69,14 @@ def query(statement: str, server_hostname: str, warehouse_id: str) -> pd.DataFra
     ) as conn:
         with conn.cursor() as cursor:
             cursor.execute(statement)
-            columns = [column[0] for column in (cursor.description or [])]
-            return pd.DataFrame.from_records(cursor.fetchall(), columns=columns)
+            return bounded_result(cursor, ROW_LIMIT)
 
 
 def load_section(name: str, statement: str) -> pd.DataFrame | None:
     try:
         return query(statement, hostname, settings.warehouse_id)
-    except Exception:
-        LOG.exception("Failed to load dashboard section: %s", name)
+    except Exception as exc:
+        LOG.warning("Failed to load dashboard section %s (%s)", name, type(exc).__name__)
         st.warning(
             f"{name} is temporarily unavailable. "
             "Check the SQL warehouse and bound table permissions."

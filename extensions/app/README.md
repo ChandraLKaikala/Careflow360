@@ -46,8 +46,7 @@ are validated before use in SQL. No access token is embedded in source code.
 - The app caches query results for **120 seconds**, not connections or
   credentials. **Refresh dashboard** clears this cache and re-queries.
   It does **not** trigger or deploy the Databricks ingestion pipeline.
-- Sections fail independently with a safe message; detailed exceptions
-  are written to protected app logs rather than rendered to users.
+- Sections fail independently with a safe message. Logs contain exception classes rather than raw backend errors. The client fetches at most 101 rows and rejects responses over the 100-row contract or with malformed column metadata.
 - Missing, future-dated or older-than-**30-hours** snapshots are flagged.
 
 ## Offline regression checks
