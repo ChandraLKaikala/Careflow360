@@ -193,10 +193,41 @@ def evaluate_version_on_holdout(model_uri, X_test, y_test):
     """
     loaded = mlflow.sklearn.load_model(model_uri)
     preds = loaded.predict(X_test)
-    return {
+    result = {
         "f1_macro": float(f1_score(y_test, preds, average="macro", zero_division=0)),
         "balanced_accuracy": float(balanced_accuracy_score(y_test, preds)),
     }
+    outcomes = list(y_test)
+    predictions = list(preds)
+    for label in range(1, 6):
+        matches = [predicted for actual, predicted in zip(outcomes, predictions) if actual == label]
+        result[f"class_{label}_support"] = len(matches)
+        result[f"class_{label}_recall"] = (
+            sum(predicted == label for predicted in matches) / len(matches) if matches else None
+        )
+    return result
+
+
+def class_support_ready(metrics):
+    """A synthetic release requires at least 20 held-out examples per class."""
+    for label in range(1, 6):
+        support = metrics.get(f"class_{label}_support")
+        recall = metrics.get(f"class_{label}_recall")
+        if support is None or support < 20 or recall is None or not 0 <= recall <= 1:
+            return False
+    return True
+
+
+def class_recall_nonregression(candidate, champion):
+    """Do not trade more than five recall percentage points in any class."""
+    if not class_support_ready(candidate) or not class_support_ready(champion):
+        return False
+    for label in range(1, 6):
+        if candidate[f"class_{label}_support"] != champion[f"class_{label}_support"]:
+            return False
+        if champion[f"class_{label}_recall"] - candidate[f"class_{label}_recall"] > 0.05 + 1e-12:
+            return False
+    return True
 
 
 def candidate_wins_same_holdout(candidate_metrics, champion_metrics):
@@ -219,7 +250,8 @@ def resume_training_decision(champion_version, context):
     if previous:
         last = previous[0]
         decision = last.data.tags.get("release_decision")
-        if decision in {"promoted", "retained_champion_baseline", "retained_champion_holdout"}:
+        if decision in {"promoted", "retained_champion_baseline", "retained_champion_holdout",
+                        "retained_champion_class_support", "retained_champion_class_recall"}:
             if champion_version is None:
                 raise RuntimeError("Completed release exists but the expected Champion alias is missing")
             return champion_version
@@ -322,7 +354,9 @@ def train_candidate(champion_version):
             "n_jobs": 2,
             "data_classification": "synthetic_or_public",
             "clinical_use": "prohibited_demo_only",
-            "release_gate": "majority_baseline_then_same_holdout_champion_comparison",
+            "release_gate": "majority_baseline_then_same_holdout_champion_comparison_and_class_guard",
+            "class_support_min": 20,
+            "class_recall_max_drop": 0.05,
         })
         probabilities = pipeline.predict_proba(X_test)
         confidence = probabilities.max(axis=1)
@@ -353,13 +387,23 @@ def train_candidate(champion_version):
                 raise RuntimeError("Bootstrap candidate failed the majority baseline")
             mlflow.set_tag("release_decision", "retained_champion_baseline")
             return champion_version
-        candidate_metrics = {k: metrics[k] for k in ("f1_macro", "balanced_accuracy")}
+        if not class_support_ready(metrics):
+            if champion_version is None:
+                raise RuntimeError("Bootstrap candidate has insufficient class-specific evaluation support")
+            mlflow.set_tag("release_decision", "retained_champion_class_support")
+            return champion_version
+        candidate_metrics = metrics
         if champion_version is not None:
             champion_metrics = evaluate_version_on_holdout(
                 f"models:/{full_model_name}/{champion_version.version}", X_test, y_test
             )
+            mlflow.log_metrics({f"incumbent_{key}": value for key, value in champion_metrics.items()
+                                if value is not None})
             if not candidate_wins_same_holdout(candidate_metrics, champion_metrics):
                 mlflow.set_tag("release_decision", "retained_champion_holdout")
+                return champion_version
+            if not class_recall_nonregression(candidate_metrics, champion_metrics):
+                mlflow.set_tag("release_decision", "retained_champion_class_recall")
                 return champion_version
         mlflow.sklearn.log_model(
             sk_model=pipeline,
