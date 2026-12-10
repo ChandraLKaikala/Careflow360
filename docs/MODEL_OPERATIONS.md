@@ -119,3 +119,5 @@ A retry restoring an existing registration must match the originating training r
 Encounter journey arrays expose the most recent 100 events in chronological order and include the total event count and a truncation flag. Admission/discharge times, transfer counts and completed length of stay still use the full encounter history. The underlying ADT data is unchanged.
 
 The prospective evaluation excludes duplicated forecast keys, unavailable or out-of-range occupancy values, and alternative/persistence pairs that disagree on the actual observation or capacity. Its support counts reflect eligible matched pairs, not raw joined rows; investigate excluded rows before interpreting performance.
+
+The prospective error report requires the next-day target, a valid department, stored absolute error matching forecast minus observed magnitude, and a high-occupancy flag consistent with the observed 80% capacity threshold. Inconsistent stored rows are excluded from matched metrics; investigate their source instead of interpreting them as measured accuracy.

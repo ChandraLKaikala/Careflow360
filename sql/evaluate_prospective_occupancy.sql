@@ -10,8 +10,11 @@ WITH counted AS (
     AND actual_beds IS NOT NULL AND capacity > 0
     AND actual_beds BETWEEN 0 AND capacity
     AND forecast_beds BETWEEN 0 AND capacity
+    AND department IS NOT NULL AND length(trim(department)) > 0
+    AND target_day = date_add(origin_day, 1)
     AND absolute_error >= 0
-    AND high_occupancy IS NOT NULL
+    AND abs(absolute_error - abs(forecast_beds - actual_beds)) <= 0.000001
+    AND high_occupancy = (actual_beds >= 0.8 * capacity)
 ), matched AS (
   SELECT a.department, a.method, a.target_day, a.high_occupancy,
          a.absolute_error, p.absolute_error AS persistence_error,
