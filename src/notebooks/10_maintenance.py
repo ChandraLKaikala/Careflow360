@@ -122,23 +122,28 @@ def input_backlog():
     for stream in ("adt", "triage", "vitals", "chief_complaints"):
         bronze_table = f"{PIPELINE}.bronze_{stream}"
         landing = f"/Volumes/{catalog}/{pipeline_schema}/{landing_volume}/events/{stream}/"
+        path_pattern = f"^.*?/events/{stream}/(.+)$"
         counts = spark.sql(f"""
             WITH state AS (
               SELECT regexp_extract(path, '[^/]+$', 0) AS filename,
+                     MIN(regexp_extract(path, '{path_pattern}', 1)) AS relative_path,
                      COUNT(*) AS receipt_count,
                      COUNT_IF(commit_time IS NULL OR
                        (ingestion_state IS NOT NULL AND ingestion_state <> 'INGESTED')) AS unsettled
               FROM cloud_files_state(TABLE({bronze_table}))
               GROUP BY regexp_extract(path, '[^/]+$', 0)
             ), files AS (
-              SELECT regexp_extract(path, '[^/]+$', 0) AS filename, COUNT(*) AS file_count
+              SELECT regexp_extract(path, '[^/]+$', 0) AS filename,
+                     MIN(regexp_extract(path, '{path_pattern}', 1)) AS relative_path,
+                     COUNT(*) AS file_count
               FROM read_files('{landing}', format => 'binaryFile')
               WHERE endswith(path, '.json')
               GROUP BY regexp_extract(path, '[^/]+$', 0)
             )
             SELECT COALESCE(SUM(files.file_count), 0) AS files,
                    COUNT_IF(files.file_count <> 1 OR state.filename IS NULL
-                            OR state.receipt_count <> 1 OR state.unsettled <> 0) AS pending
+                            OR state.receipt_count <> 1 OR state.unsettled <> 0
+                            OR files.relative_path = '' OR files.relative_path <> state.relative_path) AS pending
             FROM files LEFT JOIN state USING(filename)
         """).first()
         if (counts is None or counts["files"] is None or counts["files"] <= 0
