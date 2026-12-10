@@ -56,6 +56,8 @@ def deduplicated_event_stream(table_name):
     stream = (stream.where(PLAUSIBLE_EVENT_TIME)
               .withWatermark("event_ts", "1 day"))
     if STATE_PROFILE == "isolated_v2":
+        # Beyond-watermark records remain in committed Bronze; never reset the
+        # production checkpoint to recover them. See docs/REPLAY_RECOVERY.md.
         return stream.dropDuplicatesWithinWatermark(["event_id"])
     return stream.dropDuplicates(["event_id"])
 

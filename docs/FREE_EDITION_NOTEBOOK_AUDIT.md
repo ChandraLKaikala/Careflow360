@@ -55,3 +55,7 @@ Offline CI runs:
     python -m unittest discover -s tests -p 'test_*.py' -v
 
 **Remaining live acceptance:** Read the [deployment-safe workspace sync plan](DATABRICKS_WORKSPACE_SYNC.md) and [runtime verification checklist](END_TO_END_VERIFICATION.md). Pull updated GitHub main into the *existing* Databricks Git folder; run the in-place upgrade helper in dry-run; verify checkpoint compatibility and run counts; then run any explicitly authorized job update. GitHub CI alone does not deploy code, prove MLflow model registration or confirm production runtime reliability.
+
+### December source hardening (not live acceptance)
+
+Experimental dev/free targets now use separate pipeline, Bronze, Silver, Gold and experiment namespaces and explicit paused schedules. Existing ci defaults remain unchanged. Occupied-bed reads fail on an established unreadable table, bound driver collection by configured bed capacity, and avoid the adopted legacy schema for isolated targets. The guarded legacy upgrade requires an explicit notebook_root. Isolated Lakeflow state migration, late-event recovery, historical recomputation, explicit projection review and live retention acceptance remain separate requirements; do not treat these source tests as workspace certification.

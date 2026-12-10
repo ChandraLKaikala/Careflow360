@@ -191,37 +191,22 @@ def open_beds_sql(table_name, cutoff):
 
 
 def load_open_beds(now):
-    """Beds still occupied by an open encounter in the live pipeline.
-
-    Read-only best effort: the generator never writes pipeline tables.
-    Encounters whose latest ADT event is older than 48 hours are ignored:
-    stale open encounters are legacy artifacts of the pre-refactor
-    generator (which left encounters open forever), and treating them as
-    occupied would starve every bed pool. On a fresh install, an unreadable
-    table, or a foreign layout this safely returns an empty set — the
-    within-run uniqueness guarantee still holds either way.
-    """
+    """Read occupied beds, failing closed for an existing unreadable table."""
     cutoff = iso(now - timedelta(hours=48))
-    for table_name in (
-        f"{catalog}.{schema}.bronze_adt",
-        f"{catalog}.{schema}.silver_adt",
-        f"{catalog}.careflow360_silver.adt",
-    ):
-        try:
-            if not spark.catalog.tableExists(table_name):
-                continue
-            rows = spark.sql(open_beds_sql(table_name, cutoff)).collect()
-            return {row["bed"] for row in rows}
-        except AnalysisException as exc:
-            # A table reported present but unreadable (dropped mid-flight,
-            # foreign layout) is treated like a missing table. Any OTHER
-            # error must FAIL the run: silently assuming zero occupied beds
-            # could hand a bed to a new patient while a live patient still
-            # holds it.
-            print(
-                f"Bed-occupancy read from {table_name} unavailable ({exc}); "
-                "continuing with within-run bed uniqueness only."
-            )
+    candidates = [f"{catalog}.{schema}.bronze_adt",
+                  f"{catalog}.{schema}.silver_adt"]
+    # Legacy presentation fallback belongs only to the adopted project.
+    if schema == "careflow360":
+        candidates.append(f"{catalog}.careflow360_silver.adt")
+    maximum = sum(count for _, count in BED_POOLS.values())
+    for table_name in candidates:
+        if not spark.catalog.tableExists(table_name):
+            continue
+        rows = spark.sql(open_beds_sql(table_name, cutoff)).limit(maximum + 1).collect()
+        if len(rows) > maximum:
+            raise RuntimeError("Occupied-bed evidence exceeds configured physical capacity.")
+        return {row["bed"] for row in rows}
+    # A clean installation has no ADT table yet.
     return set()
 
 
