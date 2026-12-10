@@ -351,6 +351,38 @@ def verify_new_patient_inserts(expected_run_id, expected_new_patients, assets):
     return failures
 
 
+def verify_stream_event_identity(bronze_table, silver_table, run_id):
+    """Reconcile the generated cohort's event identities, not just row totals."""
+    for name in (bronze_table, silver_table):
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*){2}", name):
+            raise ValueError("Expected a three-part event table identifier")
+        if not spark.catalog.tableExists(name):
+            return [f"Event reconciliation cannot read {name}"]
+    counts = spark.sql(f"""
+        WITH b AS (
+            SELECT event_id, patient_id, encounter_id, event_ts
+            FROM {bronze_table} WHERE startswith(patient_id, :prefix)
+        ), s AS (
+            SELECT event_id, patient_id, encounter_id, event_ts
+            FROM {silver_table} WHERE startswith(patient_id, :prefix)
+        )
+        SELECT
+          (SELECT count(*) - count(DISTINCT event_id) FROM b) AS bronze_extra_ids,
+          (SELECT count(*) - count(DISTINCT event_id) FROM s) AS silver_extra_ids,
+          (SELECT count(*) FROM (SELECT * FROM b EXCEPT ALL SELECT * FROM s)) AS bronze_only,
+          (SELECT count(*) FROM (SELECT * FROM s EXCEPT ALL SELECT * FROM b)) AS silver_only
+    """, args={"prefix": f"P{run_id}-"}).first()
+    if counts is None:
+        return [f"Event reconciliation returned no result for {bronze_table}"]
+    fields = ("bronze_extra_ids", "silver_extra_ids", "bronze_only", "silver_only")
+    if any(counts[field] is None for field in fields):
+        return [f"Event reconciliation returned incomplete counts for {bronze_table}"]
+    failures = {field: int(counts[field]) for field in fields if counts[field] != 0}
+    if failures:
+        return [f"Event identity mismatch for {bronze_table}: {failures}"]
+    return []
+
+
 def validate_replay_adt(table_name, expected_run_id, expected_patients):
     counts = spark.sql(f"""
         WITH encounters AS (
@@ -410,6 +442,10 @@ if expected_new_patients is not None:
     errors.extend(verify_new_patient_inserts(
         expected_run_id, expected_new_patients, insert_assets
     ))
+    for name in streams:
+        bronze_event_table = table(bronze_schema, name) if layout == "split" else table(schema, "bronze_" + name)
+        silver_event_table = table(silver_schema, name) if layout == "split" else table(schema, "silver_" + name)
+        errors.extend(verify_stream_event_identity(bronze_event_table, silver_event_table, expected_run_id))
     silver_adt_table = table(silver_schema, "adt") if layout == "split" else table(schema, "silver_adt")
     if spark.catalog.tableExists(silver_adt_table):
         errors.extend(validate_replay_adt(silver_adt_table, expected_run_id, expected_new_patients))
