@@ -255,6 +255,9 @@ def resume_training_decision(champion_version, context):
     # A later interrupted worker must not hide durable evidence from an earlier attempt.
     if len(previous) > 25 or getattr(previous, "token", None):
         raise RuntimeError("Too many matching training attempts for automatic release recovery")
+    # A recorded active run can still be fitting. A second worker must not fit over it.
+    if any(attempt.info.status in {"RUNNING", "SCHEDULED"} for attempt in previous):
+        raise RuntimeError("A matching training attempt is still active; reconcile it before retrying")
     completed_decisions = {"promoted", "retained_champion_baseline", "retained_champion_holdout",
                            "retained_champion_class_support", "retained_champion_class_recall"}
     durable = [attempt for attempt in previous
@@ -276,9 +279,6 @@ def resume_training_decision(champion_version, context):
                 return release_candidate_or_keep_incumbent(
                     champion_version,last.info.run_id,pd.DataFrame(replay["rows"],columns=features),
                     replay["predictions"],original,replay["probabilities"],replay["classes"])
-    # A recorded active run can still be fitting. A second worker must not fit over it.
-    if any(attempt.info.status in {"RUNNING", "SCHEDULED"} for attempt in previous):
-        raise RuntimeError("A matching training attempt is still active; reconcile it before retrying")
     return None
 
 

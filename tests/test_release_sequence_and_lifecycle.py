@@ -202,9 +202,11 @@ class WeeklyReleaseManifestTests(unittest.TestCase):
         from unittest.mock import Mock, MagicMock
         client, tracking, release = Mock(), MagicMock(), Mock()
         champion = types.SimpleNamespace(version="19")
-        last = types.SimpleNamespace(info=types.SimpleNamespace(run_id="original"),
+        last = types.SimpleNamespace(info=types.SimpleNamespace(run_id="original", status="FINISHED"),
             data=types.SimpleNamespace(tags={"release_decision":"retained_champion_holdout"}))
-        client.search_runs.return_value=[last]
+        interrupted = types.SimpleNamespace(info=types.SimpleNamespace(run_id="newer", status="FAILED"),
+                                            data=types.SimpleNamespace(tags={}))
+        client.search_runs.return_value=[interrupted,last]
         env={"client":client,"experiment":types.SimpleNamespace(experiment_id="1"),
              "full_model_name":"cat.gold.demo","mlflow":tracking,"features":["f"],"pd":pd,
              "release_candidate_or_keep_incumbent":release}
@@ -221,6 +223,27 @@ class WeeklyReleaseManifestTests(unittest.TestCase):
         self.assertEqual(args[2].to_dict("records"),[{"f":2}])
         self.assertEqual(args[4]["careflow_training_manifest"],"prior")
         tracking.start_run.assert_called_once_with(run_id="original")
+
+    def test_ambiguous_and_active_release_histories_never_refit(self):
+        from unittest.mock import Mock
+        tracking = Mock()
+        args = {"client": tracking, "experiment": types.SimpleNamespace(experiment_id="test"),
+                "full_model_name":"catalog.schema.model"}
+        resume = nodes_from_source(ML_PATH, {"resume_training_decision"}, args)["resume_training_decision"]
+        context = {"careflow_release_key": "test"}
+        def attempt(status, **tags):
+            return types.SimpleNamespace(info=types.SimpleNamespace(status=status),
+                                         data=types.SimpleNamespace(tags=tags))
+        old = attempt("FINISHED", verification_artifact="complete")
+        failed = attempt("FAILED")
+        for history, error in (([old, old], "Multiple training runs"),
+                               ([attempt("RUNNING"), old], "still active"),
+                               ([failed] * 26, "Too many matching")):
+            tracking.search_runs.return_value = history
+            with self.subTest(error=error), self.assertRaisesRegex(RuntimeError, error):
+                resume(None, context)
+        tracking.search_runs.return_value = [failed]
+        self.assertIsNone(resume(None, context))
 
     def test_repair_reuses_existing_verified_candidate(self):
         from unittest.mock import Mock
