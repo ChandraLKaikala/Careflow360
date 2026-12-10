@@ -38,6 +38,22 @@ class AppDashboardContracts(unittest.TestCase):
         self.assertEqual(settings.warehouse_id, self.env["DATABRICKS_WAREHOUSE_ID"])
         self.assertEqual(settings.patient_360_table, self.env["PATIENT_360_TABLE"])
 
+    def test_mixed_schema_and_table_roles_are_rejected(self):
+        env = {"DATABRICKS_WAREHOUSE_ID": "existing",
+               "COMMAND_CENTER_TABLE": "workspace.careflow360_gold.hospital_command_center",
+               "PATIENT_360_TABLE": "workspace.careflow360_gold.patient_360",
+               "ALERTS_TABLE": "workspace.careflow360_gold.live_alerts",
+               "FLOW_TABLE": "workspace.careflow360_gold.department_hourly"}
+        AppSettings.from_env(env)
+        for value in ("workspace.other.patient_360", "workspace.careflow360_gold.gold_patient_360",
+                      "workspace.careflow360_gold.department_hourly"):
+            with self.assertRaisesRegex(ValueError, "consistent CareFlow"):
+                AppSettings.from_env({**env, "PATIENT_360_TABLE": value})
+        unified = {key: value.replace("careflow360_gold.", "careflow360_dev.gold_")
+                   for key, value in env.items()}
+        AppSettings.from_env(unified)
+        AppSettings.from_env({key: value.upper() for key, value in env.items()})
+
     def test_missing_resource_binding_fails_closed(self):
         for key in self.env:
             with self.subTest(key=key):
