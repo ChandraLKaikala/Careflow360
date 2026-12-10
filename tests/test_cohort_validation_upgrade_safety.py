@@ -3,6 +3,7 @@ import ast
 import json
 import posixpath
 import re
+import sqlite3
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import TestCase
@@ -43,6 +44,47 @@ class Evidence(TestCase):
         self.assertIn("invalid_identity > 0",sql)
         with self.assertRaises(ValueError):
             fn("unsafe;sql","run",50)
+
+    def test_replay_lifecycle_queries_order_and_location(self):
+        class CountIf:
+            def __init__(self):
+                self.count = 0
+
+            def step(self, condition):
+                self.count += bool(condition)
+
+            def finalize(self):
+                return self.count
+
+        with sqlite3.connect(":memory:") as db:
+            db.row_factory = sqlite3.Row
+            db.execute("""CREATE TABLE adt (patient_id TEXT, encounter_id TEXT,
+                event_type TEXT, event_ts TEXT, department TEXT, bed_id TEXT)""")
+            db.create_aggregate("count_if", 1, CountIf)
+            db.create_function("startswith", 2, lambda value, prefix: value.startswith(prefix))
+            def sql(statement, args):
+                return NS(first=lambda: db.execute(statement.replace("workspace.silver.adt", "adt"), args).fetchone())
+            fn = load("06_validate.py", "validate_replay_adt", dict(spark=NS(sql=sql), re=re))
+            admit = ("A01_ADMIT", "2026-12-10T01:10:00", "Emergency", None)
+            transfer = ("A02_TRANSFER", "2026-12-10T01:20:00", "ICU", None)
+            discharge = ("A03_DISCHARGE", "2026-12-10T01:30:00", "ICU", None)
+            for events, valid in [
+                ([admit], True),
+                ([admit, transfer, discharge], True),
+                ([admit, ("A03_DISCHARGE", discharge[1], "Emergency", None)], True),
+                ([admit, transfer, discharge, ("A02_TRANSFER", "2026-12-10T01:25:00", "Medical", None)], False),
+                ([admit, ("A02_TRANSFER", admit[1], "ICU", None), discharge], False),
+                ([admit, ("A02_TRANSFER", discharge[1], "ICU", None), discharge], False),
+                ([admit, transfer, ("A03_DISCHARGE", discharge[1], "Emergency", None)], False),
+                ([admit, ("A02_TRANSFER", transfer[1], "Emergency", None)], False),
+                ([admit, ("A02_TRANSFER", transfer[1], None, None)], False),
+                ([("A01_ADMIT", admit[1], "ICU", None)], False),
+            ]:
+                with self.subTest(events=events):
+                    db.execute("DELETE FROM adt")
+                    db.executemany("INSERT INTO adt VALUES (?,?,?,?,?,?)",
+                                   [("Prun-1", "encounter", *row) for row in events])
+                    self.assertEqual(not fn("workspace.silver.adt", "run", 1), valid)
 
     def test_upgrade_requires_canonical_root(self):
         fn=load("08_upgrade_existing_daily_job.py","canonical_notebook_root",{})
