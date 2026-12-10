@@ -9,7 +9,7 @@ compute and does not start a job or pipeline run.
 
 ## Deployment status
 
-The existing job and pipeline are bound to `ci`. In the December 2026 check, GitHub ran source validation and skipped the Databricks deployment step. The `databricks-free` GitHub environment was absent, and the connected account received HTTP 403 when configuring it. Use the [reviewed manual deployment from main](DATABRICKS_WORKSPACE_SYNC.md#step-2--deploy-the-existing-bundle-from-github-main) while repository administration resolves the environment setup.
+The existing job and pipeline are bound to `ci`. Run **CareFlow360 repository checks** manually on `main` to deploy on demand. Automatic deployment on pushes to `main` requires the repository opt-in below. If the workflow is blocked, follow the [reviewed manual deployment from main](DATABRICKS_WORKSPACE_SYNC.md#step-2--deploy-the-existing-bundle-from-github-main).
 
 ## One-time setup
 
@@ -21,12 +21,12 @@ The existing job and pipeline are bound to `ci`. In the December 2026 check, Git
    and schema, pipeline settings, and job schedules. Bind only resources that
    are not already managed under the intended target and workspace root.
 3. In GitHub, create the `databricks-free` environment and restrict deployments
-   to `main`. Set environment variable `DATABRICKS_HOST` to the workspace URL
-   and environment secret `DATABRICKS_TOKEN` to a Databricks personal access
-   token for the deployment identity. Keep the token in GitHub Secrets.
-4. Set repository Actions variable `DATABRICKS_DEPLOY_ENABLED` to `true`. Run
-   the repository checks workflow manually on `main` to verify the first
-   deployment. Future merges deploy automatically after the tests pass.
+   to `main`. Set the GitHub environment secrets `DATABRICKS_HOST` to the
+   workspace URL and `DATABRICKS_TOKEN` to a Databricks personal access token
+   for the deployment identity.
+4. Run the repository checks workflow manually on `main` to verify deployment.
+   To opt in to deployments on future pushes, set the repository Actions
+   variable `DATABRICKS_DEPLOY_ENABLED` to `true`.
 
 ## Plan and recovery
 

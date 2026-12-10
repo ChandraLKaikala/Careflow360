@@ -24,10 +24,10 @@ Review the diff and CI. The repository keeps a single canonical source tree (`sr
 ## Step 2 — Deploy the existing bundle from GitHub main
 
 The **Deploy Databricks jobs and pipelines** GitHub Actions job uses the
-`ci` target. Enable it with the repository variable
-`DATABRICKS_DEPLOY_ENABLED=true`. Configure `DATABRICKS_HOST` as a
-variable and `DATABRICKS_TOKEN` as a secret in the `databricks-free`
-GitHub environment. Use the Databricks identity that owns the existing
+`ci` target. Run the workflow manually from `main`, or opt in to deploy on
+pushes with the repository variable `DATABRICKS_DEPLOY_ENABLED=true`.
+Configure both `DATABRICKS_HOST` and `DATABRICKS_TOKEN` as secrets in the
+`databricks-free` GitHub environment. Use the Databricks identity that owns the existing
 bundle state, since the bundle root path includes the authenticated user.
 
 For a manual release, validate and review a plan from a checkout on `main`:
