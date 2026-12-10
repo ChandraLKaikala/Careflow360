@@ -1,7 +1,14 @@
 -- Read-only comparison of event-keyed synthetic revisions to their original intake.
 -- Each row is an event. A patient can contribute many revisions.
 -- Later vitals have no independent outcome labels in this generator.
-WITH paired AS (
+WITH revisions AS (
+  SELECT *, count(*) OVER (PARTITION BY patient_id, encounter_id, vital_event_id) AS key_rows
+  FROM workspace.careflow360_gold.triage_vital_prediction_history
+  WHERE scoring_job_run_id = :scoring_job_run_id
+), intake AS (
+  SELECT *, count(*) OVER (PARTITION BY patient_id, encounter_id) AS key_rows
+  FROM workspace.careflow360_gold.triage_predictions
+), paired AS (
   SELECT r.scoring_job_run_id, r.model_version, r.model_run_id,
          r.patient_id, r.encounter_id, r.vital_event_id, r.feature_snapshot_ts,
          abs(r.predicted_triage_acuity - p.predicted_triage_acuity) AS class_distance,
@@ -9,10 +16,13 @@ WITH paired AS (
                    AND p.raw_max_probability BETWEEN 0 AND 1
               THEN r.raw_max_probability - p.raw_max_probability END AS probability_change,
          r.shock_index, try_divide(r.heart_rate, r.systolic_bp) AS expected_shock_index
-  FROM workspace.careflow360_gold.triage_vital_prediction_history r
-  JOIN workspace.careflow360_gold.triage_predictions p USING (patient_id, encounter_id)
+  FROM revisions r
+  JOIN intake p USING (patient_id, encounter_id)
   WHERE r.scoring_job_run_id = :scoring_job_run_id
     AND r.vital_event_id IS NOT NULL
+    AND r.key_rows = 1 AND p.key_rows = 1
+    AND r.predicted_triage_acuity BETWEEN 1 AND 5
+    AND p.predicted_triage_acuity BETWEEN 1 AND 5
     AND p.model_version = r.model_version AND p.model_run_id = r.model_run_id
 )
 SELECT scoring_job_run_id, model_version, model_run_id, count(*) AS paired_vital_events,
