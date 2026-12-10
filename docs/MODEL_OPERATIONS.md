@@ -44,6 +44,8 @@ The isolated synthetic reference and cohort had 1,400 and 600 heart-rate reading
 
 ## Occupancy forecast backtest
 
+The optional admission-volume baseline now uses all observed flow hours, including hours with transfers/discharges but no admissions. It reports the six-hour coverage count and suppresses the estimate when any hour lacks flow evidence. This synthetic heuristic does not verify ingestion completeness.
+
 The [read-only persistence backtest](../sql/evaluate_occupancy_forecast.sql) reconstructs daily 02:00 UTC as-of census. It applies the 48-hour active-location window, counts distinct occupied beds, and scores each forecast against the next day's reconstructed census. It excludes pairs with no ADT activity in either input interval and uses deterministic event ordering for timestamp ties. The October 2–December 9, 2026 slice supplied 30 adjacent pairs and 180 department-day comparisons. The baseline produced MAE 3.14 beds, RMSE 7.30 beds, and signed forecast-minus-observed bias +1.10 beds. These are backtest results on synthetic history.
 
 
