@@ -164,7 +164,7 @@ if census is not None:
 left, right = st.columns(2)
 with left:
     st.subheader("Synthetic operational alerts")
-    st.caption(f"Latest {ROW_LIMIT} hourly/source groups in the past {LOOKBACK_DAYS} days.")
+    st.caption(f"Latest {ROW_LIMIT} hourly/source groups in the past {LOOKBACK_DAYS} days; gaps are unknown, not zero.")
     alerts = load_section("Alert activity", queries.alerts)
     if alerts is not None:
         if alerts.empty:
@@ -175,12 +175,10 @@ with left:
                 alerts["event_hour"], errors="coerce", utc=True
             )
             alerts["alert_records"] = valid_chart_counts(alerts["alert_records"])
-            hourly = (
-                alerts.dropna(subset=["event_hour"])
-                .groupby("event_hour")["alert_records"]
-                .sum()
-                .sort_index()
-            )
+            # The query caps groups, not complete hours. Plot the returned
+            # source groups separately rather than claiming complete totals.
+            hourly = alerts.pivot(index="event_hour", columns="source",
+                                   values="alert_records").sort_index()
             if alerts["alert_records"].isna().any() or alerts["event_hour"].isna().any():
                 st.warning("Alert groups contain unavailable counts or timestamps; chart withheld.")
             elif not hourly.empty:
@@ -190,7 +188,7 @@ with left:
 
 with right:
     st.subheader("ADT patient flow")
-    st.caption(f"Latest {ROW_LIMIT} hourly/event groups in the past {LOOKBACK_DAYS} days.")
+    st.caption(f"Latest {ROW_LIMIT} hourly/event groups in the past {LOOKBACK_DAYS} days; gaps are unknown, not zero.")
     flow = load_section("ADT patient flow", queries.flow)
     if flow is not None:
         if flow.empty:
@@ -201,13 +199,9 @@ with right:
                 flow["event_hour"], errors="coerce", utc=True
             )
             flow["events"] = valid_chart_counts(flow["events"])
-            hourly_flow = flow.dropna(subset=["event_hour"]).pivot_table(
-                index="event_hour",
-                columns="event_type",
-                values="events",
-                aggfunc="sum",
-                fill_value=0,
-            ).sort_index()
+            # Missing groups may have been truncated by the SQL limit.
+            hourly_flow = flow.pivot(index="event_hour", columns="event_type",
+                                     values="events").sort_index()
             if flow["events"].isna().any() or flow["event_hour"].isna().any():
                 st.warning("Flow groups contain unavailable counts or timestamps; chart withheld.")
             elif not hourly_flow.empty:
