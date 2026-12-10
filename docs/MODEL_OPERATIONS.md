@@ -116,4 +116,6 @@ In [run 276059268868573](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/484
 
 A retry restoring an existing registration must match the originating training run as well as the release key and training manifest. Exact-artifact probability verification also requires identical matrix dimensions. A flattened or broadcast-compatible array fails this check before any alias write. An isolated READY test registration rejected a foreign replay origin while preserving its original alias.
 
+Encounter journey arrays expose the most recent 100 events in chronological order and include the total event count and a truncation flag. Admission/discharge times, transfer counts and completed length of stay still use the full encounter history. The underlying ADT data is unchanged.
+
 The prospective evaluation excludes duplicated forecast keys, unavailable or out-of-range occupancy values, and alternative/persistence pairs that disagree on the actual observation or capacity. Its support counts reflect eligible matched pairs, not raw joined rows; investigate excluded rows before interpreting performance.

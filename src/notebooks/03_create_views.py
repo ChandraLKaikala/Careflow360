@@ -200,14 +200,21 @@ FROM capacities c LEFT JOIN census s ON c.department=s.department
 """)
 spark.sql(f"""
 CREATE OR REPLACE VIEW {CATALOG}.{GOLD_SCHEMA}.encounter_journeys AS
-WITH events AS (
+WITH ranked_events AS (
+  SELECT *, ROW_NUMBER() OVER (
+    PARTITION BY patient_id, encounter_id ORDER BY event_ts DESC, event_id DESC
+  ) AS journey_rank
+  FROM {CATALOG}.{SILVER_SCHEMA}.adt
+), events AS (
   SELECT patient_id, encounter_id,
          min(CASE WHEN event_type='A01_ADMIT' THEN event_ts END) AS admitted_at,
          max(CASE WHEN event_type='A03_DISCHARGE' THEN event_ts END) AS discharged_at,
          count_if(event_type='A02_TRANSFER') AS transfers,
-         sort_array(collect_list(named_struct('event_ts',event_ts,'event_id',event_id,
-                                              'department',department,'event_type',event_type))) AS journey
-  FROM {CATALOG}.{SILVER_SCHEMA}.adt GROUP BY patient_id,encounter_id
+         sort_array(collect_list(CASE WHEN journey_rank <= 100 THEN
+           named_struct('event_ts',event_ts,'event_id',event_id,
+                        'department',department,'event_type',event_type) END)) AS journey,
+         count(*) AS journey_event_count, count(*) > 100 AS journey_truncated
+  FROM ranked_events GROUP BY patient_id,encounter_id
 )
 SELECT *, CASE WHEN discharged_at >= admitted_at
                THEN timestampdiff(MINUTE,admitted_at,discharged_at)/60.0 END AS completed_stay_hours

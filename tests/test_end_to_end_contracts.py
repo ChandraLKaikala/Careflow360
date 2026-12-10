@@ -441,6 +441,10 @@ class ViewOutputTests(unittest.TestCase):
         )
         self.assertTrue(any("careflow360_gold.triage_predictions_current" in sql
                             for sql in statements))
+        journey = next(sql for sql in statements if "encounter_journeys AS" in sql)
+        self.assertIn("journey_rank <= 100", journey)
+        self.assertIn("count(*) > 100 AS journey_truncated", journey)
+        self.assertIn("count_if(event_type='A02_TRANSFER') AS transfers", journey)
         # The ai_classify category table already exists: its guarded
         # CREATE TABLE branch must not run (Free Edition AI quota safety).
         self.assertFalse(any("CREATE TABLE" in x and "chief_complaint_categories" in x for x in spark.statements))
