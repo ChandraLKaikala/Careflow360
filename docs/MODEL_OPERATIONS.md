@@ -52,7 +52,7 @@ For each alternative forecast, the corresponding persistence comparison uses the
 | Trailing three-day mean | 132 | 2.42 | 3.47 | 5.65 | 6.96 |
 | Same weekday one week earlier | 120 | 2.78 | 8.33 | 6.26 | 14.72 |
 
-Persistence remains the displayed baseline. The [stored class-recall query](../sql/evaluate_triage_class_recall.sql) reports support by class and model version. Use the isolated cohort for out-of-sample metrics. In the stored v19 subset, class 4 had 7 correct predictions out of 13 and class 5 had 2 out of 6.
+Persistence remains the displayed baseline. The [stored class-recall query](../sql/evaluate_triage_class_recall.sql) reports support by class, model version and run ID. Duplicate predictions, ambiguous labels and unmatched or invalid classes are explicitly reported as excluded support with null recall rather than counted as valid agreement. Use the isolated cohort for out-of-sample metrics. In the stored v19 subset, class 4 had 7 correct predictions out of 13 and class 5 had 2 out of 6.
 
 ## Recoverable scoring and release decisions
 
