@@ -6,6 +6,8 @@ Versioned the live hospital operations Genie configuration, aligned its joins wi
 
 ## [Unreleased]
 
+- Record the evaluated Champion in the MLflow training run and recheck its identity before a retried promotion can change the alias.
+
 - Add a same-model sensitivity report for event-keyed vital revisions and record the first production run with complete intake and revision job-run provenance.
 
 - Compare the full isolated bounded-state Silver and Gold graph with production outputs and test a rejected checkpoint migration without changing the original checkpoint.
