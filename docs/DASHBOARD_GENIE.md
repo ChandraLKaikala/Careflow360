@@ -10,7 +10,16 @@ For an isolated manual quickstart, the [sample SQL](../sql/dashboard_queries.sql
 
 ## Genie Agent
 
-The former Genie bundle was removed from this repository (it was never part of the Free Edition deployment); create the Genie space manually from the approved presentation datasets if your workspace has Genie.
+The live **CareFlow360 Hospital Operations Agent** uses seven Gold tables. Its
+[versioned Genie configuration](../extensions/genie/careflow_space.json) includes
+instructions, sample questions, example SQL, joins and eight benchmark questions.
+Prediction comparisons match both patient and encounter. MLflow records accuracy
+for each training run.
+
+Bundle sync copies the JSON into Workspace. To update the live agent, apply the
+serialized configuration to the existing Genie space with its current ETag, then
+read it back and compare it with GitHub. Verify a prediction question against
+the Gold tables after deployment.
 
 Recommended questions:
 
