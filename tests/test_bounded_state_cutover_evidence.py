@@ -118,7 +118,7 @@ class CutoverEvidenceTests(unittest.TestCase):
                                          "workspace.careflow_probe_state_v2.gold_patient_360",
                                          "workspace.careflow360.gold_patient_360")
         with self.assertRaises(ValueError):
-            cutover.consumer_change(table, {}, table["full_name"],
+            cutover.consumer_change(table, {"unexpected": []}, table["full_name"],
                                      "workspace.careflow_probe_state_v2.gold_patient_360",
                                      "workspace.careflow360.gold_patient_360")
         for definition in (table["view_definition"] + " WHERE patient_id IS NOT NULL",
@@ -146,6 +146,32 @@ class CutoverEvidenceTests(unittest.TestCase):
                 "'A01_ADMIT'", "'a01_admit'")}, {"privilege_assignments": []}, table["full_name"],
                 new_source, old_source, definition_factory=cutover.canonical_location_definition)
 
+    def test_paused_job_does_not_certify_an_active_direct_pipeline(self):
+        pipeline_id = cutover.LEGACY_PIPELINE_ID
+        spec = {"catalog": "workspace", "schema": "careflow360"}
+        idle = {"pipeline_id": pipeline_id, "state": "IDLE", "spec": spec}
+        complete = {"updates": [{"state": "COMPLETED", "full_refresh": False, "update_id": "retained"}]}
+        for readback, updates in (
+            ({**idle, "state": "RUNNING"}, complete),
+            ({**idle, "pipeline_id": "unrelated"}, complete),
+            (idle, {"updates": [{"state": "RUNNING", "full_refresh": False, "update_id": "new"}]}),
+            (idle, {"updates": [{"state": "COMPLETED", "full_refresh": True, "update_id": "new"}]}),
+        ):
+            with self.subTest(readback=readback, updates=updates), self.assertRaises(ValueError):
+                cutover.latest_completed_update(lambda *cmd: readback if cmd[1] == "get" else updates, pipeline_id)
+        self.assertEqual(cutover.latest_completed_update(lambda *cmd: idle if cmd[1] == "get" else complete,
+                                                         pipeline_id), (spec, "retained"))
+
+    def test_receipt_reader_rejects_duplicate_and_oversized_inputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "receipt.json"
+            source.write_text('{"proof": {"version": 1, "version": 2}}')
+            with self.assertRaisesRegex(ValueError, "Duplicate key"):
+                cutover.read_receipt(source)
+            source.write_bytes(b" " * 65537)
+            with self.assertRaisesRegex(ValueError, "exceeds 64 KiB"):
+                cutover.read_receipt(source)
+
     def test_complete_preparation_makes_only_reads_and_preserves_inverse_definitions(self):
         first, second = receipt(), receipt()
         now = datetime.now(timezone.utc)
@@ -161,12 +187,14 @@ class CutoverEvidenceTests(unittest.TestCase):
                          "tasks": [{"task_key": "refresh_lakehouse", "pipeline_task": {
                              "pipeline_id": cutover.LEGACY_PIPELINE_ID}}]}}
             elif command[1:3] == ["pipelines", "list-updates"]:
-                value = {"updates": [{"update_id": second["candidate_update_id"], "state": "COMPLETED",
-                                      "full_refresh": False}]}
+                update_id = "legacy-update" if command[3] == cutover.LEGACY_PIPELINE_ID else second["candidate_update_id"]
+                value = {"updates": [{"update_id": update_id, "state": "COMPLETED", "full_refresh": False}]}
             elif command[1:3] == ["pipelines", "get"]:
-                value = {"spec": {"catalog": "workspace", "schema": second["candidate_schema"],
-                                  "configuration": {"careflow.streaming_state_profile": "isolated_v2",
-                                                    "careflow.bronze_source_schema": "careflow360"}}}
+                legacy = command[3] == cutover.LEGACY_PIPELINE_ID
+                value = {"pipeline_id": command[3], "state": "IDLE", "spec": {
+                    "catalog": "workspace", "schema": "careflow360" if legacy else second["candidate_schema"],
+                    "configuration": {} if legacy else {"careflow.streaming_state_profile": "isolated_v2",
+                                                         "careflow.bronze_source_schema": "careflow360"}}}
             elif command[1:3] == ["api", "get"]:
                 self.assertIn("/api/2.2/jobs/runs/list?job_id=484367296292508&active_only=true", command[3])
                 value = {"runs": [], "has_more": False}
@@ -177,7 +205,7 @@ class CutoverEvidenceTests(unittest.TestCase):
                          "manifest": {"truncated": False, "total_row_count": 1, "total_chunk_count": 1},
                          "result": {"data_array": [["5"]]}}
             elif command[1:3] == ["grants", "get"]:
-                value = {"privilege_assignments": []}
+                value = {}
             elif command[1:3] == ["tables", "get"]:
                 destination = command[3]
                 layer = "silver" if ".careflow360_silver." in destination else "gold"
@@ -202,6 +230,9 @@ class CutoverEvidenceTests(unittest.TestCase):
             with patch.object(sys, "argv", arguments), patch.object(cutover.subprocess, "run", side_effect=response):
                 cutover.main()
             plan = json.loads(paths[2].read_text())
+            self.assertEqual(paths[2].stat().st_mode & 0o777, 0o600)
+            self.assertEqual(plan["legacy_update_id"], "legacy-update")
+            self.assertTrue(all(not view["grants"] for view in plan["changes"]))
             self.assertEqual(plan["state"], "PREPARED_REQUIRES_LIVE_ACCEPTANCE")
             self.assertEqual(len(plan["changes"]), len(verification.OUTPUTS) + 1)
             self.assertEqual(plan["rollback_order"], [item["view"] for item in reversed(plan["changes"])])

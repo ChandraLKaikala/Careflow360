@@ -8,6 +8,7 @@ import argparse
 import ast
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import subprocess
 import re
@@ -46,8 +47,42 @@ def validate_bound_job(job, requested_job_id, candidate_pipeline_id):
         raise ValueError("Bound job no longer targets the expected legacy pipeline")
 
 
+def latest_completed_update(cli, pipeline_id):
+    """A paused job cannot prevent a direct Lakeflow update."""
+    pipeline = cli("pipelines", "get", pipeline_id)
+    if (not isinstance(pipeline, dict) or pipeline.get("pipeline_id") != pipeline_id
+            or pipeline.get("state") != "IDLE" or not isinstance(pipeline.get("spec"), dict)):
+        raise ValueError("Pipeline readback must confirm the expected idle pipeline")
+    response = cli("pipelines", "list-updates", pipeline_id, "--max-results", "1")
+    updates = response.get("updates") if isinstance(response, dict) else None
+    if (not isinstance(updates, list) or len(updates) != 1 or not isinstance(updates[0], dict)
+            or updates[0].get("state") != "COMPLETED" or updates[0].get("full_refresh") is not False
+            or not isinstance(updates[0].get("update_id"), str) or not updates[0]["update_id"]):
+        raise ValueError("Pipeline latest update must be completed and incremental")
+    return pipeline["spec"], updates[0]["update_id"]
+
+
+def read_receipt(path):
+    def unique_pairs(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate key in verification receipt")
+            result[key] = value
+        return result
+
+    with path.open("rb") as source:
+        contents = source.read(65537)
+    if len(contents) > 65536:
+        raise ValueError("Verification receipt exceeds 64 KiB")
+    return json.loads(contents, object_pairs_hook=unique_pairs)
+
+
 def normalized_grants(response):
-    assignments = response.get("privilege_assignments") if isinstance(response, dict) else None
+    # The authenticated UC endpoint serializes an empty direct ACL as {}.
+    if not isinstance(response, dict):
+        raise ValueError("Missing consumer privilege evidence")
+    assignments = response.get("privilege_assignments") if response else []
     if not isinstance(assignments, list):
         raise ValueError("Missing consumer privilege evidence")
     result = []
@@ -128,8 +163,8 @@ def main():
     args = parser.parse_args()
     if args.job_id != BOUND_JOB_ID:
         parser.error(f"Use the existing bound ci job ID {BOUND_JOB_ID}")
-    first = json.loads(args.first_verification.read_text())
-    second = json.loads(args.second_verification.read_text())
+    first = read_receipt(args.first_verification)
+    second = read_receipt(args.second_verification)
     validate_repeat(first, second)
 
     def cli(*command, payload=None):
@@ -153,13 +188,15 @@ def main():
         if (not isinstance(active, dict) or not isinstance(active.get("runs", []), list)
                 or active.get("runs") or active.get("has_more") or active.get("next_page_token")):
             raise ValueError("The existing job must have no active runs")
-        update = cli("pipelines", "list-updates", second["candidate_pipeline_id"], "--max-results", "1")
-        updates = update.get("updates", [])
-        if (len(updates) != 1 or updates[0].get("state") != "COMPLETED"
-                or updates[0].get("full_refresh") is not False
-                or updates[0].get("update_id") != second["candidate_update_id"]):
+        legacy_spec, legacy_update = latest_completed_update(cli, LEGACY_PIPELINE_ID)
+        legacy_configuration = legacy_spec.get("configuration", {})
+        if (legacy_spec.get("catalog") != second["catalog"] or legacy_spec.get("schema") != second["live_schema"]
+                or legacy_configuration.get("careflow.streaming_state_profile", "legacy") != "legacy"
+                or legacy_configuration.get("careflow.bronze_source_schema")):
+            raise ValueError("Production pipeline configuration changed")
+        spec, candidate_update = latest_completed_update(cli, second["candidate_pipeline_id"])
+        if candidate_update != second["candidate_update_id"]:
             raise ValueError("Candidate update changed after parity verification")
-        spec = cli("pipelines", "get", second["candidate_pipeline_id"]).get("spec", {})
         configuration = spec.get("configuration", {})
         if (spec.get("catalog") != second["catalog"] or spec.get("schema") != second["candidate_schema"]
                 or configuration.get("careflow.streaming_state_profile") != "isolated_v2"
@@ -170,8 +207,9 @@ def main():
                               f"{second['catalog']}.{second['live_schema']}.bronze_{stream} LIMIT 1")
             if len(rows) != 1 or not rows[0] or str(rows[0][0]) != str(second["source_versions"][stream]):
                 raise ValueError("Bronze inputs changed after parity verification")
+        return legacy_update
 
-    unchanged_inputs()
+    legacy_update = unchanged_inputs()
     changes = []
     for output in OUTPUTS:
         layer, view_name = output.split("_", 1)
@@ -192,13 +230,15 @@ def main():
     change = consumer_change(table, cli("grants", "get", "table", history), history,
                              new_source, old_source, definition_factory=canonical_location_definition)
     changes.append(change)
-    unchanged_inputs()
+    if unchanged_inputs() != legacy_update:
+        raise ValueError("Production pipeline update changed during preparation")
     validate_repeat(first, second)
     plan = {
         "format_version": 1, "prepared_at": datetime.now(timezone.utc).isoformat(),
         "state": "PREPARED_REQUIRES_LIVE_ACCEPTANCE", "job_id": args.job_id,
         "candidate_pipeline_id": second["candidate_pipeline_id"],
         "candidate_update_id": second["candidate_update_id"],
+        "legacy_update_id": legacy_update,
         "source_versions": second["source_versions"], "changes": changes,
         "rollback_order": [item["view"] for item in reversed(changes)],
         "requirements": [
@@ -210,7 +250,8 @@ def main():
             "A prepared plan is not a completed migration or evidence of a successful live rollback.",
         ],
     }
-    with args.output.open("x", encoding="utf-8") as output:
+    descriptor = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as output:
         json.dump(plan, output, indent=2)
         output.write("\n")
     print(f"Prepared {len(changes)} consumer changes and their inverse definitions. No views were changed.")
