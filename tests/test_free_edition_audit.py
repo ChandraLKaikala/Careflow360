@@ -72,6 +72,15 @@ class FreeEditionAuditTests(unittest.TestCase):
         self.assertIn('*encounter_keys, "triage_acuity", *features)', script)
         self.assertIn('"dummy_balanced_accuracy"', script)
 
+    def test_generator_counts_waits_only_between_populated_batches(self):
+        from unittest.mock import patch
+        fs = FakeFs()
+        values = {"num_patients": "51", "num_batches": "50", "seconds_between_batches": "12", "run_id": "finite-wait"}
+        with patch("time.sleep") as sleep:
+            execute_code(GENERATOR, FakeSpark(), FakeDbutils(values, fs))
+        self.assertEqual(sleep.call_count, 25)
+        self.assertEqual(sum(call.args[0] for call in sleep.call_args_list), 300)
+
     def test_generator_caps_large_interactive_workloads_before_writing(self):
         defaults = {
             "catalog": "workspace", "schema": "careflow360",
