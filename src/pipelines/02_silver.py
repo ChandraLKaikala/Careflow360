@@ -133,6 +133,58 @@ def silver_triage_quarantine():
     )
 
 
+# All-stream rejection evidence is rebuilt from retained Bronze, independently
+# of the watermark and deduplication state. Do not call a late but valid event a
+# quality rejection merely because it is absent from a streaming Silver table.
+def rejection_rules(stream):
+    rules = [
+        (f"missing_{key}", f"{key} IS NULL OR length(trim({key})) = 0")
+        for key in ("event_id", "patient_id", "encounter_id")
+    ]
+    rules.extend([
+        ("missing_event_ts", "event_ts IS NULL"),
+        ("missing_ingest_ts", "_ingest_ts IS NULL"),
+        ("implausible_event_time", "event_ts > _ingest_ts + INTERVAL 5 MINUTES"),
+    ])
+    if stream == "triage":
+        rules.extend([
+            ("missing_triage_acuity", "triage_acuity IS NULL"),
+            ("invalid_triage_acuity", "triage_acuity NOT BETWEEN 1 AND 5"),
+            ("missing_age", "age IS NULL"),
+            ("invalid_age", "age NOT BETWEEN 0 AND 120"),
+        ])
+    elif stream == "adt":
+        rules.append(("invalid_adt_event", "event_type IS NULL OR event_type NOT IN ('A01_ADMIT','A02_TRANSFER','A03_DISCHARGE')"))
+    elif stream == "chief_complaints":
+        rules.append(("missing_complaint", "chief_complaint_raw IS NULL OR length(trim(chief_complaint_raw)) = 0"))
+    elif stream != "vitals":
+        raise ValueError("Unknown CareFlow rejection stream")
+    return rules
+
+
+@dp.materialized_view(
+    name="silver_event_rejections",
+    comment="All known quality reasons for retained Bronze events excluded by Silver; source metadata only, without raw complaint text.",
+)
+def silver_event_rejections():
+    rejected = None
+    for stream in ("triage", "vitals", "adt", "chief_complaints"):
+        source = f"{CATALOG}.{BRONZE_SOURCE_SCHEMA}.bronze_{stream}" if BRONZE_SOURCE_SCHEMA else f"bronze_{stream}"
+        reasons = F.filter(
+            F.array(*[F.when(F.expr(predicate), F.lit(reason))
+                      for reason, predicate in rejection_rules(stream)]),
+            lambda reason: reason.isNotNull(),
+        )
+        evidence = (spark.read.table(source)
+                    .withColumn("rejection_reasons", reasons)
+                    .where(F.size("rejection_reasons") > 0)
+                    .select(F.lit(stream).alias("event_stream"), "event_id", "patient_id",
+                            "encounter_id", "event_ts", "_ingest_ts", "_source_file",
+                            "rejection_reasons"))
+        rejected = evidence if rejected is None else rejected.unionByName(evidence)
+    return rejected
+
+
 # ---------------------------------------------------------------------------
 # Silver vitals — deduplicated bedside monitoring with operational alert flags
 # ---------------------------------------------------------------------------

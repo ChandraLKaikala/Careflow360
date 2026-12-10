@@ -74,7 +74,7 @@ class CellAndPipelineTests(unittest.TestCase):
                     self.assertEqual(ast.unparse(sequence_by), "adt_sequence()")
                     excluded = next(item.value for item in call.keywords if item.arg == "except_column_list")
                     self.assertNotIn("_event_seq", ast.literal_eval(excluded))
-        self.assertEqual(len(declared), 15)
+        self.assertEqual(len(declared), 16)
         self.assertEqual(referenced - declared, set(), f"Pipeline depends on undefined tables: {referenced - declared}")
         self.assertTrue({
             "bronze_triage", "silver_triage", "silver_patient_location_history",

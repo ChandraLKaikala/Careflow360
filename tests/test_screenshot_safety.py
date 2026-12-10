@@ -62,7 +62,7 @@ class ScreenshotSafety(unittest.TestCase):
         assignment = next(n for n in tree.body if isinstance(n, ast.Assign)
                           and any(isinstance(x, ast.Name) and x.id == "PRESENTATION_COLUMNS" for x in n.targets))
         mapping = ast.literal_eval(assignment.value)
-        self.assertEqual(len(mapping), 14)
+        self.assertEqual(len(mapping), 15)
         self.assertNotIn('AS SELECT * FROM {CATALOG}.{PIPELINE_SCHEMA}', source)
         for table, names in mapping.items():
             self.assertTrue(names, table)

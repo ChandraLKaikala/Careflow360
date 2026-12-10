@@ -441,8 +441,8 @@ class ViewOutputTests(unittest.TestCase):
         execute_code(VIEWS, spark, FakeDbutils(values))
         statements = [x for x in spark.statements
                       if x.lstrip().startswith(("CREATE OR REPLACE VIEW ", "CREATE VIEW ", "ALTER VIEW "))]
-        self.assertEqual(len(statements), 19)
-        self.assertEqual(len(set(statements)), 19)
+        self.assertEqual(len(statements), 20)
+        self.assertEqual(len(set(statements)), 20)
         self.assertTrue(any("careflow360_gold.triage_model_quality" in sql
                             for sql in statements))
         quality_view = next(sql for sql in statements if "triage_model_quality" in sql)
@@ -497,7 +497,7 @@ class ViewOutputTests(unittest.TestCase):
         execute_code(VIEWS, spark, FakeDbutils(values))
         statements = [x for x in spark.statements
                       if x.lstrip().startswith(("CREATE OR REPLACE VIEW ", "CREATE VIEW ", "ALTER VIEW "))]
-        self.assertEqual(len(statements), 17)
+        self.assertEqual(len(statements), 18)
         self.assertFalse(any("triage_model_quality" in sql for sql in statements))
         self.assertFalse(any("triage_predictions_current" in sql for sql in statements))
 
