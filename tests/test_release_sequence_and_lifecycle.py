@@ -222,7 +222,7 @@ class WeeklyReleaseManifestTests(unittest.TestCase):
         tracking.sklearn.load_model.return_value.predict.return_value = [2]
         methods = nodes_from_source(ML_PATH, {"find_registered_release", "register_verified_candidate"}, {
             "client": registry, "mlflow": tracking, "full_model_name": "cat.gold.demo",
-            "MlflowException": FakeMlflowException,
+            "MlflowException": FakeMlflowException, "find_champion_version": lambda *_: registry.get_model_version_by_alias(),
         })
         release = methods["register_verified_candidate"]
         with self.assertRaisesRegex(RuntimeError, "different originating training run"):
@@ -230,7 +230,12 @@ class WeeklyReleaseManifestTests(unittest.TestCase):
         registry.set_registered_model_alias.assert_not_called()
         self.assertIs(release("original", [0], [2], trained.tags.copy()), trained)
         tracking.register_model.assert_not_called()
-        registry.set_registered_model_alias.assert_called_once_with("cat.gold.demo", "Champion", "12")
+        registry.set_registered_model_alias.assert_not_called()
+        registry.get_model_version_by_alias.return_value = types.SimpleNamespace(version="14", run_id="newer", status="READY")
+        for stored in ({"careflow_evaluated_champion": "10:older"}, {}):
+            with self.assertRaisesRegex(RuntimeError, "differs from the incumbent"):
+                release("original", [0], [2], {**trained.tags, **stored})
+        registry.set_registered_model_alias.assert_not_called()
 
         context = {**trained.tags, "careflow_training_manifest": "different"}
         with self.assertRaisesRegex(RuntimeError, "different training manifest"):

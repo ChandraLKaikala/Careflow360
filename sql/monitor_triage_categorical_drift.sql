@@ -1,7 +1,8 @@
 -- Intake feature distributions, grouped by exact model lineage and event time.
 -- Null/blank categories remain visible. A missing observation window has no share.
 WITH observations AS (
-  SELECT feature_snapshot_ts, model_version, model_run_id,
+  SELECT feature_snapshot_ts >= current_timestamp() - INTERVAL 7 DAYS AS is_recent,
+         model_version, model_run_id,
          stack(3, 'arrival_mode', CAST(arrival_mode AS STRING),
                   'arrival_day', CAST(arrival_day AS STRING),
                   'sex', CAST(sex AS STRING)) AS (feature, raw_value)
@@ -10,9 +11,9 @@ WITH observations AS (
     AND feature_snapshot_ts <= current_timestamp()
 ), categories AS (
   SELECT model_version, model_run_id, feature, NULLIF(TRIM(raw_value), '') AS category,
-         count_if(feature_snapshot_ts >= current_timestamp() - INTERVAL 7 DAYS) AS recent_n,
-         count_if(feature_snapshot_ts < current_timestamp() - INTERVAL 7 DAYS) AS reference_n
-  FROM observations GROUP BY ALL
+         sum(CASE WHEN is_recent THEN 1 ELSE 0 END) AS recent_n,
+         sum(CASE WHEN is_recent THEN 0 ELSE 1 END) AS reference_n
+  FROM observations GROUP BY model_version, model_run_id, feature, NULLIF(TRIM(raw_value), '')
 ), windows AS (
   SELECT *, SUM(recent_n) OVER cohort AS recent_total,
             SUM(reference_n) OVER cohort AS reference_total

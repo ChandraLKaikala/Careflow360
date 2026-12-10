@@ -55,7 +55,7 @@ def production_contract(model_source=None):
     top = {"numeric", "categorical", "features"}
     model = {"numeric_pipe", "categorical_pipe", "preprocessor", "model", "pipeline"}
     helpers = {"beats_majority_baseline", "candidate_wins_same_holdout",
-               "find_registered_release", "register_verified_candidate"}
+               "find_champion_version", "find_registered_release", "register_verified_candidate"}
     selected = [
         node for node in tree.body
         if (isinstance(node, ast.FunctionDef) and node.name in helpers)
@@ -122,7 +122,8 @@ def exercise_promotion(scope, client, name, log_model, candidate, baseline, X, p
     client.set_registered_model_alias(name, "Champion", weak.version)
 
     candidate_run = log_model(candidate)
-    context = {"careflow_release_key": replay_key, "careflow_training_manifest": "validation"} if replay_key else None
+    context = {"careflow_release_key": replay_key, "careflow_training_manifest": "validation",
+               "careflow_evaluated_champion": f"{weak.version}:{weak_run}"} if replay_key else None
     verified_predictions, probabilities = verified_probability_evidence(candidate, X)
     if not np.array_equal(verified_predictions, predictions):
         raise ValueError("Synthetic promotion evidence differs from the evaluated predictions")
