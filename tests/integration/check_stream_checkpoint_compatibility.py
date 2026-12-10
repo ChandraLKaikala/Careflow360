@@ -36,6 +36,7 @@ def main():
             def run(df):
                 query=df.writeStream.format("json").option("checkpointLocation",str(checkpoint)).trigger(availableNow=True).start(str(processed))
                 assert query.awaitTermination(80),query.status
+                return [operator for batch in query.recentProgress for operator in batch["stateOperators"]]
             write(incoming,1,[timed("original","2026-12-10T12:00:00Z")])
             if profile=="legacy":
                 # Load the pre-change query, then reuse its checkpoint with the
@@ -53,6 +54,18 @@ def main():
             records=spark.read.json(str(processed)).select("event_id").collect()
             assert sorted(row.event_id for row in records)==["original","valid_late"],records
             print(profile,"checkpoint resumed, duplicate suppressed, future rejected and legitimate late event preserved",flush=True)
+            write(incoming, 4, [timed("watermark_advance", "2026-12-14T12:00:00Z")])
+            metrics = run(scope["deduplicated_event_stream"]("bronze_fixture"))
+            assert metrics, "Spark did not report streaming state operator metrics"
+            total = metrics[-1]["numRowsTotal"]
+            removed = sum(item["numRowsRemoved"] for item in metrics)
+            if profile == "legacy":
+                assert (total, removed) == (3, 0), (total, removed)
+            else:
+                assert (total, removed) == (1, 2), (total, removed)
+            published = spark.read.json(str(processed)).select("event_id").collect()
+            assert sorted(row.event_id for row in published) == ["original", "valid_late", "watermark_advance"]
+            print(f"{profile} after watermark advance has {total} retained keys and {removed} evicted keys", flush=True)
 
     check("legacy")
     check("isolated_v2")
