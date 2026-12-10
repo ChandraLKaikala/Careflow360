@@ -4,7 +4,7 @@
 
 **End-to-end output acceptance checklist:** [Live workspace verification and CI scope](docs/END_TO_END_VERIFICATION.md).
 
-**Update the scheduled deployment:** Merge reviewed changes to GitHub `main` and follow the [CI/CD guide](docs/DATABRICKS_CI_CD.md). Review the bound `ci` plan and use the documented manual deployment when GitHub deployment is disabled.
+**Update the scheduled deployment:** Merge reviewed changes to GitHub `main` and follow the [CI/CD guide](docs/DATABRICKS_CI_CD.md). Preview the bound `ci` plan with the workflow’s `plan` operation. Use the documented manual deployment when GitHub deployment is disabled.
 
 
 ## Overview
