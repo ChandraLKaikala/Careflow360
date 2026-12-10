@@ -54,6 +54,7 @@ experiment_path = widget("experiment_path", f"/Workspace/Users/{spark.sql('SELEC
 model_name = widget("model_name", "triage_acuity_model")
 pipeline_schema = widget("pipeline_schema", schema.removesuffix("_gold"))
 replay_run_id = widget("replay_run_id", "").strip()
+scoring_job_run_id = widget("scoring_job_run_id", "").strip() or None
 job_started_at = widget("job_started_at", "").strip()
 attempt_time = (
     datetime.fromisoformat(job_started_at.replace("Z", "+00:00")).astimezone(timezone.utc)
@@ -568,7 +569,8 @@ def select_intake_keys(pending, replay_id, batch_size):
 if spark.catalog.tableExists(prediction_table):
     existing_columns = set(spark.table(prediction_table).columns)
     lineage = {"model_version": "STRING", "model_run_id": "STRING", "scored_at": "TIMESTAMP",
-               "feature_snapshot_ts": "TIMESTAMP", "raw_max_probability": "DOUBLE"}
+               "feature_snapshot_ts": "TIMESTAMP", "raw_max_probability": "DOUBLE",
+               "scoring_job_run_id": "STRING"}
     additions = [f"{k} {v}" for k, v in lineage.items() if k not in existing_columns]
     if additions:
         spark.sql(f"ALTER TABLE {prediction_table} ADD COLUMNS ({', '.join(additions)})")
@@ -592,6 +594,7 @@ def lineage_predictions(pdf):
         .withColumn("model_version", F.lit(approved_version))
         .withColumn("model_run_id", F.lit(approved_run_id))
         .withColumn("scored_at", F.current_timestamp())
+        .withColumn("scoring_job_run_id", F.lit(scoring_job_run_id).cast("string"))
     )
 
 
@@ -694,7 +697,7 @@ print(f"Model analytics views refreshed in {catalog}.{schema}")
 history_table = f"{catalog}.{schema}.triage_vital_prediction_history"
 revision_keys = [*encounter_keys, "vital_event_id"]
 if spark.catalog.tableExists(history_table):
-    required = {"vital_event_id": "STRING", "raw_max_probability": "DOUBLE", "feature_snapshot_ts": "TIMESTAMP"}
+    required = {"scoring_job_run_id": "STRING", "vital_event_id": "STRING", "raw_max_probability": "DOUBLE", "feature_snapshot_ts": "TIMESTAMP"}
     missing = [f"{key} {typ}" for key,typ in required.items() if key not in spark.table(history_table).columns]
     if missing:
         spark.sql(f"ALTER TABLE {history_table} ADD COLUMNS ({', '.join(missing)})")

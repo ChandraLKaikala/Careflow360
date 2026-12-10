@@ -523,3 +523,15 @@ class HistoricalIntakeDrainTests(unittest.TestCase):
             scored.add(sorted(f())[0])
         self.assertEqual(scored,eligible)
         self.assertFalse(f())
+
+
+class TestPredictionRunProvenance(unittest.TestCase):
+    def test_prediction_run_provenance_preserves_unknown_values(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        notebook = (root / "src/notebooks/04_train_triage_model.py").read_text()
+        bundle = (root / "resources/03_jobs.yml").read_text()
+        assert 'scoring_job_run_id: "{{job.run_id}}"' in bundle
+        assert 'widget("scoring_job_run_id", "").strip() or None' in notebook
+        assert notebook.count('"scoring_job_run_id": "STRING"') == 2
+        assert '.withColumn("scoring_job_run_id", F.lit(scoring_job_run_id).cast("string"))' in notebook
