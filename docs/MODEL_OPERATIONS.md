@@ -52,7 +52,7 @@ For each alternative forecast, the corresponding persistence comparison uses the
 | Trailing three-day mean | 132 | 2.42 | 3.47 | 5.65 | 6.96 |
 | Same weekday one week earlier | 120 | 2.78 | 8.33 | 6.26 | 14.72 |
 
-Persistence remains the displayed baseline. The [stored class-recall query](../sql/evaluate_triage_class_recall.sql) reports support by class and model version. Use the isolated cohort for out-of-sample metrics. In the stored v19 subset, class 4 had 7 correct predictions out of 13 and class 5 had 2 out of 6.
+Persistence remains the displayed baseline. The [stored class-recall query](../sql/evaluate_triage_class_recall.sql) reports support by class, model version and run ID. Duplicate predictions, ambiguous labels and unmatched or invalid classes are explicitly reported as excluded support with null recall rather than counted as valid agreement. Use the isolated cohort for out-of-sample metrics. In the stored v19 subset, class 4 had 7 correct predictions out of 13 and class 5 had 2 out of 6.
 
 ## Recoverable scoring and release decisions
 
@@ -121,3 +121,5 @@ Encounter journey arrays expose the most recent 100 events in chronological orde
 The prospective evaluation excludes duplicated forecast keys, unavailable or out-of-range occupancy values, and alternative/persistence pairs that disagree on the actual observation or capacity. Its support counts reflect eligible matched pairs, not raw joined rows; investigate excluded rows before interpreting performance.
 
 The prospective error report requires the next-day target, a valid department, stored absolute error matching forecast minus observed magnitude, and a high-occupancy flag consistent with the observed 80% capacity threshold. Inconsistent stored rows are excluded from matched metrics; investigate their source instead of interpreting them as measured accuracy.
+
+The independent revised-vital sensitivity benchmark pairs each latest generated vital event with its original intake prediction by patient and encounter, not array position. It reports unmatched intake support and rejects ambiguous keys. It still provides no independent later-vital outcome accuracy.
