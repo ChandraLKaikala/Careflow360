@@ -6,6 +6,8 @@ Versioned the live hospital operations Genie configuration, aligned its joins wi
 
 ## [Unreleased]
 
+- Bound the daily CareFlow360 job and task durations and verify the active deadlines after deployment.
+
 - Add serverless notebook compatibility tests and credential and dependency scans to release validation.
 
 - Preview the bound CI plan with an authenticated, read-only GitHub Actions run and test release safeguards for installation, migration, repair, and rollback.

@@ -5,6 +5,7 @@ resources:
       queue:
         enabled: true
       max_concurrent_runs: 1
+      timeout_seconds: 3000
       # Match the existing workspace job: 02:00 UTC every day.
       # This explicitly opts in to scheduling even on the dev bundle target.
       # Bind/compare the existing job before deploying this DAB.
@@ -17,6 +18,7 @@ resources:
         domain: healthcare
       tasks:
         - task_key: generate_sample_events
+          timeout_seconds: 600
           notebook_task:
             notebook_path: ../src/notebooks/01_generate_sample_data.py
             base_parameters:
@@ -32,6 +34,7 @@ resources:
               seconds_between_batches: "0"
 
         - task_key: refresh_lakehouse
+          timeout_seconds: 1800
           depends_on:
             - task_key: generate_sample_events
           pipeline_task:
@@ -39,6 +42,7 @@ resources:
             full_refresh: false
 
         - task_key: create_presentation_views
+          timeout_seconds: 600
           depends_on:
             - task_key: refresh_lakehouse
           notebook_task:
@@ -51,6 +55,7 @@ resources:
               gold_schema: ${resources.schemas.gold_schema.name}
 
         - task_key: create_policy_docs
+          timeout_seconds: 600
           depends_on:
             - task_key: create_presentation_views
           notebook_task:
@@ -61,6 +66,7 @@ resources:
               policy_table_name: "policy_chunks"
 
         - task_key: train_triage_model
+          timeout_seconds: 1500
           depends_on:
             - task_key: create_presentation_views
           notebook_task:
@@ -79,6 +85,7 @@ resources:
               job_started_at: "{{job.start_time.iso_datetime}}"
 
         - task_key: validate_project
+          timeout_seconds: 600
           depends_on:
             - task_key: create_policy_docs
             - task_key: train_triage_model
@@ -101,6 +108,7 @@ resources:
               expected_new_patients: "{{tasks.generate_sample_events.values.num_patients}}"
 
         - task_key: maintenance
+          timeout_seconds: 900
           depends_on:
             - task_key: validate_project
           max_retries: 0

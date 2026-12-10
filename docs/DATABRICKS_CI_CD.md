@@ -45,6 +45,15 @@ bindings, and live bundle plan actions using the deployed target. The workflow
 summary records the exact commit, bundle target, operation, and completion
 time.
 
+## Job runtime limits
+
+The bundle caps each run at 50 minutes and keeps the existing one-run
+concurrency and queue. CareFlow360 allows 30 minutes for Lakeflow, 25 minutes for model training
+and scoring, 15 minutes for maintenance, and 10 minutes for each other task.
+When Databricks reports a timeout, inspect the failed task and its recovery
+state before resuming. The deployment smoke check verifies the live job and
+task deadlines and timeout retry settings.
+
 ## Plan and recovery
 
 Run the workflow on `main` with **operation** set to `plan` for an
