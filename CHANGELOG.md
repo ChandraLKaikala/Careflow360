@@ -6,6 +6,8 @@ Versioned the live hospital operations Genie configuration, aligned its joins wi
 
 ## [Unreleased]
 
+- Retain source intake event IDs and distinguish event time from input ingestion time for new intake and revised-vital predictions.
+
 - Stop model bootstrap on ambiguous registry validation errors mentioning Champion.
 
 - Require distinct valid department-day observations for occupancy forecast baselines and guard forecast capture across UTC midnight.
