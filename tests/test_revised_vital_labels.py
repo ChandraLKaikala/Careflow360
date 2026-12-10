@@ -8,7 +8,8 @@ evaluate = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/eva
 class IndependentRevisionLabels(unittest.TestCase):
     def setUp(self):
         self.ids = {"patient_id": "synthetic-p", "encounter_id": "e", "vital_event_id": "v"}
-        self.pair = {**self.ids, "model_version": "19", "model_run_id": "abc", "intake_class": "4",
+        self.pair = {**self.ids, "intake_model_version": "19", "intake_model_run_id": "abc",
+                     "revision_model_version": "19", "revision_model_run_id": "abc", "intake_class": "4",
                      "revision_class": "2", "feature_snapshot_ts": "2026-11-01T12:00:00Z"}
         self.label = {**self.ids, "reviewed_at": "2026-11-01T12:01:00Z", "label_origin": "independent_synthetic_review",
                       "review_id": "test-only", "reference_acuity": "2"}
@@ -28,3 +29,8 @@ class IndependentRevisionLabels(unittest.TestCase):
                        [{**self.label, "vital_event_id": "other"}]):
             with self.subTest(labels=labels), self.assertRaises(ValueError):
                 evaluate([self.pair], labels)
+
+
+    def test_mismatched_model_lineage_fails(self):
+        with self.assertRaisesRegex(ValueError, "mismatched model lineage"):
+            evaluate([{**self.pair, "revision_model_run_id": "different"}], [])

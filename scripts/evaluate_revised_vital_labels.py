@@ -35,9 +35,10 @@ def evaluate(pairs, labels):
         identity = key(row)
         if identity in population:
             raise ValueError("Duplicate prediction pair")
-        version, run = row["model_version"].strip(), row["model_run_id"].strip()
-        if not version or not run:
-            raise ValueError("Missing compared model lineage")
+        version, run = row["revision_model_version"].strip(), row["revision_model_run_id"].strip()
+        intake_lineage = row["intake_model_version"].strip(), row["intake_model_run_id"].strip()
+        if not version or not run or intake_lineage != (version, run):
+            raise ValueError("Missing or mismatched model lineage")
         population[identity] = (version, run, timestamp(row["feature_snapshot_ts"]),
                                 acuity(row["intake_class"]), acuity(row["revision_class"]))
     groups = defaultdict(list)
@@ -71,10 +72,22 @@ def evaluate(pairs, labels):
             "unreviewed_events": len(population)-len(seen), "by_model": results}
 
 
+def csv_rows(stream, required):
+    reader = csv.DictReader(stream)
+    names = reader.fieldnames or []
+    if len(names) != len(set(names)) or not set(required).issubset(names):
+        raise ValueError("Missing or duplicate CSV column names")
+    return reader
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("synthetic_pairs")
     parser.add_argument("independent_reviews")
     args = parser.parse_args()
     with open(args.synthetic_pairs, newline="") as pairs, open(args.independent_reviews, newline="") as labels:
-        print(json.dumps(evaluate(csv.DictReader(pairs), csv.DictReader(labels)), indent=2, allow_nan=False))
+        scores = csv_rows(pairs, (*EVENT, "feature_snapshot_ts", "intake_class", "revision_class",
+                                 "intake_model_version", "intake_model_run_id",
+                                 "revision_model_version", "revision_model_run_id"))
+        reviews = csv_rows(labels, (*EVENT, "label_origin", "review_id", "reviewed_at", "reference_acuity"))
+        print(json.dumps(evaluate(scores, reviews), indent=2, allow_nan=False))
