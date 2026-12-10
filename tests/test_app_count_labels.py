@@ -1,0 +1,28 @@
+"""Execute the App count formatting contract offline without credentials."""
+import ast
+from pathlib import Path
+import unittest
+
+import numpy as np
+import pandas as pd
+
+APP = Path(__file__).resolve().parents[1] / "extensions/app/src/app.py"
+
+class CountLabels(unittest.TestCase):
+    def test_null_and_invalid_counts_are_not_reported_as_zero(self):
+        tree = ast.parse(APP.read_text(encoding="utf-8"))
+        node = next(item for item in tree.body
+                    if isinstance(item, ast.FunctionDef) and item.name == "count_label")
+        scope = {"pd": pd}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), "<count_label>", "exec"), scope)
+        label = scope["count_label"]
+        for value in (None, pd.NA, np.nan, np.inf, -1, 1.5, True, np.bool_(True), np.bool_(False), "invalid"):
+            with self.subTest(value=value):
+                self.assertEqual(label(value), "Unavailable")
+        self.assertEqual(label(0), "0")
+        self.assertEqual(label(np.int64(0)), "0")
+        self.assertEqual(label("0"), "0")
+        self.assertEqual(label(1234), "1,234")
+
+if __name__ == "__main__":
+    unittest.main()
