@@ -44,3 +44,5 @@ A committed replay can delete its own leftover staging directory after the prepa
 Returning-patient, duplicate-identity, out-of-order and capacity-pressure fixtures exercise this path without changing the normal scheduled cohorts. Seasonal and surge generation is deferred to a distinct synthetic scenario so the baseline model and forecast remain comparable.
 
 For synthetic operations review, the [hospital flow query](../sql/inspect_synthetic_hospital_flow.sql) reports admissions, completed encounters, median and 90th-percentile completed stays, and synthetic admission-to-triage latency by admission department. Longer forecast horizons remain deferred until there is independent evaluation coverage for them.
+
+Run the [local checkpoint fixture](../tests/integration/check_stream_checkpoint_compatibility.py) with PySpark 3.5 or later. It restarts the legacy query at the same disposable checkpoint, verifies the bounded profile on a fresh checkpoint, and checks equal-time sequence precedence.
