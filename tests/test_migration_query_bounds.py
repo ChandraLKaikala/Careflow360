@@ -44,6 +44,35 @@ class QueryBounds(unittest.TestCase):
             MODULE.read_query(cli, "fixture", "SELECT 1", clock=lambda: 0, pause=lambda _: None)
         self.assertTrue(calls[-1][-1].endswith("/cancel"))
 
+    def test_malformed_poll_response_cancels_last_known_unfinished_statement(self):
+        for response in ({}, {"status": {}}, {"status": None}, {"status": {"state": "UNKNOWN"}}):
+            with self.subTest(response=response):
+                calls = []
+
+                def cli(*args, **kwargs):
+                    calls.append(args)
+                    if len(calls) == 1:
+                        return {"statement_id": ID, "status": {"state": "RUNNING"}}
+                    return response
+
+                with self.assertRaisesRegex(RuntimeError, "Invalid verification statement status"):
+                    MODULE.read_query(cli, "fixture", "SELECT 1", clock=lambda: 0, pause=lambda _: None)
+                self.assertEqual(len(calls), 3)
+                self.assertEqual(calls[-1], ("api", "post", f"/api/2.0/sql/statements/{ID}/cancel"))
+
+    def test_terminal_failure_does_not_attempt_cancellation(self):
+        calls = []
+
+        def cli(*args, **kwargs):
+            calls.append(args)
+            if len(calls) == 1:
+                return {"statement_id": ID, "status": {"state": "RUNNING"}}
+            return {"status": {"state": "FAILED"}}
+
+        with self.assertRaisesRegex(RuntimeError, "did not succeed"):
+            MODULE.read_query(cli, "fixture", "SELECT 1", clock=lambda: 0, pause=lambda _: None)
+        self.assertEqual(len(calls), 2)
+
     def test_invalid_or_missing_result_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "Missing inline"):
             MODULE.read_query(lambda *a, **k: {"status": {"state": "SUCCEEDED"}}, "fixture", "SELECT 1")

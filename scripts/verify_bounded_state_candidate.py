@@ -43,12 +43,21 @@ def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, ti
         "wait_timeout": "15s",
         "on_wait_timeout": "CONTINUE",
     })
-    statement_id = response.get("statement_id")
-    state = response.get("status", {}).get("state")
-    pending = {"PENDING", "RUNNING"}
+    statement_id = response.get("statement_id") if isinstance(response, dict) else None
+    usable_id = isinstance(statement_id, str) and re.fullmatch(r"[0-9a-f-]{32,36}", statement_id)
+    terminal = {"SUCCEEDED", "FAILED", "CANCELED", "CLOSED"}
+    known = terminal | {"PENDING", "RUNNING"}
+    state = None
     try:
-        while state in pending:
-            if not isinstance(statement_id, str) or not re.fullmatch(r"[0-9a-f-]{32,36}", statement_id):
+        while True:
+            status = response.get("status") if isinstance(response, dict) else None
+            reported_state = status.get("state") if isinstance(status, dict) else None
+            if not isinstance(reported_state, str) or reported_state not in known:
+                raise RuntimeError("Invalid verification statement status")
+            state = reported_state
+            if state in terminal:
+                break
+            if not usable_id:
                 raise RuntimeError("Invalid verification statement identity")
             if clock() >= deadline:
                 raise TimeoutError("Read-only verification statement exceeded its polling budget")
@@ -56,7 +65,6 @@ def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, ti
             if clock() >= deadline:
                 raise TimeoutError("Read-only verification statement exceeded its polling budget")
             response = cli("api", "get", f"{endpoint}/{statement_id}")
-            state = response.get("status", {}).get("state")
         if state != "SUCCEEDED":
             raise RuntimeError("Read-only verification statement did not succeed")
         result = response.get("result", {}).get("data_array")
@@ -64,7 +72,7 @@ def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, ti
             raise RuntimeError("Missing inline verification rows")
         return result
     except Exception:
-        if state in pending and isinstance(statement_id, str) and re.fullmatch(r"[0-9a-f-]{32,36}", statement_id):
+        if usable_id and state not in terminal:
             try:
                 cli("api", "post", f"{endpoint}/{statement_id}/cancel", payload={})
             except Exception:
