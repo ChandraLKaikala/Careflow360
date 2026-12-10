@@ -121,7 +121,7 @@ class MaintenanceNotebookTests(unittest.TestCase):
 
 
 class MaintenanceExecutionTests(unittest.TestCase):
-    def run_maintenance(self, progress, files, event_log_failure=False, pending=0, consumers=True):
+    def run_maintenance(self, progress, files, event_log_failure=False, pending=0, consumers=True, pending_after=None):
         statements = []
 
         def sql(statement):
@@ -133,7 +133,8 @@ class MaintenanceExecutionTests(unittest.TestCase):
             if statement.startswith("DESCRIBE DETAIL"):
                 return SimpleNamespace(first=lambda: {"format": "delta", "numFiles": files})
             if "cloud_files_state(" in statement:
-                return SimpleNamespace(first=lambda: {"files": 12, "pending": pending})
+                observed = pending_after if pending_after is not None and sum("cloud_files_state(" in stmt for stmt in statements) > 4 else pending
+                return SimpleNamespace(first=lambda: {"files": 12, "pending": observed})
             return SimpleNamespace(collect=lambda: [])
 
         definitions = {"checkpoint_health", "permits_vacuum", "input_backlog", "maintain_tables"}
@@ -152,6 +153,31 @@ class MaintenanceExecutionTests(unittest.TestCase):
         scope["maintain_tables"]()
         return statements
 
+    def test_ambiguous_or_future_flow_evidence_is_not_counted(self):
+        statements = self.run_maintenance(None, 32)
+        query = next(stmt for stmt in statements if "event_log(" in stmt)
+        self.assertIn("HAVING count(*) = 1 AND max(tied) = 1", query)
+        self.assertIn("prior.tied = 1", query)
+        self.assertIn("completed_flow_heads", query)
+        self.assertIn("HAVING count(*) = 1 AND max(status) = 'COMPLETED'", query)
+        self.assertIn("AND timestamp <= current_timestamp()", query)
+        backlog = next(stmt for stmt in statements if "cloud_files_state(" in stmt)
+        self.assertIn("ingestion_state IS NULL OR ingestion_state <> 'INGESTED'", backlog)
+
+    def test_invalid_metadata_and_backlog_cannot_authorize_vacuum(self):
+        now = datetime.now(timezone.utc)
+        healthy = {"state": "COMPLETED", "latest_age_hours": 2,
+                   "latest_success": now, "prior_success": now - timedelta(days=1),
+                   "completed_flows": 1, "latest_error": None}
+        for invalid in (-1, True, 3.5):
+            with self.subTest(files=invalid), self.assertRaisesRegex(RuntimeError, "Delta file metadata"):
+                self.run_maintenance(healthy, invalid)
+        for invalid in (False, 0.0, 13):
+            self.assertFalse(any(stmt.startswith("VACUUM") for stmt in
+                                 self.run_maintenance(healthy, 32, pending=invalid)))
+        self.assertFalse(any(stmt.startswith("VACUUM") for stmt in
+                             self.run_maintenance(healthy, 32, pending_after=1)))
+
     def test_vacuum_uses_health_and_optimize_uses_file_threshold(self):
         now = datetime.now(timezone.utc)
         healthy = {
@@ -165,7 +191,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
         self.assertNotIn(f"OPTIMIZE {table}", self.run_maintenance(healthy, 31))
         statements = self.run_maintenance(healthy, 32)
         backlog = [statement for statement in statements if "cloud_files_state(" in statement]
-        self.assertEqual(len(backlog), 4)
+        self.assertEqual(len(backlog), 8)
         for statement in backlog:
             self.assertIn("files.file_count <> 1", statement)
             self.assertIn("state.receipt_count <> 1", statement)
