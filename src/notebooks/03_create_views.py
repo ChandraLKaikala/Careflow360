@@ -250,7 +250,7 @@ WITH capacities(department, capacity) AS (
 SELECT c.department, c.capacity, coalesce(s.admitted,0) AS admitted,
        coalesce(s.occupied_beds,0) AS occupied_beds,
        c.capacity - coalesce(s.occupied_beds,0) AS available_beds,
-       current_date()+1 AS forecast_date,
+       date_add(CAST(convert_timezone(current_timezone(), 'UTC', current_timestamp()) AS DATE), 1) AS forecast_date,
        coalesce(s.occupied_beds,0) AS forecast_occupied_beds
 FROM capacities c LEFT JOIN census s ON c.department=s.department
 """)
@@ -291,6 +291,7 @@ spark.sql(f"""CREATE TABLE IF NOT EXISTS {observed} (
 spark.sql(f"""MERGE INTO {observed} t USING (
  SELECT DATE '{capture_day}' AS snapshot_day, TIMESTAMP '{capture_time.isoformat()}' AS observed_at, department,
         occupied_beds,cast(capacity as bigint) AS capacity FROM {CATALOG}.{GOLD_SCHEMA}.department_capacity_forecast
+ WHERE CAST(convert_timezone(current_timezone(), 'UTC', current_timestamp()) AS DATE) = DATE '{capture_day}'
 ) s ON t.department=s.department AND t.snapshot_day=s.snapshot_day
 WHEN NOT MATCHED THEN INSERT *""")
 spark.sql(f"""CREATE TABLE IF NOT EXISTS {forecasts} (
