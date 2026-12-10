@@ -295,6 +295,7 @@ def train_candidate(champion_version):
             sk_model=pipeline,
             artifact_path="model",
             input_example=X_train.head(5),
+            serialization_format="cloudpickle",
         )
         run_id = run.info.run_id
 
