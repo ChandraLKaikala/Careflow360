@@ -667,7 +667,8 @@ def pending_landing_files(stream):
         return pending
     # Existing managed checkpoints may omit historical commit acknowledgements.
     # An observed Bronze source path also proves that file was accepted.
-    marker = f".*/events/{stream}/(.+)$"
+    # Keep the full relative path even when a nested directory repeats events/<stream>.
+    marker = f"^.*?{events_root}/{stream}/(.+)$"
     result = spark.sql(f"""
         WITH visible AS (
           SELECT regexp_extract(path, '{marker}', 1) AS relative_path
