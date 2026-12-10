@@ -79,5 +79,35 @@ class QueryBounds(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "identity"):
             MODULE.read_query(lambda *a, **k: {"statement_id": "../../wrong", "status": {"state": "RUNNING"}}, "fixture", "SELECT 1")
 
+    def test_invalid_polling_budget_does_not_submit(self):
+        for value in (0, -1, True, float("nan"), 301):
+            with self.assertRaises(ValueError):
+                MODULE.read_query(lambda *a, **k: self.fail("submitted"), "fixture", "SELECT 1", timeout=value)
+
+    def test_changed_statement_identity_cancels_original(self):
+        calls = []
+        def cli(*args, **kwargs):
+            calls.append(args)
+            if len(calls) == 1:
+                return {"statement_id": ID, "status": {"state": "RUNNING"}}
+            return {"statement_id": "b" * 32, "status": {"state": "SUCCEEDED"}, "result": {"data_array": [["1"]]}}
+        with self.assertRaisesRegex(RuntimeError, "identity changed"):
+            MODULE.read_query(cli, "fixture", "SELECT 1", clock=lambda: 0, pause=lambda _: None)
+        self.assertTrue(calls[-1][-1].endswith(ID + "/cancel"))
+
+    def test_partial_inline_result_is_not_accepted(self):
+        for result, manifest in (({"data_array": [["1"]], "next_chunk_index": 1}, {}),
+                                 ({"data_array": [["1"]]}, {"truncated": True}),
+                                 ({"data_array": [["1"]]}, {"total_row_count": 2}),
+                                 ({"data_array": [1]}, {})):
+            with self.assertRaisesRegex(RuntimeError, "Incomplete"):
+                MODULE.read_query(lambda *a, **k: {"status": {"state": "SUCCEEDED"}, "result": result, "manifest": manifest}, "fixture", "SELECT 1")
+
+    def test_counts_require_nonnegative_exact_integers_and_shape(self):
+        self.assertEqual(MODULE.checked_counts(["0", 2], ("a", "b")), {"a": 0, "b": 2})
+        for values in ([1], [True, 1], [-1, 1], [1.5, 1], ["1.5", 1], [None, 1]):
+            with self.assertRaises(RuntimeError):
+                MODULE.checked_counts(values, ("a", "b"))
+
 if __name__ == "__main__":
     unittest.main()
