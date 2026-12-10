@@ -14,6 +14,8 @@ The feature monitor compares seven recent days of scored intake encounters with 
 
 For rollback, restore a previously verified model version under the alias approval process. Keep the nullable intake lineage columns and nullable vital event ID. Use a writer that supports those columns if reverting other logic. An older exact-schema or timestamp-only revision writer is incompatible. Preserve the AUTO CDC checkpoint and previously appended rows. Notebook 11 optionally classifies 50 unseen synthetic complaint categories per invocation.
 
+The optional complaint-category enrichment refuses ambiguous or null target keys before invoking AI, selects at most 50 distinct nonempty generated complaint strings, and updates only to one of its six explicit labels. Unknown outputs remain unclassified. The daily core job does not depend on this manual enrichment.
+
 ## Model and forecast evidence
 
 The existing CareFlow360 workflow runs daily at 02:00 UTC. Its scoring task evaluates eligibility for training on Sundays UTC and on bootstrap. Databricks Jobs recorded the December 10, 2026 scheduled run as successful. Later scheduled runs require separate observation. The Jobs billing system table recorded 1.2571 DBUs for that scheduled run and 4.1633 DBUs across three CareFlow runs visible from December 1–10. The December 10 manual repair was absent from that billing query at check time.
@@ -41,6 +43,8 @@ The live prediction monitor uses a recent 7-day window and a preceding 21-day re
 The isolated synthetic reference and cohort had 1,400 and 600 heart-rate readings. The measured shift was −0.034 reference standard deviations under the common generator, and an injected +15 bpm shift measured +0.731. These checks exercise interpretation while live reference counts accumulate.
 
 ## Occupancy forecast backtest
+
+The optional admission-volume baseline now uses all observed flow hours, including hours with transfers/discharges but no admissions. It reports the six-hour coverage count and suppresses the estimate when any hour lacks flow evidence. This synthetic heuristic does not verify ingestion completeness.
 
 The [read-only persistence backtest](../sql/evaluate_occupancy_forecast.sql) reconstructs daily 02:00 UTC as-of census. It applies the 48-hour active-location window, counts distinct occupied beds, and scores each forecast against the next day's reconstructed census. It excludes pairs with no ADT activity in either input interval and uses deterministic event ordering for timestamp ties. The October 2–December 9, 2026 slice supplied 30 adjacent pairs and 180 department-day comparisons. The baseline produced MAE 3.14 beds, RMSE 7.30 beds, and signed forecast-minus-observed bias +1.10 beds. These are backtest results on synthetic history.
 
@@ -121,5 +125,7 @@ Encounter journey arrays expose the most recent 100 events in chronological orde
 The prospective evaluation excludes duplicated forecast keys, unavailable or out-of-range occupancy values, and alternative/persistence pairs that disagree on the actual observation or capacity. Its support counts reflect eligible matched pairs, not raw joined rows; investigate excluded rows before interpreting performance.
 
 The optional isolated temporal-check launcher tags the original production training notebook's exact SHA-256, consistent with the deployed model release identity. Its appended validation harness remains separate from the production scoring code. No temporal job was submitted for this change.
+
+The prospective error report requires the next-day target, a valid department, stored absolute error matching forecast minus observed magnitude, and a high-occupancy flag consistent with the observed 80% capacity threshold. Inconsistent stored rows are excluded from matched metrics; investigate their source instead of interpreting them as measured accuracy.
 
 The independent revised-vital sensitivity benchmark pairs each latest generated vital event with its original intake prediction by patient and encounter, not array position. It reports unmatched intake support and rejects ambiguous keys. It still provides no independent later-vital outcome accuracy.

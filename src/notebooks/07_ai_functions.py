@@ -43,21 +43,21 @@ for name in (flow_table, patient_table, complaint_table):
 # DBTITLE 1,Hourly admission volume (historical observations)
 hourly_volume = (
     spark.table(flow_table)
-    .filter(F.col("event_type") == F.lit("A01_ADMIT"))
     .groupBy("event_hour")
-    .agg(F.sum("event_count").alias("admissions"))
+    .agg(F.sum(F.when(F.col("event_type") == "A01_ADMIT", F.col("event_count"))
+               .otherwise(F.lit(0))).alias("admissions"))
     .select(F.col("event_hour").alias("ts"), "admissions")
     # Avoid a global sort before the temporary view: downstream display
     # explicitly orders its bounded results; SQL aggregations need no sort.
 )
 if hourly_volume.limit(1).count() == 0:
-    raise RuntimeError("No hourly admission records available. Run the pipeline first.")
+    raise RuntimeError("No hourly flow observations available. Run the pipeline first.")
 hourly_volume.createOrReplaceTempView("careflow_hourly_admissions")
 display(hourly_volume.orderBy(F.col("ts").desc()).limit(24))
 
 # COMMAND ----------
 
-# DBTITLE 1,12-hour moving-average *baseline* forecast (no AI endpoint required)
+# DBTITLE 1,6-hour moving-average *baseline* forecast (12-hour horizon) (no AI endpoint required)
 # This produces a clearly labeled heuristic forecast, not a clinical forecast.
 forecast = spark.sql("""
 WITH last_hour AS (
@@ -68,10 +68,11 @@ WITH last_hour AS (
                           INTERVAL 1 HOUR)) AS ts
   FROM last_hour
 ), baseline AS (
-  -- Zero-fill: an hour with no admissions has no row in the view, so a
-  -- plain AVG over observed hours overstates the baseline. LEFT JOIN the
-  -- complete hour series and treat missing hours as zero admissions.
-  SELECT ROUND(AVG(COALESCE(o.admissions, 0)), 2) AS estimated_admissions_per_hour
+  -- Zero admissions are observed only when another flow record establishes
+  -- coverage of that hour. Missing hours are not evidence of zero demand.
+  SELECT CASE WHEN COUNT(o.admissions) = 6
+              THEN ROUND(AVG(o.admissions), 2) END AS estimated_admissions_per_hour,
+         COUNT(o.admissions) AS observed_hours
   FROM window_hours w
   LEFT JOIN careflow_hourly_admissions o ON o.ts = w.ts
 ), future_hours AS (
@@ -80,7 +81,8 @@ WITH last_hour AS (
                           INTERVAL 1 HOUR)) AS forecast_hour
   FROM last_hour
 )
-SELECT f.forecast_hour, b.estimated_admissions_per_hour,
+SELECT f.forecast_hour, b.estimated_admissions_per_hour, b.observed_hours,
+       CASE WHEN b.observed_hours = 6 THEN 'covered' ELSE 'insufficient_observed_hours' END AS coverage_status,
        '6-hour observed moving-average baseline (synthetic demo)' AS method
 FROM future_hours f CROSS JOIN baseline b
 ORDER BY f.forecast_hour

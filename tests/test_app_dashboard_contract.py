@@ -38,6 +38,22 @@ class AppDashboardContracts(unittest.TestCase):
         self.assertEqual(settings.warehouse_id, self.env["DATABRICKS_WAREHOUSE_ID"])
         self.assertEqual(settings.patient_360_table, self.env["PATIENT_360_TABLE"])
 
+    def test_mixed_schema_and_table_roles_are_rejected(self):
+        env = {"DATABRICKS_WAREHOUSE_ID": "existing",
+               "COMMAND_CENTER_TABLE": "workspace.careflow360_gold.hospital_command_center",
+               "PATIENT_360_TABLE": "workspace.careflow360_gold.patient_360",
+               "ALERTS_TABLE": "workspace.careflow360_gold.live_alerts",
+               "FLOW_TABLE": "workspace.careflow360_gold.department_hourly"}
+        AppSettings.from_env(env)
+        for value in ("workspace.other.patient_360", "workspace.careflow360_gold.gold_patient_360",
+                      "workspace.careflow360_gold.department_hourly"):
+            with self.assertRaisesRegex(ValueError, "consistent CareFlow"):
+                AppSettings.from_env({**env, "PATIENT_360_TABLE": value})
+        unified = {key: value.replace("careflow360_gold.", "careflow360_dev.gold_")
+                   for key, value in env.items()}
+        AppSettings.from_env(unified)
+        AppSettings.from_env({key: value.upper() for key, value in env.items()})
+
     def test_missing_resource_binding_fails_closed(self):
         for key in self.env:
             with self.subTest(key=key):
@@ -82,6 +98,11 @@ class AppDashboardContracts(unittest.TestCase):
             "https://adb.example.com?query=1",
             "https://adb.example.com:444",
             "adb.example.com",
+            "https://attacker.example.com",
+            "https://dbc-123.cloud.databricks.com.example.com",
+            "https://cloud.databricks.com",
+            "https://127.0.0.1",
+            "https://-bad.cloud.databricks.com",
         ):
             with self.subTest(host=host):
                 with self.assertRaises(ValueError):
@@ -100,6 +121,14 @@ class AppDashboardContracts(unittest.TestCase):
         self.assertIn("LIMIT 100", queries.alerts)
         self.assertIn("GROUP BY", queries.alerts)
         self.assertIn("GROUP BY", queries.flow)
+
+    def test_recent_activity_excludes_future_hours(self):
+        settings = AppSettings("existing", "workspace.careflow360_gold.hospital_command_center",
+                               "workspace.careflow360_gold.patient_360", "workspace.careflow360_gold.live_alerts",
+                               "workspace.careflow360_gold.department_hourly")
+        queries = build_queries(settings)
+        self.assertIn("AND event_ts <= CURRENT_TIMESTAMP()", queries.alerts)
+        self.assertIn("AND event_hour <= DATE_TRUNC('HOUR', CURRENT_TIMESTAMP())", queries.flow)
 
     def test_limit_parameters_reject_out_of_range_and_noninteger_values(self):
         settings = AppSettings.from_env(self.env)

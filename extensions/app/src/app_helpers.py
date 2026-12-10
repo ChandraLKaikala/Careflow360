@@ -41,6 +41,12 @@ class AppSettings:
         tables = [env[name].strip() for name in names[1:]]
         if not all(_SAFE_TABLE.fullmatch(table) for table in tables):
             raise ValueError("Expected safe three-part Unity Catalog table names")
+        parts = [table.lower().split(".") for table in tables]
+        expected = ("hospital_command_center", "patient_360", "live_alerts", "department_hourly")
+        actual = tuple(part[2] for part in parts)
+        if (len({tuple(part[:2]) for part in parts}) != 1
+                or actual not in (expected, tuple("gold_" + name for name in expected))):
+            raise ValueError("Expected one consistent CareFlow Gold resource set")
         return cls(warehouse_id, *tables)
 
 
@@ -62,7 +68,12 @@ def warehouse_hostname(host: str) -> str:
         or parsed.fragment
     ):
         raise ValueError("Expected a plain HTTPS Databricks workspace URL")
-    return parsed.hostname
+    hostname = parsed.hostname
+    # App service-principal credentials must never be forwarded to an arbitrary
+    # HTTPS endpoint. Free Edition uses the Databricks cloud workspace domain.
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloud\.databricks\.com", hostname):
+        raise ValueError("Expected a Databricks Free Edition workspace hostname")
+    return hostname
 
 
 @dataclass(frozen=True)
@@ -105,6 +116,7 @@ def build_queries(
                    SUM(CASE WHEN fall_detected THEN 1 ELSE 0 END) AS fall_records
             FROM {settings.alerts_table}
             WHERE event_ts >= CURRENT_TIMESTAMP() - INTERVAL {lookback_days} DAYS
+              AND event_ts <= CURRENT_TIMESTAMP()
             GROUP BY DATE_TRUNC('HOUR', event_ts), source
             ORDER BY event_hour DESC, source ASC
             LIMIT {row_limit}
@@ -112,7 +124,8 @@ def build_queries(
         flow=f"""
             SELECT event_hour, event_type, SUM(event_count) AS events
             FROM {settings.flow_table}
-            WHERE event_hour >= CURRENT_TIMESTAMP() - INTERVAL {lookback_days} DAYS
+            WHERE event_hour >= DATE_TRUNC('HOUR', CURRENT_TIMESTAMP() - INTERVAL {lookback_days} DAYS)
+              AND event_hour <= DATE_TRUNC('HOUR', CURRENT_TIMESTAMP())
             GROUP BY event_hour, event_type
             ORDER BY event_hour DESC, event_type ASC
             LIMIT {row_limit}
