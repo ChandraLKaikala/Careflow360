@@ -51,7 +51,7 @@ queries = build_queries(settings, lookback_days=LOOKBACK_DAYS, row_limit=ROW_LIM
 
 def bounded_result(cursor, limit):
     columns = [column[0] for column in (cursor.description or [])]
-    if not columns or any(not isinstance(c, str) or not c.strip() for c in columns) or len(columns) != len(set(columns)):
+    if not columns or any(not isinstance(c, str) or not c.strip() for c in columns) or len(columns) != len({c.casefold() for c in columns}):
         raise RuntimeError("Unexpected dashboard result schema")
     rows = cursor.fetchmany(limit + 1)
     if len(rows) > limit or any(len(row) != len(columns) for row in rows):
@@ -73,8 +73,18 @@ def query(statement: str, server_hostname: str, warehouse_id: str) -> pd.DataFra
 
 
 def load_section(name: str, statement: str) -> pd.DataFrame | None:
+    expected = {
+        "Operational snapshot": {"active_patients", "ed_patients", "icu_patients",
+                                 "operational_alert_patients", "snapshot_ts"},
+        "Department census": {"department", "patients"},
+        "Alert activity": {"event_hour", "source", "alert_records", "fall_records"},
+        "ADT patient flow": {"event_hour", "event_type", "events"},
+    }
     try:
-        return query(statement, hostname, settings.warehouse_id)
+        frame = query(statement, hostname, settings.warehouse_id)
+        if set(frame.columns) != expected[name]:
+            raise RuntimeError("Unexpected aggregate dashboard schema")
+        return frame
     except Exception as exc:
         LOG.warning("Failed to load dashboard section %s (%s)", name, type(exc).__name__)
         st.warning(
@@ -102,7 +112,7 @@ def count_label(value: object) -> str:
 def valid_chart_counts(values):
     """Unknown, negative or fractional event counts cannot become chart zeros."""
     numeric = pd.to_numeric(values, errors="coerce")
-    invalid = numeric.isna() | (numeric < 0) | (numeric % 1 != 0)
+    invalid = numeric.isna() | (numeric < 0) | (numeric % 1 != 0) | values.map(pd.api.types.is_bool)
     return numeric.mask(invalid)
 
 
@@ -171,7 +181,8 @@ if census is not None:
 
 def hourly_chart_groups(data, group, count):
     keys = ["event_hour", group]
-    if data[[*keys, count]].isna().any().any() or data.duplicated(keys).any():
+    if (data[[*keys, count]].isna().any().any() or data.duplicated(keys).any()
+            or not data[group].map(lambda value: isinstance(value, str) and bool(value.strip())).all()):
         return None
     return data.pivot(index="event_hour", columns=group, values=count).sort_index()
 
