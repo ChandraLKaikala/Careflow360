@@ -273,7 +273,7 @@ def train_candidate(champion_version):
         )
         run_id = run.info.run_id
 
-        return register_verified_candidate(run_id, X_test, pred)
+        return release_candidate_or_keep_incumbent(champion_version, run_id, X_test, pred)
 
 
 def register_verified_candidate(run_id, X_test, pred):
@@ -287,6 +287,22 @@ def register_verified_candidate(run_id, X_test, pred):
         raise RuntimeError("Registered candidate predictions differ from the validated artifact")
     client.set_registered_model_alias(full_model_name, "Champion", registered.version)
     return exact
+
+def release_candidate_or_keep_incumbent(champion_version, run_id, X_test, predictions):
+    try:
+        return register_verified_candidate(run_id, X_test, predictions)
+    except (MlflowException, RuntimeError) as error:
+        if champion_version is None:
+            raise
+        observed = find_champion_version(client, full_model_name)
+        if (observed is None or observed.version != champion_version.version
+                or observed.run_id != champion_version.run_id or observed.status != "READY"):
+            raise
+        mlflow.set_tag("release_decision", "retained_champion_registry_unverified")
+        mlflow.set_tag("release_error_type", type(error).__name__)
+        print(f"Candidate registry verification failed. Using verified incumbent version {observed.version}.")
+        return observed
+
 
 client = MlflowClient()
 champion_version = find_champion_version(client, full_model_name)

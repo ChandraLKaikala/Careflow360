@@ -184,6 +184,34 @@ class ApprovedModelScoringTests(unittest.TestCase):
                           "alias must be set only after the release decision")
 
 
+class RegistryReleaseFallbackTests(unittest.TestCase):
+    def test_fallback_requires_exact_incumbent_to_remain_ready(self):
+        winner = types.SimpleNamespace(version="19", run_id="approved", status="READY")
+        prepared = {"observed": winner}
+        tags = {}
+
+        def fail_registration(*_args):
+            raise FakeMlflowException("artifact verification unavailable")
+
+        release = nodes_from_source(ML_PATH, {"release_candidate_or_keep_incumbent"}, {
+            "MlflowException": FakeMlflowException,
+            "register_verified_candidate": fail_registration,
+            "find_champion_version": lambda *_: prepared["observed"],
+            "mlflow": types.SimpleNamespace(set_tag=tags.__setitem__),
+            "client": object(),
+            "full_model_name": "catalog.schema.model",
+        })["release_candidate_or_keep_incumbent"]
+        self.assertIs(release(winner, "candidate", None, None), winner)
+        self.assertEqual(tags["release_decision"], "retained_champion_registry_unverified")
+        for observed in (None, types.SimpleNamespace(version="20", run_id="candidate", status="READY"),
+                         types.SimpleNamespace(version="19", run_id="approved", status="PENDING_REGISTRATION")):
+            prepared["observed"] = observed
+            with self.assertRaises(FakeMlflowException):
+                release(winner, "candidate", None, None)
+        with self.assertRaises(FakeMlflowException):
+            release(None, "candidate", None, None)
+
+
 class BedAllocatorTests(unittest.TestCase):
     def allocator(self, pools=None, preoccupied=()):
         scope = nodes_from_source(
