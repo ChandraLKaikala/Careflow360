@@ -6,6 +6,8 @@ Versioned the live hospital operations Genie configuration, aligned its joins wi
 
 ## [Unreleased]
 
+- Record the Databricks scoring job run on new intake and revised-vital predictions. Document the workspace restriction on reading pending model artifacts.
+
 - Lock App dependencies and run generated Delta install, migration, and rollback checks in CI.
 
 - Bound the daily CareFlow360 job and task durations and verify the active deadlines after deployment.
