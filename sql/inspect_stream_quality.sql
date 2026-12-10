@@ -32,3 +32,54 @@ ORDER BY timestamp DESC LIMIT 120;
 SELECT rejection_reason, count(*) AS records
 FROM workspace.careflow360.silver_triage_quarantine
 GROUP BY rejection_reason ORDER BY rejection_reason;
+
+-- Bounded 14-day diagnostic: identical duplicate IDs versus differing payloads.
+-- Ingestion metadata is intentionally excluded. This is not an all-time key guarantee.
+SELECT 'adt' AS stream, COUNT(*) AS repeated_ids,
+       COALESCE(COUNT_IF(payload_variants > 1), 0) AS conflicting_ids,
+       COALESCE(SUM(occurrences - 1), 0) AS extra_rows
+FROM (
+  SELECT event_id, COUNT(*) AS occurrences,
+         COUNT(DISTINCT STRUCT(event_id, patient_id, encounter_id, event_ts, event_type, department, bed_id, operation, source)) AS payload_variants
+  FROM workspace.careflow360.bronze_adt
+  WHERE _ingest_ts >= current_timestamp() - INTERVAL 14 DAYS
+    AND event_id IS NOT NULL
+  GROUP BY event_id HAVING COUNT(*) > 1
+)
+UNION ALL
+SELECT 'triage' AS stream, COUNT(*) AS repeated_ids,
+       COALESCE(COUNT_IF(payload_variants > 1), 0) AS conflicting_ids,
+       COALESCE(SUM(occurrences - 1), 0) AS extra_rows
+FROM (
+  SELECT event_id, COUNT(*) AS occurrences,
+         COUNT(DISTINCT STRUCT(event_id, patient_id, encounter_id, event_ts, arrival_mode, arrival_hour, arrival_day, age, sex, systolic_bp, diastolic_bp, heart_rate, respiratory_rate, temperature_c, spo2, gcs_total, pain_score, num_prior_visits, triage_acuity, source)) AS payload_variants
+  FROM workspace.careflow360.bronze_triage
+  WHERE _ingest_ts >= current_timestamp() - INTERVAL 14 DAYS
+    AND event_id IS NOT NULL
+  GROUP BY event_id HAVING COUNT(*) > 1
+)
+UNION ALL
+SELECT 'vitals' AS stream, COUNT(*) AS repeated_ids,
+       COALESCE(COUNT_IF(payload_variants > 1), 0) AS conflicting_ids,
+       COALESCE(SUM(occurrences - 1), 0) AS extra_rows
+FROM (
+  SELECT event_id, COUNT(*) AS occurrences,
+         COUNT(DISTINCT STRUCT(event_id, patient_id, encounter_id, event_ts, heart_rate, spo2, systolic_bp, diastolic_bp, temperature_c, respiratory_rate, fall_detected, source)) AS payload_variants
+  FROM workspace.careflow360.bronze_vitals
+  WHERE _ingest_ts >= current_timestamp() - INTERVAL 14 DAYS
+    AND event_id IS NOT NULL
+  GROUP BY event_id HAVING COUNT(*) > 1
+)
+UNION ALL
+SELECT 'chief_complaints' AS stream, COUNT(*) AS repeated_ids,
+       COALESCE(COUNT_IF(payload_variants > 1), 0) AS conflicting_ids,
+       COALESCE(SUM(occurrences - 1), 0) AS extra_rows
+FROM (
+  SELECT event_id, COUNT(*) AS occurrences,
+         COUNT(DISTINCT STRUCT(event_id, patient_id, encounter_id, event_ts, chief_complaint_raw, source)) AS payload_variants
+  FROM workspace.careflow360.bronze_chief_complaints
+  WHERE _ingest_ts >= current_timestamp() - INTERVAL 14 DAYS
+    AND event_id IS NOT NULL
+  GROUP BY event_id HAVING COUNT(*) > 1
+)
+ORDER BY stream;
