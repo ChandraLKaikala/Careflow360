@@ -178,9 +178,13 @@ def find_champion_version(registry_client, model_name, alias="Champion"):
         error_code = str(getattr(exc, "error_code", "") or "")
         if error_code in {"RESOURCE_DOES_NOT_EXIST", "RESOURCE_NOT_FOUND"}:
             return None
-        if error_code == "INVALID_PARAMETER_VALUE" and alias in str(exc):
-            # Some registry backends surface a missing alias this way.
-            return None
+        if error_code == "INVALID_PARAMETER_VALUE":
+            # Older registry implementations may report an explicitly missing alias
+            # as an invalid parameter. Other validation errors must stop bootstrap.
+            detail = str(exc).casefold().removeprefix("invalid_parameter_value:").strip().rstrip(".")
+            name = alias.casefold()
+            if detail in {f"no such alias: {name}", f"registered model alias '{name}' does not exist"}:
+                return None
         raise
 
 

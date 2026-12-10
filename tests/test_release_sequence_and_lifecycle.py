@@ -76,6 +76,18 @@ class ChampionLookupTests(unittest.TestCase):
             raise FakeMlflowException("No such alias: Champion", "INVALID_PARAMETER_VALUE")
         self.assertIsNone(self.lookup(raise_invalid)[0])
 
+    def test_only_explicit_missing_exact_alias_allows_bootstrap(self):
+        for message in ("Parameter validation failed for Champion", "No such alias: ChampionOld",
+                        "No such alias: Other", "Champion lookup has invalid model name"):
+            def invalid(message=message):
+                raise FakeMlflowException(message, "INVALID_PARAMETER_VALUE")
+            with self.subTest(message=message), self.assertRaises(FakeMlflowException):
+                self.lookup(invalid)
+        def missing():
+            raise FakeMlflowException("INVALID_PARAMETER_VALUE: Registered Model Alias 'champion' does not exist.",
+                                      "INVALID_PARAMETER_VALUE")
+        self.assertIsNone(self.lookup(missing)[0])
+
     def test_permission_and_service_errors_propagate(self):
         for code in ("PERMISSION_DENIED", "INVALID_STATE", "INTERNAL_ERROR"):
             def raise_registry(code=code):
