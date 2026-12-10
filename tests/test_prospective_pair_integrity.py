@@ -1,32 +1,63 @@
 """Prospective report must not inflate matched evidence through duplicate keys."""
+from datetime import date
+import re
 import sqlite3
 from pathlib import Path
 import unittest
 
 SQL = Path(__file__).resolve().parents[1] / "sql/evaluate_prospective_occupancy.sql"
 
+def evaluate(db, **params):
+    query = SQL.read_text().replace("workspace.careflow360_gold.", "")
+    query = query.replace("date_add(origin_day, 1)", "date(origin_day, '+1 day')")
+    query = query.replace("CAST(convert_timezone(current_timezone(), 'UTC', current_timestamp()) AS DATE)",
+                          "date('2026-12-10')")
+    query = re.sub(r"try_cast\((:\w+) AS DATE\)", r"date(\1)", query)
+    db.create_function("datediff", 2, lambda end, start:
+                       (date.fromisoformat(end) - date.fromisoformat(start)).days if end and start else None)
+    return db.execute(query, {"holdout_start": "2026-10-02", "holdout_end": "2026-12-09",
+                              "registered_on": "2026-10-01", **params}).fetchall()
+
+
 class ProspectivePairs(unittest.TestCase):
     def test_duplicate_and_disagreeing_actuals_are_excluded(self):
         with sqlite3.connect(":memory:") as db:
-            db.execute("""CREATE TABLE errors (
+            db.execute("""CREATE TABLE department_occupancy_errors (
                 origin_day text, target_day text, department text, method text,
                 high_occupancy int, absolute_error real, forecast_beds real,
                 actual_beds int, capacity int)""")
             rows = [
                 ("2026-10-01","2026-10-02","ICU","persistence",0,1,6,5,10),
-                ("2026-10-01","2026-10-02","ICU","alternative",0,2,7,5,10),
+                ("2026-10-01","2026-10-02","ICU","trailing_three_days",0,2,7,5,10),
                 ("2026-10-02","2026-10-03","ICU","persistence",0,1,6,5,10),
-                ("2026-10-02","2026-10-03","ICU","alternative",0,2,7,5,10),
-                ("2026-10-02","2026-10-03","ICU","alternative",0,2,7,5,10),
+                ("2026-10-02","2026-10-03","ICU","trailing_three_days",0,2,7,5,10),
+                ("2026-10-02","2026-10-03","ICU","trailing_three_days",0,2,7,5,10),
                 ("2026-10-03","2026-10-04","ICU","persistence",0,1,6,5,10),
-                ("2026-10-03","2026-10-04","ICU","alternative",0,2,8,6,10),
+                ("2026-10-03","2026-10-04","ICU","trailing_three_days",0,2,8,6,10),
             ]
-            db.executemany("INSERT INTO errors VALUES (?,?,?,?,?,?,?,?,?)", rows)
-            query = SQL.read_text().replace("workspace.careflow360_gold.department_occupancy_errors", "errors")
-            results = db.execute(query.replace("date_add(origin_day, 1)", "date(origin_day, '+1 day')")).fetchall()
-            alternative = next(row for row in results if row[1] == "alternative")
-            self.assertEqual(alternative[3], 1)
-            self.assertEqual(alternative[4:7], (2.0, 1.0, 2.0))
+            db.executemany("INSERT INTO department_occupancy_errors VALUES (?,?,?,?,?,?,?,?,?)", rows)
+            db.executemany("INSERT INTO department_occupancy_errors VALUES (?,?,?,?,?,?,?,?,?)", [
+                ("2026-10-01","2026-10-02","ICU","same_weekday",0,0,5,5,10),
+                ("2026-10-01","2026-10-02","ICU","unrecognized",0,0,5,5,10),
+                ("2026-09-30","2026-10-01","ICU","persistence",0,0,5,5,10),
+                ("2026-09-30","2026-10-01","ICU","trailing_three_days",0,0,5,5,10),
+            ])
+            results = evaluate(db)
+            self.assertEqual(results, [
+                ("ICU", "same_weekday", 0, 1, 0.0, 1.0, 0.0, "OBSERVED"),
+                ("ICU", "trailing_three_days", 0, 1, 2.0, 1.0, 2.0, "OBSERVED"),
+            ])
+            for params, expected in [
+                ({"registered_on": "2026-10-02"}, "INVALID_WINDOW"),
+                ({"holdout_start": "bad"}, "INVALID_WINDOW"),
+                ({"holdout_end": "2027-01-01"}, "INVALID_WINDOW"),
+                ({"holdout_end": "2026-12-11"}, "AWAITING_WINDOW_END"),
+                ({"holdout_start": "2026-10-05"}, "NO_ELIGIBLE_MATCHES"),
+            ]:
+                with self.subTest(params=params):
+                    self.assertEqual(evaluate(db, **params),
+                                     [(None, None, None, 0, None, None, None, expected)])
+
 
 if __name__ == "__main__":
     unittest.main()
