@@ -168,9 +168,9 @@ pipeline = Pipeline([
 
 #### 3. Batch Scoring (Free Edition Compatible)
 ```python
-# Score with the already-fitted/evaluated pipeline in memory —
-# no redundant mlflow.pyfunc.load_model registry download.
-predictions = pipeline.predict(features)
+# Pin daily inference to the recorded Champion version.
+approved_pipeline = mlflow.sklearn.load_model(f"models:/{full_model_name}/{approved_version}")
+predictions = approved_pipeline.predict(features)
 ```
 
 ---
