@@ -119,7 +119,7 @@
 # MAGIC Preprocessing (imputation + one-hot encoding) + model wrapped in a single Pipeline for reproducibility.
 # MAGIC
 # MAGIC #### MLflow + UC Model Registry
-# MAGIC `mlflow.set_experiment()` → `mlflow.sklearn.log_model()` → `mlflow.register_model()` → `set_registered_model_alias("Champion")`
+# MAGIC `mlflow.set_experiment()` → `mlflow.sklearn.log_model()` → compare candidate with incumbent → register accepted candidate → load exact UC version and reproduce holdout predictions → promote
 # MAGIC
 # MAGIC #### Batch Scoring (Free Edition Compatible)
 # MAGIC Load model via `mlflow.pyfunc.load_model("models:/name@Champion")` and predict — no serving endpoint needed.

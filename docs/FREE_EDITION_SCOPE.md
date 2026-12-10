@@ -31,7 +31,7 @@ This repository therefore:
 1. Uses serverless compute only.
 2. Uses seven dependent tasks, with at most two running in parallel; this fits the five-concurrent-task Free Edition limit.
 3. Uses one core Lakeflow pipeline.
-4. Trains a CPU Random Forest on at most 4,000 projected synthetic encounters; requires held-out improvement over the dummy baseline before registration/promotion. Scores unscored current patient-encounter pairs in memory and inserts only new predictions.
+4. Fits a CPU Random Forest on bootstrap and Sundays using at most 4,000 projected synthetic encounters. The candidate must clear the baseline and same-holdout incumbent comparison before registration. Exact-version artifact load and prediction verification precede alias changes. Daily intake inference records version, run and scoring time.
 5. Provides an optional, **manual** 2,000-row CPU comparison of Logistic Regression, Random Forest, Extra Trees and histogram gradient boosting against a majority-class baseline, using patient-disjoint train/validation/test groups; never automatically registers or promotes a candidate.
 6. Joins current Patient 360 vitals, complaints and location by both patient ID and encounter ID, avoiding contamination across revisits.
 7. Keeps the optional Streamlit App source separate from the scheduled bundle. The core job has no Lakebase, Genie or Model Serving dependency.

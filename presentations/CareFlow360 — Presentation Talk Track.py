@@ -16,7 +16,7 @@
 # MAGIC
 # MAGIC **[CareFlow360 — Complete Project Presentation, Cell 2]**
 # MAGIC
-# MAGIC "On December 10 the scheduled CareFlow run completed in 542 seconds. The dashboard queries six datasets. The registered triage model was evaluated on synthetic encounters. Show the actual MLflow run when discussing a metric."
+# MAGIC "On December 10 the scheduled CareFlow run completed in 542 seconds. The published dashboard originally queried six datasets. The registered triage model was evaluated on synthetic encounters. Show the actual MLflow run when discussing a metric."
 # MAGIC
 # MAGIC **[CareFlow360 — Complete Project Presentation, Cell 3]**
 # MAGIC
@@ -136,7 +136,7 @@
 # MAGIC
 # MAGIC **[04_train_triage_model, Cell 6]**
 # MAGIC
-# MAGIC "Cell 6 registers the model in Unity Catalog. We use `mlflow.register_model` with the run ID, then set the `Champion` alias using `MlflowClient.set_registered_model_alias`. The Champion alias means this is the production version — any downstream consumer loading `models:/workspace.careflow360.triage_acuity_model@Champion` gets this version."
+# MAGIC "A Sunday candidate must beat the majority baseline, improve on the incumbent and reproduce the holdout predictions after loading its exact registered artifact. Daily inference records version, run ID and score time. Review the synthetic holdout in MLflow."
 # MAGIC
 # MAGIC **[04_train_triage_model, Cell 7]**
 # MAGIC
@@ -166,7 +166,7 @@
 # MAGIC
 # MAGIC "The entire project is deployed using Declarative Automation Bundles, or DAB. The DAB configuration is split across YAML files: `01_uc.yml` defines the 4 Unity Catalog schemas, `02_pipeline.yml` defines the SDP pipeline, and `03_jobs.yml` defines the daily incremental job. The root `databricks.yml` ties it all together. This means the entire project — schemas, pipeline, job, volumes — can be deployed with a single `bundle deploy` command, making it fully reproducible."
 # MAGIC
-# MAGIC "The daily job runs at 2 AM UTC and now has six tasks. Task 1, `generate_daily_patients`, generates a random 50 to 150 new patients and writes JSON to the landing volume. Task 2, `refresh_pipeline`, triggers the SDP pipeline to process the new data through Bronze, Silver, and Gold — this is the long step, several minutes. Task 3, `create_presentation_views`, updates the sixteen views in the three presentation schemas. Task 4, `create_policy_docs`, keeps the six synthetic policy chunks fresh. Task 5, `train_ml_model`, retrains the RandomForest model with the growing dataset and writes fresh predictions. And Task 6, `validate_project`, runs the read-only acceptance gates — it checks the run's actual patient count from the manifest across Bronze, Silver, Gold Patient 360, and predictions. Total runtime is under ten minutes."
+# MAGIC "The seven-task job runs at 02:00 UTC. It generates events, refreshes Lakeflow and creates views. The scoring and policy tasks follow, then validation and conditional Delta maintenance."
 # MAGIC
 # MAGIC ---
 # MAGIC
@@ -182,7 +182,7 @@
 # MAGIC
 # MAGIC "Fix number 3: The MLflow experiment path defaults to a workspace directory called `careflow360` under the user's home folder, but that directory didn't exist. MLflow couldn't create the experiment. I created the missing directory."
 # MAGIC
-# MAGIC "After all three fixes, the job completed successfully — all 4 tasks passed in about 9 minutes total. The job has since grown to six tasks."
+# MAGIC "After all three fixes, the job completed successfully — all 4 tasks passed in about 9 minutes total. The current bound job has seven tasks."
 # MAGIC
 # MAGIC **[CareFlow360 — Complete Project Presentation, Cell 11]**
 # MAGIC

@@ -79,7 +79,7 @@ Generates run-scoped synthetic patient identifiers and append-only ADT, triage, 
 Kaggle integration was removed from the project; the pipeline runs fully on synthetic data from `01_generate_sample_data`. This section is kept only to preserve historical numbering.
 
 ## 03 · Create Views
-Creates 17 presentation views (4 bronze, 6 silver, 7 gold — including `triage_model_quality` for historical agreement and `triage_predictions_current` for current-encounter predictions) pointing to pipeline tables, and maintains the AI-classified `chief_complaint_categories` Gold table. Strips layer prefix for clean names. Runs as job task after pipeline refresh.
+Creates 19 presentation views (4 bronze, 6 silver, 9 gold — including `triage_model_quality` for historical agreement and `triage_predictions_current` for current-encounter predictions) pointing to pipeline tables, and initializes unseen synthetic complaints as unclassified; notebook 11 provides optional AI category enrichment. Strips layer prefix for clean names. Runs as job task after pipeline refresh.
 
 ## 04 · Train Triage ML Model
 RandomForest (96 trees, depth 12, up to 2 CPU workers). A deterministic historical-encounter sample is capped at 4,000 rows by default for Free Edition. Evaluation holds out complete patient IDs using GroupShuffleSplit and logs majority-class baselines, accuracy, balanced accuracy and macro-F1. The weekly or bootstrap fit compares on the same holdout, verifies the registered artifact, then promotes. The normal daily path runs inference from the exact Champion version. See [model operations](MODEL_OPERATIONS.md). Insert-only Delta MERGE adds predictions for previously unscored current `(patient_id, encounter_id)` pairs. No fixed accuracy is promised; inspect actual MLflow metrics.
@@ -104,7 +104,7 @@ Runs after validation. Weekly table inspection determines which tables to compac
 
 ## Verification scope
 
-- Source pipeline declares **15 materialized/streaming datasets**. The split-schema layout exposes **17 presentation views** and three additional physical Gold tables (predictions, policy chunks, chief-complaint categories).
+- Source pipeline declares **15 materialized/streaming datasets**. The split-schema layout provides layer views, model-monitoring views, and physical Gold tables for intake predictions, vital-revision history, policy chunks and complaint categories.
 - As checked on November 3, 2026, the live workspace contained **1,000 unique current patient IDs** and **1,000 current predictions**. (Earlier observation, November 1: 600 patients, 2,800 triage encounters, 5,609 ADT events.) These are historical observations, not perpetual row-count constants.
 - The standalone published dashboard is the **CareFlow360 Hospital Operations Dashboard**. See the [dashboard guide](DASHBOARD_GENIE.md) for its export and verification scope.
 - Patient growth and the MLflow model's holdout accuracy must be verified **after** the corrected code has actually been deployed to Databricks. GitHub CI passing is not that deployment.

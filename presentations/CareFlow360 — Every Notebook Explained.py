@@ -17,7 +17,7 @@
 # MAGIC | --- | --- | --- | --- |
 # MAGIC | 0 | `00_preflight` | `src/notebooks/` | UC schema + volume setup |
 # MAGIC | 1 | `01_generate_sample_data` | `src/notebooks/` | Synthetic patient data generator (random 50–150/run) |
-# MAGIC | 2 | `03_create_views` | `src/notebooks/` | Presentation layer views (17 views) |
+# MAGIC | 2 | `03_create_views` | `src/notebooks/` | Layer views, department capacity, forecast and journeys |
 # MAGIC | 3 | `04_train_triage_model` | `src/notebooks/` | ML training + MLflow + UC registration |
 # MAGIC | 4 | `05_create_policy_docs` | `src/notebooks/` | Policy document chunking for RAG |
 # MAGIC | 5 | `06_validate` | `src/notebooks/` | Runtime data validation |
