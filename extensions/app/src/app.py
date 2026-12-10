@@ -161,10 +161,17 @@ if census is not None:
         else:
             st.bar_chart(census.set_index("department")["patients"])
 
+def hourly_chart_groups(data, group, count):
+    keys = ["event_hour", group]
+    if data[[*keys, count]].isna().any().any() or data.duplicated(keys).any():
+        return None
+    return data.pivot(index="event_hour", columns=group, values=count).sort_index()
+
+
 left, right = st.columns(2)
 with left:
     st.subheader("Synthetic operational alerts")
-    st.caption(f"Latest {ROW_LIMIT} hourly/source groups in the past {LOOKBACK_DAYS} days; gaps are unknown, not zero.")
+    st.caption(f"Latest {ROW_LIMIT} hourly/source groups in the past {LOOKBACK_DAYS} days; gaps indicate unavailable observations.")
     alerts = load_section("Alert activity", queries.alerts)
     if alerts is not None:
         if alerts.empty:
@@ -177,10 +184,9 @@ with left:
             alerts["alert_records"] = valid_chart_counts(alerts["alert_records"])
             # The query caps groups, not complete hours. Plot the returned
             # source groups separately rather than claiming complete totals.
-            hourly = alerts.pivot(index="event_hour", columns="source",
-                                   values="alert_records").sort_index()
-            if alerts["alert_records"].isna().any() or alerts["event_hour"].isna().any():
-                st.warning("Alert groups contain unavailable counts or timestamps; chart withheld.")
+            hourly = hourly_chart_groups(alerts, "source", "alert_records")
+            if hourly is None:
+                st.warning("Alert groups contain missing or duplicate values. The chart is unavailable.")
             elif not hourly.empty:
                 st.line_chart(hourly)
             with st.expander("View aggregated alert records"):
@@ -188,7 +194,7 @@ with left:
 
 with right:
     st.subheader("ADT patient flow")
-    st.caption(f"Latest {ROW_LIMIT} hourly/event groups in the past {LOOKBACK_DAYS} days; gaps are unknown, not zero.")
+    st.caption(f"Latest {ROW_LIMIT} hourly/event groups in the past {LOOKBACK_DAYS} days; gaps indicate unavailable observations.")
     flow = load_section("ADT patient flow", queries.flow)
     if flow is not None:
         if flow.empty:
@@ -200,10 +206,9 @@ with right:
             )
             flow["events"] = valid_chart_counts(flow["events"])
             # Missing groups may have been truncated by the SQL limit.
-            hourly_flow = flow.pivot(index="event_hour", columns="event_type",
-                                     values="events").sort_index()
-            if flow["events"].isna().any() or flow["event_hour"].isna().any():
-                st.warning("Flow groups contain unavailable counts or timestamps; chart withheld.")
+            hourly_flow = hourly_chart_groups(flow, "event_type", "events")
+            if hourly_flow is None:
+                st.warning("Flow groups contain missing or duplicate values. The chart is unavailable.")
             elif not hourly_flow.empty:
                 st.bar_chart(hourly_flow)
             with st.expander("View aggregated flow records"):

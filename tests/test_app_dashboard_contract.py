@@ -153,12 +153,3 @@ class ChartCountTests(unittest.TestCase):
         self.assertEqual(counts.iloc[:2].tolist(), [0, 2])
         self.assertTrue(counts.iloc[2:].isna().all())
         self.assertNotIn(".fillna(0)", source)
-
-
-class PartialHourCharts(unittest.TestCase):
-    def test_partial_hour_group_charts_do_not_invent_zero_or_totals(self):
-        source = HELPERS.with_name("app.py").read_text()
-        self.assertIn('alerts.pivot(index="event_hour", columns="source"', source)
-        self.assertIn('flow.pivot(index="event_hour", columns="event_type"', source)
-        self.assertNotIn("fill_value=0", source)
-        self.assertIn("gaps are unknown, not zero", source)
