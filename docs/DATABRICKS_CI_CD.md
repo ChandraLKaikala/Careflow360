@@ -30,6 +30,18 @@ The existing job and pipeline are bound to `ci`. Run **CareFlow360 repository ch
 
 ## Free Edition and release checks
 
+The workflow checks reviewed action families, full commit pins, checkout options,
+and secret isolation. Deployment checks out the exact triggering commit. Static
+validation scans the triggering checkout and its reachable Git history.
+
+The saved plan rejects classic cluster and warehouse mutations. Resolved job
+configuration must preserve one concurrent run, positive task deadlines, unique
+serverless environments and unambiguous package pins. After deployment, read-only
+checks confirm resource IDs, the job task graph, retries, deadlines, queue, and
+schedule. Saved plan and configuration evidence rejects duplicate keys, nonfinite
+values, and oversized files. Schedule status reports unavailable evidence for
+duplicate run IDs or impossible timestamps.
+
 The workflow checks reachable Git history and the checkout for credentials
 with a checksum-pinned scanner. The deployment also verifies the
 Databricks CLI release checksum before it receives workspace credentials. Credential values, findings, and reports
