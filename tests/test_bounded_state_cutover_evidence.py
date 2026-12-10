@@ -179,8 +179,12 @@ class CutoverEvidenceTests(unittest.TestCase):
         second["verified_at"] = (now - timedelta(minutes=1)).isoformat()
         second["candidate_update_id"] = "33333333-3333-3333-3333-333333333333"
         commands = []
+        drift_target = "workspace.careflow360_silver.patient_location_history"
+        drift = None
+        consumer_reads = 0
 
         def response(command, **options):
+            nonlocal consumer_reads
             commands.append(command)
             if command[1:3] == ["jobs", "get"]:
                 value = {"job_id": 484367296292508, "settings": {"schedule": {"pause_status": "PAUSED"},
@@ -206,6 +210,8 @@ class CutoverEvidenceTests(unittest.TestCase):
                          "result": {"data_array": [["5"]]}}
             elif command[1:3] == ["grants", "get"]:
                 value = {}
+                if command[4] == drift_target and consumer_reads == 2 and drift == "grants":
+                    value = {"privilege_assignments": [{"principal":"different-principal","privileges":["SELECT"]}]}
             elif command[1:3] == ["tables", "get"]:
                 destination = command[3]
                 layer = "silver" if ".careflow360_silver." in destination else "gold"
@@ -216,6 +222,16 @@ class CutoverEvidenceTests(unittest.TestCase):
                 value = {"full_name": destination, "table_type": "VIEW", "table_id": f"id-{name}",
                          "owner": "synthetic-owner", "view_definition": definition,
                          "columns": [{"name": "event_id", "type_text": "string"}]}
+                if destination == drift_target:
+                    consumer_reads += 1
+                    if consumer_reads == 2 and drift == "owner":
+                        value["owner"] = "changed-owner"
+                    if consumer_reads == 2 and drift == "identity":
+                        value["table_id"] = "recreated-view"
+                    if consumer_reads == 2 and drift == "schema":
+                        value["columns"][0]["type_text"] = "bigint"
+                    if consumer_reads == 2 and drift == "definition":
+                        value["view_definition"] += "\n;"
             else:
                 self.fail(f"Unexpected or mutating command: {command}")
             return SimpleNamespace(stdout=json.dumps(value))
@@ -238,6 +254,16 @@ class CutoverEvidenceTests(unittest.TestCase):
             self.assertEqual(plan["rollback_order"], [item["view"] for item in reversed(plan["changes"])])
             self.assertTrue(all(item["rollback_sql"].endswith(item["before_definition"])
                                 for item in plan["changes"]))
+            self.assertEqual(consumer_reads, 2)
+            for drift in ("owner", "identity", "schema", "definition", "grants"):
+                with self.subTest(drift=drift):
+                    paths[2].unlink(missing_ok=True)
+                    consumer_reads = 0
+                    with (patch.object(sys, "argv", arguments),
+                          patch.object(cutover.subprocess, "run", side_effect=response),
+                          self.assertRaisesRegex(ValueError, "changed during preparation")):
+                        cutover.main()
+                    self.assertFalse(paths[2].exists())
         self.assertGreater(len(commands), 30)
 
 
