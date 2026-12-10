@@ -250,13 +250,21 @@ def resume_training_decision(champion_version, context):
     previous = client.search_runs(
         [experiment.experiment_id],
         f"tags.careflow_release_key = '{context['careflow_release_key']}' AND tags.careflow_registered_model = '{full_model_name}'",
-        order_by=["attributes.start_time DESC"], max_results=1,
+        order_by=["attributes.start_time DESC"], max_results=26,
     )
-    if previous:
-        last = previous[0]
-        decision = last.data.tags.get("release_decision")
-        if decision in {"promoted", "retained_champion_baseline", "retained_champion_holdout",
-                        "retained_champion_class_support", "retained_champion_class_recall"}:
+    # A later interrupted worker must not hide durable evidence from an earlier attempt.
+    if len(previous) > 25 or getattr(previous, "token", None):
+        raise RuntimeError("Too many matching training attempts for automatic release recovery")
+    completed_decisions = {"promoted", "retained_champion_baseline", "retained_champion_holdout",
+                           "retained_champion_class_support", "retained_champion_class_recall"}
+    durable = [attempt for attempt in previous
+               if attempt.data.tags.get("release_decision") in completed_decisions
+               or attempt.data.tags.get("verification_artifact") == "complete"]
+    if len(durable) > 1:
+        raise RuntimeError("Multiple training runs have durable evidence for the same release")
+    if durable:
+        last = durable[0]
+        if last.data.tags.get("release_decision") in completed_decisions:
             if champion_version is None:
                 raise RuntimeError("Completed release exists but the expected Champion alias is missing")
             return champion_version
@@ -268,8 +276,9 @@ def resume_training_decision(champion_version, context):
                 return release_candidate_or_keep_incumbent(
                     champion_version,last.info.run_id,pd.DataFrame(replay["rows"],columns=features),
                     replay["predictions"],original,replay["probabilities"],replay["classes"])
-        # A previous worker never finished fitting. A controlled retry may fit again;
-        # the single-concurrency bound job excludes concurrent scheduled attempts.
+    # A recorded active run can still be fitting. A second worker must not fit over it.
+    if any(attempt.info.status in {"RUNNING", "SCHEDULED"} for attempt in previous):
+        raise RuntimeError("A matching training attempt is still active; reconcile it before retrying")
     return None
 
 
