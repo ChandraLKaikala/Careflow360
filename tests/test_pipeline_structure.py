@@ -4,6 +4,8 @@ This verifies source contracts; it does NOT execute a Spark or Databricks pipeli
 """
 import ast
 import pathlib
+import re
+from types import SimpleNamespace
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -78,6 +80,38 @@ class CellAndPipelineTests(unittest.TestCase):
             "bronze_triage", "silver_triage", "silver_patient_location_history",
             "gold_patient_360", "gold_hospital_command_center", "gold_triage_training",
         }.issubset(declared))
+
+    def test_gold_external_bronze_source_requires_a_distinct_isolated_schema(self):
+        tree = ast.parse((PIPELINES / "03_gold.py").read_text(encoding="utf-8"))
+        configuration = []
+        for node in tree.body:
+            if isinstance(node, (ast.Assign, ast.If)):
+                configuration.append(node)
+            if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "BRONZE_ADT_SOURCE":
+                break
+        module = compile(ast.Module(body=configuration, type_ignores=[]), "gold_source_config", "exec")
+
+        def bronze_source(overrides):
+            scope = {"spark": SimpleNamespace(conf=overrides), "re": re}
+            exec(module, scope)
+            return scope["BRONZE_ADT_SOURCE"]
+
+        self.assertEqual(bronze_source({}), "bronze_adt")
+        isolated = {
+            "careflow.catalog": "test_catalog",
+            "careflow.schema": "careflow_probe_state_v2",
+            "careflow.streaming_state_profile": "isolated_v2",
+            "careflow.bronze_source_schema": "careflow360",
+        }
+        self.assertEqual(bronze_source(isolated), "test_catalog.careflow360.bronze_adt")
+        for key, value in (
+            ("careflow.schema", "careflow360"),
+            ("careflow.schema", "ordinary_schema"),
+            ("careflow.streaming_state_profile", "legacy"),
+            ("careflow.bronze_source_schema", "catalog.schema"),
+        ):
+            with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "fresh isolated v2"):
+                bronze_source({**isolated, key: value})
 
     def test_all_materialized_gold_views_have_unique_names(self):
         path = PIPELINES / "03_gold.py"
