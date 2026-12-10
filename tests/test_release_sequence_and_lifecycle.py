@@ -149,6 +149,7 @@ class ApprovedModelScoringTests(unittest.TestCase):
         candidate = types.SimpleNamespace(version="12", status="READY", run_id="abc")
         mlflow.register_model.return_value = candidate
         registry.get_model_version.return_value = candidate
+        registry.get_model_version_by_alias.return_value = candidate
         verified = mlflow.sklearn.load_model.return_value
         fn = nodes_from_source(ML_PATH, {"register_verified_candidate"}, {
             "client": registry, "mlflow": mlflow, "full_model_name": "cat.gold.demo",
@@ -193,6 +194,7 @@ class WeeklyReleaseManifestTests(unittest.TestCase):
         registry, tracking = Mock(), Mock()
         registry.search_model_versions.return_value = [trained]
         registry.get_model_version.return_value = trained
+        registry.get_model_version_by_alias.return_value = trained
         tracking.sklearn.load_model.return_value.predict.return_value = [2]
         methods = nodes_from_source(ML_PATH, {"find_registered_release", "register_verified_candidate"}, {
             "client": registry, "mlflow": tracking, "full_model_name": "cat.gold.demo",
@@ -207,6 +209,21 @@ class WeeklyReleaseManifestTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "different training manifest"):
             release("repaired", [0], [2], context)
         tracking.register_model.assert_not_called()
+
+    def test_mismatched_probability_outputs_cannot_move_alias(self):
+        from unittest.mock import Mock
+        registry, tracking = Mock(), Mock()
+        exact = types.SimpleNamespace(version="7",status="READY",run_id="r")
+        registry.get_model_version.return_value=tracking.register_model.return_value=exact
+        loaded=tracking.sklearn.load_model.return_value
+        loaded.predict.return_value=[1]
+        loaded.classes_=[1,2]
+        loaded.predict_proba.return_value=[[0.6,0.4]]
+        fn=nodes_from_source(ML_PATH, {"register_verified_candidate"},
+            {"mlflow":tracking,"client":registry,"full_model_name":"cat.g.m"})["register_verified_candidate"]
+        with self.assertRaisesRegex(RuntimeError,"probability"):
+            fn("r",[0],[1],probabilities=[[0.99,0.01]],classes=[1,2])
+        registry.set_registered_model_alias.assert_not_called()
 
     def test_pending_candidate_cannot_move_alias_or_create_another_version(self):
         from unittest.mock import Mock
@@ -238,12 +255,13 @@ class RegistryReleaseFallbackTests(unittest.TestCase):
         release = nodes_from_source(ML_PATH, {"release_candidate_or_keep_incumbent"}, {
             "MlflowException": FakeMlflowException,
             "register_verified_candidate": fail_registration,
+            "dbutils": types.SimpleNamespace(jobs=types.SimpleNamespace(taskValues=types.SimpleNamespace(set=lambda **kw:None))),
             "find_champion_version": lambda *_: prepared["observed"],
-            "mlflow": types.SimpleNamespace(set_tag=tags.__setitem__),
+            "mlflow": types.SimpleNamespace(set_tag=tags.__setitem__,sklearn=types.SimpleNamespace(load_model=lambda _: types.SimpleNamespace(feature_names_in_=["f"],predict=lambda frame: [1]))),
             "client": object(),
             "full_model_name": "catalog.schema.model",
         })["release_candidate_or_keep_incumbent"]
-        self.assertIs(release(winner, "candidate", None, None), winner)
+        self.assertIs(release(winner, "candidate", pd.DataFrame({"f":[0]}), None), winner)
         self.assertEqual(tags["release_decision"], "retained_champion_registry_unverified")
         for observed in (None, types.SimpleNamespace(version="20", run_id="candidate", status="READY"),
                          types.SimpleNamespace(version="19", run_id="approved", status="PENDING_REGISTRATION")):
@@ -428,3 +446,29 @@ class LoadOpenBedsRankingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class HistoricalIntakeDrainTests(unittest.TestCase):
+    def test_returning_patient_keeps_deferred_encounter_across_bounded_drains(self):
+        class Keys(set):
+            def select(self,*_): return self
+            def join(self,right,keys,how):
+                if how != "left_anti":
+                    raise AssertionError(how)
+                return Keys(self-right)
+        eligible=Keys({("A","first"),("B","first")})
+        current=Keys(eligible)
+        scored=Keys()
+        spark=types.SimpleNamespace(catalog=types.SimpleNamespace(tableExists=lambda _:True),table=lambda _:scored)
+        f=nodes_from_source(ML_PATH,{"remaining_intake_keys"},{"eligible_keys":eligible,
+            "current_keys":current,"prediction_table":"pred","spark":spark,
+            "encounter_keys":["patient_id","encounter_id"]})["remaining_intake_keys"]
+        scored.add(sorted(f())[0])  # budget of one; B's earlier visit was deferred
+        current.remove(("B","first"))
+        current.add(("B","second"))
+        eligible.add(("B","second"))
+        self.assertEqual(f(),{("B","first"),("B","second")})
+        while f():
+            scored.add(sorted(f())[0])
+        self.assertEqual(scored,eligible)
+        self.assertFalse(f())

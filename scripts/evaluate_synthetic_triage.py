@@ -2,6 +2,9 @@
 import argparse
 import ast
 import json
+import numpy as np
+from datetime import datetime, timezone
+from unittest.mock import patch
 import math
 import os
 import re
@@ -28,13 +31,19 @@ sys.path.insert(0, str(ROOT / "tests"))
 from test_end_to_end_contracts import FakeDbutils, FakeFs, FakeSpark, GENERATOR, event_rows, execute_code
 
 
-def cohort(name, size):
+def cohort(name, size, with_vitals=False):
     storage = FakeFs()
     settings = {"run_id": name, "num_patients": str(size), "num_batches": "5"}
-    execute_code(GENERATOR, FakeSpark(), FakeDbutils(settings, storage))
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            fixed = cls(2026, 11, 14, 9, 0, tzinfo=timezone.utc)
+            return fixed.astimezone(tz) if tz else fixed.replace(tzinfo=None)
+    with patch("datetime.datetime", FixedClock):
+        execute_code(GENERATOR, FakeSpark(), FakeDbutils(settings, storage))
     rows = pd.DataFrame(event_rows(storage, "triage"))
     rows["shock_index"] = rows["heart_rate"] / rows["systolic_bp"]
-    return rows
+    return (rows,pd.DataFrame(event_rows(storage,"vitals"))) if with_vitals else rows
 
 
 def production_contract(model_source=None):
@@ -97,7 +106,7 @@ def exercise_promotion(scope, client, name, log_model, candidate, baseline, X, p
 
     candidate_run = log_model(candidate)
     context = {"careflow_release_key": replay_key, "careflow_training_manifest": "validation"} if replay_key else None
-    checked = scope["register_verified_candidate"](candidate_run, X, predictions, context)
+    checked = scope["register_verified_candidate"](candidate_run, X, predictions, context,candidate.predict_proba(X),candidate.classes_)
     assert checked.run_id == candidate_run
     if context:
         reused = scope["register_verified_candidate"]("retry-without-new-model", X, predictions, context)
@@ -175,7 +184,7 @@ def evaluate(pinned_version, model_source=None, validation_id=None, experiment_p
     scope = production_contract(model_source)
     features = scope["features"]
     training = cohort("independent-eval-training-v1", 1400)
-    evaluation = cohort("independent-eval-unseen-v1", 600)
+    evaluation, vitals = cohort("independent-eval-unseen-v1", 600, with_vitals=True)
     assert not set(training.patient_id) & set(evaluation.patient_id)
     X_train, y_train = training[features], training["triage_acuity"]
     X, labels = evaluation[features], evaluation["triage_acuity"]
@@ -207,6 +216,32 @@ def evaluate(pinned_version, model_source=None, validation_id=None, experiment_p
         mlflow.set_registry_uri("databricks-uc")
         champion = mlflow.sklearn.load_model(f"models:/{model}/{pinned_version}")
         champion_predictions = champion.predict(X)
+        probs = champion.predict_proba(X)
+        confidence = probs.max(axis=1)
+        label_array = np.asarray(labels)
+        report["class4_prediction_counts"] = {int(k):int(v) for k,v in
+            pd.Series(champion_predictions[label_array==4]).value_counts().items()}
+        revised=evaluation.merge(vitals.sort_values(["event_ts","event_id"]).drop_duplicates(
+            ["patient_id","encounter_id"],keep="last"),on=["patient_id","encounter_id"],suffixes=("","_updated"))
+        for feature in ("heart_rate","spo2","systolic_bp","diastolic_bp","respiratory_rate","temperature_c"):
+            revised[feature]=revised[feature+"_updated"]
+        revised["shock_index"]=revised["heart_rate"]/revised["systolic_bp"]
+        revised_predictions=champion.predict(revised[features])
+        report["revised_vital_sensitivity"]={"encounters":len(revised),
+            "class_changed_fraction":float(np.mean(champion_predictions!=revised_predictions)),
+            "change_two_or_more_fraction":float(np.mean(abs(champion_predictions-revised_predictions)>=2)),
+            "independent_post_vital_outcome_labels":0}
+        second=cohort("independent-eval-second-seed",600)
+        report["second_seed_holdout"]=metrics(second.triage_acuity,champion.predict(second[features]))
+        report["independent_uncertainty"]={
+            "multiclass_brier":float(np.mean(np.sum((probs-(label_array[:,None]==champion.classes_[None,:]))**2,axis=1))),
+            "mean_confidence":float(confidence.mean()),
+            "ordinal_mae":float(np.mean(abs(champion_predictions-label_array))),
+            "two_or_more_class_errors":int(np.sum(abs(champion_predictions-label_array)>=2)),
+            "bins":[{"lower":lo/10,"count":int(mask.sum()),
+                     "confidence":float(confidence[mask].mean()),"accuracy":float(np.mean(champion_predictions[mask]==label_array[mask]))}
+                    for lo in range(10) if (mask:=((confidence>=lo/10)&(confidence<(lo+1)/10 if lo<9 else confidence<=1))).any()]}
+
         report["pinned_champion"] = {
             "version": before.version, "run_id": before.run_id,
             **metrics(labels, champion_predictions),

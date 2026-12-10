@@ -69,7 +69,7 @@ class FreeEditionAuditTests(unittest.TestCase):
             'pipeline.predict(pdf[features]).astype(int)', script
         )
         self.assertNotIn("mlflow.pyfunc.load_model(", script)
-        self.assertIn('.select("patient_id", "encounter_id", "triage_acuity", *features)', script)
+        self.assertIn('*encounter_keys, "triage_acuity", *features)', script)
         self.assertIn('"dummy_balanced_accuracy"', script)
 
     def test_generator_caps_large_interactive_workloads_before_writing(self):

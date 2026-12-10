@@ -222,6 +222,27 @@
           }
         ]
       }
+    },
+    {
+      "name": "v19_independent_recall",
+      "displayName": "Champion v19 · independent synthetic intake recall by class (600 encounters)",
+      "config": {
+        "source": "SELECT label,correct,observed FROM VALUES (1, 34, 34), (2, 88, 89), (3, 175, 188), (4, 104, 177), (5, 108, 112) AS independent(label,correct,observed)",
+        "version": "1.1",
+        "dimensions": [
+          {
+            "name": "label",
+            "expr": "label"
+          }
+        ],
+        "measures": [
+          {
+            "name": "recall_pct",
+            "expr": "100.0*SUM(correct)/SUM(observed)"
+          }
+        ],
+        "comment": "Fixed synthetic cohort independent-eval-unseen-v1, UTC 2026-11-14, version 19. Recorded from scripts/evaluate_synthetic_triage.py."
+      }
     }
   ],
   "pages": [
@@ -1134,6 +1155,63 @@
           "position": {
             "x": 0,
             "y": 20,
+            "width": 12,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "v19_independent_recall",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "v19_independent_recall",
+                  "fields": [
+                    {
+                      "name": "label",
+                      "expression": "`label`"
+                    },
+                    {
+                      "name": "measure(recall_pct)",
+                      "expression": "MEASURE(`recall_pct`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Champion v19 · independent synthetic intake recall by class (600 encounters)"
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "label",
+                  "displayName": "Synthetic intake class",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(recall_pct)",
+                  "displayName": "Recall (%)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 24,
             "width": 12,
             "height": 4
           }

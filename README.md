@@ -152,3 +152,5 @@ For detailed changes, see [CHANGELOG.md](CHANGELOG.md)
 ## GitHub Actions deployment
 
 See the [Databricks deployment runbook](docs/DATABRICKS_CI_CD.md) for bundle adoption and automated deployment from `main`.
+
+The synthetic scoring backlog includes historical encounters that have left Patient 360. Weekly release decisions and prospective occupancy forecast errors are retained for repeatable evaluation. See [model operations and independent cohort results](docs/MODEL_OPERATIONS.md).

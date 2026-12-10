@@ -1,6 +1,6 @@
 # Databricks notebook source
 # /// script
-# dependencies = ["mlflow-skinny[databricks]==3.18.1", "databricks-sdk==0.174.0"]
+# dependencies = ["mlflow-skinny[databricks]==3.18.1", "databricks-sdk==0.174.0", "scikit-learn==1.7.2"]
 # [tool.databricks.environment]
 # environment_version = "6"
 # ///
@@ -11,6 +11,8 @@
 # COMMAND ----------
 
 import hashlib
+import json
+import numpy as np
 import os
 import re
 from datetime import datetime, timedelta, timezone
@@ -21,6 +23,7 @@ import mlflow.sklearn
 import pandas as pd
 from mlflow.exceptions import MlflowException
 from mlflow.tracking import MlflowClient
+from pyspark.sql.window import Window
 from pyspark.sql import functions as F
 from sklearn.compose import ColumnTransformer
 from sklearn.dummy import DummyClassifier
@@ -46,6 +49,7 @@ def widget(name, default):
 
 catalog = widget("catalog", spark.sql("SELECT current_catalog() AS c").first()["c"])
 schema = widget("schema", "careflow360_gold")
+model_code_revision = widget("model_code_revision", "interactive-unversioned")
 experiment_path = widget("experiment_path", f"/Workspace/Users/{spark.sql('SELECT current_user() AS u').first()['u']}/careflow360/triage_experiment")
 model_name = widget("model_name", "triage_acuity_model")
 pipeline_schema = widget("pipeline_schema", schema.removesuffix("_gold"))
@@ -97,11 +101,20 @@ numeric = [
 categorical = ["arrival_mode", "arrival_day", "sex"]
 features = numeric + categorical
 
-df = (
-    spark.table(source_table)
-    .select("patient_id", "encounter_id", "triage_acuity", *features)
-    .dropna(subset=["triage_acuity", "patient_id", "encounter_id"])
+encounter_keys = ["patient_id", "encounter_id"]
+# Silver retains intake facts for superseded encounters. An insert-only prediction
+# consumes one durable encounter key even if Patient 360 has advanced to a revisit.
+intake_order = Window.partitionBy(*encounter_keys).orderBy("event_ts", "event_id")
+intake_facts = (
+    spark.table(f"{catalog}.{pipeline_schema}.silver_triage")
+    .dropna(subset=["patient_id", "encounter_id", "event_ts", "triage_acuity"])
+    .withColumn("_rank", F.row_number().over(intake_order))
+    .where(F.col("_rank") == 1)
+    .select(*encounter_keys, F.col("event_ts").alias("triage_ts"), "triage_acuity", *features)
 )
+# Freeze the fit on the processing cutoff and retain the exact selected cohort digest.
+df = intake_facts.where(F.col("triage_ts") <= F.lit(attempt_time)).select(
+    *encounter_keys, "triage_acuity", *features)
 # A deterministic, quota-bounded sample prevents the pandas driver from
 # exhausting Free Edition as the number of synthetic encounters grows.
 # xxhash64 balances old and new patient encounters; do not use an unseeded
@@ -145,7 +158,7 @@ def beats_majority_baseline(results):
 
 # COMMAND ----------
 
-mlflow.set_experiment(experiment_path)
+experiment = mlflow.set_experiment(experiment_path)
 mlflow.set_registry_uri("databricks-uc")
 
 def find_champion_version(registry_client, model_name, alias="Champion"):
@@ -190,8 +203,7 @@ def candidate_wins_same_holdout(candidate_metrics, champion_metrics):
     return (
         candidate_metrics["f1_macro"] >= champion_metrics["f1_macro"]
         and candidate_metrics["balanced_accuracy"] >= champion_metrics["balanced_accuracy"]
-        and (candidate_metrics["f1_macro"] > champion_metrics["f1_macro"]
-             or candidate_metrics["balanced_accuracy"] > champion_metrics["balanced_accuracy"])
+        and max(candidate_metrics[k] - champion_metrics[k] for k in ("f1_macro","balanced_accuracy")) >= 0.005
     )
 
 
@@ -239,7 +251,35 @@ def train_candidate(champion_version):
     pipeline = Pipeline([("preprocessor", preprocessor), ("model", model)])
 
 
-    with mlflow.start_run(run_name="careflow360-random-forest") as run:
+    context = training_release_manifest(pdf, pipeline, mode, attempt_time)
+    context["careflow_feature_schema"] = ",".join(features)
+    context["careflow_training_cutoff"] = attempt_time.isoformat()
+    context["careflow_train_cohort"] = hashlib.sha256("|".join(sorted(train_groups)).encode()).hexdigest()
+    context["careflow_test_cohort"] = hashlib.sha256("|".join(sorted(test_groups)).encode()).hexdigest()
+    context["careflow_model_code_revision"] = model_code_revision
+    previous = client.search_runs(
+        [experiment.experiment_id],
+        f"tags.careflow_release_key = '{context['careflow_release_key']}'",
+        order_by=["attributes.start_time DESC"], max_results=1,
+    )
+    if previous:
+        last = previous[0]
+        decision = last.data.tags.get("release_decision")
+        if decision in {"promoted", "retained_champion_baseline", "retained_champion_holdout"}:
+            if champion_version is None:
+                raise RuntimeError("Completed release exists but the expected Champion alias is missing")
+            return champion_version
+        if last.data.tags.get("verification_artifact") == "complete":
+            # Restore the original verified cohort, even if new inputs have arrived.
+            replay = mlflow.artifacts.load_dict(f"runs:/{last.info.run_id}/release_verification.json")
+            original = {key: value for key,value in last.data.tags.items() if key.startswith("careflow_")}
+            with mlflow.start_run(run_id=last.info.run_id):
+                return release_candidate_or_keep_incumbent(
+                    champion_version,last.info.run_id,pd.DataFrame(replay["rows"],columns=features),
+                    replay["predictions"],original,replay["probabilities"],replay["classes"])
+        # A previous worker never finished fitting. A controlled retry may fit again;
+        # the single-concurrency bound job excludes concurrent scheduled attempts.
+    with mlflow.start_run(run_name="careflow360-random-forest", tags=context) as run:
         pipeline.fit(X_train, y_train)
         pred = pipeline.predict(X_test)
 
@@ -273,8 +313,27 @@ def train_candidate(champion_version):
             "clinical_use": "prohibited_demo_only",
             "release_gate": "majority_baseline_then_same_holdout_champion_comparison",
         })
+        probabilities = pipeline.predict_proba(X_test)
+        confidence = probabilities.max(axis=1)
+        outcomes = np.asarray(y_test)
+        truth = outcomes[:,None] == pipeline.classes_[None,:]
+        metrics["multiclass_brier"] = float(np.mean(np.sum((probabilities-truth)**2,axis=1)))
+        metrics["ordinal_absolute_error"] = float(np.mean(np.abs(pred-outcomes)))
+        metrics["ordinal_errors_two_or_more"] = float(np.mean(np.abs(pred-outcomes)>=2))
+        metrics["mean_max_probability"] = float(confidence.mean())
+        reliability = []
+        for start in range(0,100,10):
+            mask = (confidence >= start/100) & (confidence < (start+10)/100 if start<90 else confidence<=1)
+            if mask.any():
+                reliability.append({"bin_lower":start/100,"n":int(mask.sum()),
+                                    "mean_confidence":float(confidence[mask].mean()),
+                                    "accuracy":float((pred[mask]==outcomes[mask]).mean())})
+        mlflow.log_dict({"bins": reliability}, "holdout_reliability.json")
+        for cls in sorted(set(outcomes)):
+            mask = outcomes==cls
+            metrics[f"class_{cls}_support"] = int(mask.sum())
+            metrics[f"class_{cls}_recall"] = float((pred[mask]==cls).mean())
         mlflow.log_metrics(metrics)
-        context = training_release_manifest(pdf, pipeline, mode, attempt_time)
         mlflow.log_dict(context, "training_release_manifest.json")
         mlflow.log_dict(training_feature_reference(X_train), "training_feature_reference.json")
         mlflow.set_tags(context)
@@ -299,7 +358,13 @@ def train_candidate(champion_version):
         )
         run_id = run.info.run_id
 
-        return release_candidate_or_keep_incumbent(champion_version, run_id, X_test, pred, context)
+        classes = pipeline.classes_.tolist()
+        mlflow.log_dict({"rows": json.loads(X_test.to_json(orient="records")),
+                         "predictions": pred.tolist(), "probabilities": probabilities.tolist(),
+                         "classes": classes}, "release_verification.json")
+        mlflow.set_tag("verification_artifact", "complete")
+        return release_candidate_or_keep_incumbent(champion_version, run_id, X_test, pred, context,
+                                                   probabilities, classes)
 
 
 def training_release_manifest(sample, pipeline, mode, attempt_time):
@@ -352,11 +417,17 @@ def find_registered_release(release_context):
     return matches[0] if matches else None
 
 
-def register_verified_candidate(run_id, X_test, pred, release_context=None):
+def register_verified_candidate(run_id, X_test, pred, release_context=None, probabilities=None, classes=None):
+    import numpy as np
     registered = find_registered_release(release_context) if release_context else None
     if registered is None:
         kwargs = {"tags": release_context} if release_context else {}
-        registered = mlflow.register_model(f"runs:/{run_id}/model", full_model_name, **kwargs)
+        try:
+            registered = mlflow.register_model(f"runs:/{run_id}/model", full_model_name, **kwargs)
+        except MlflowException:
+            registered = find_registered_release(release_context) if release_context else None
+            if registered is None:
+                raise
         expected_run_id = run_id
     else:
         expected_run_id = registered.run_id
@@ -364,18 +435,41 @@ def register_verified_candidate(run_id, X_test, pred, release_context=None):
             raise RuntimeError("Existing release is missing its originating run")
     # Read back the exact Unity Catalog artifact before changing the alias.
     exact = client.get_model_version(full_model_name, registered.version)
+    if exact.status == "PENDING_REGISTRATION" and release_context:
+        import time
+        for delay in (2, 4, 8):
+            time.sleep(delay)
+            exact = client.get_model_version(full_model_name, registered.version)
+            if exact.status != "PENDING_REGISTRATION":
+                break
     if exact.status != "READY" or exact.run_id != expected_run_id:
         raise RuntimeError("Registered artifact has unexpected readiness or run lineage")
     verified = mlflow.sklearn.load_model(f"models:/{full_model_name}/{registered.version}")
     if list(verified.predict(X_test)) != list(pred):
         raise RuntimeError("Registered candidate predictions differ from the validated artifact")
-    client.set_registered_model_alias(full_model_name, "Champion", registered.version)
+    if probabilities is not None:
+        if list(verified.classes_) != list(classes) or not np.allclose(
+            verified.predict_proba(X_test), probabilities, rtol=1e-9, atol=1e-12):
+            raise RuntimeError("Registered candidate probability outputs differ")
+    try:
+        client.set_registered_model_alias(full_model_name, "Champion", registered.version)
+    except MlflowException:
+        # An acknowledgement may have been lost after the server applied the write.
+        observed = client.get_model_version_by_alias(full_model_name, "Champion")
+        if observed.version != exact.version or observed.run_id != expected_run_id:
+            raise
+    observed = client.get_model_version_by_alias(full_model_name, "Champion")
+    if observed.version != exact.version or observed.run_id != expected_run_id:
+        raise RuntimeError("Champion alias readback does not match verified candidate")
     return exact
 
-def release_candidate_or_keep_incumbent(champion_version, run_id, X_test, predictions, release_context=None):
+def release_candidate_or_keep_incumbent(champion_version, run_id, X_test, predictions, release_context=None, probabilities=None, classes=None):
     try:
         if release_context:
-            return register_verified_candidate(run_id, X_test, predictions, release_context)
+            candidate = register_verified_candidate(run_id, X_test, predictions, release_context, probabilities, classes)
+            mlflow.set_tag("release_decision","promoted")
+            mlflow.set_tag("registered_model_version",str(candidate.version))
+            return candidate
         return register_verified_candidate(run_id, X_test, predictions)
     except (MlflowException, RuntimeError) as error:
         if champion_version is None:
@@ -384,8 +478,13 @@ def release_candidate_or_keep_incumbent(champion_version, run_id, X_test, predic
         if (observed is None or observed.version != champion_version.version
                 or observed.run_id != champion_version.run_id or observed.status != "READY"):
             raise
+        incumbent = mlflow.sklearn.load_model(f"models:/{full_model_name}/{observed.version}")
+        if list(incumbent.feature_names_in_) != list(X_test.columns):
+            raise RuntimeError("Incumbent model input schema differs from candidate cohort")
+        incumbent.predict(X_test.head(1))
         mlflow.set_tag("release_decision", "retained_champion_registry_unverified")
         mlflow.set_tag("release_error_type", type(error).__name__)
+        dbutils.jobs.taskValues.set(key="model_release_health",value="INCUMBENT_FALLBACK")
         print(f"Candidate registry verification failed. Using verified incumbent version {observed.version}.")
         return observed
 
@@ -404,6 +503,8 @@ approved_run_id = champion_version.run_id
 if not approved_run_id:
     raise RuntimeError("Champion is missing its originating MLflow run ID")
 approved_pipeline = mlflow.sklearn.load_model(f"models:/{full_model_name}/{approved_version}")
+if list(approved_pipeline.feature_names_in_) != features:
+    raise RuntimeError("Approved artifact does not match the daily inference feature contract")
 
 # Batch scoring stores one prediction per *current encounter* — keyed by
 # (patient_id, encounter_id) — while the full append-only history is kept:
@@ -423,8 +524,9 @@ def ensure_current_patient_coverage(scored, pair_count):
         raise RuntimeError("Scoring rows contain duplicate current patient encounters")
 
 
-encounter_keys = ["patient_id", "encounter_id"]
-current_keys = spark.table(current_patient_table).select(*encounter_keys, "triage_ts")
+eligible_keys = intake_facts.select(*encounter_keys,"triage_ts")
+current_keys = spark.table(current_patient_table).select(*encounter_keys)
+
 def select_intake_keys(pending, replay_id, batch_size):
     priority = (
         F.col("patient_id").startswith(f"P{replay_id}-").desc()
@@ -435,7 +537,8 @@ def select_intake_keys(pending, replay_id, batch_size):
 
 if spark.catalog.tableExists(prediction_table):
     existing_columns = set(spark.table(prediction_table).columns)
-    lineage = {"model_version": "STRING", "model_run_id": "STRING", "scored_at": "TIMESTAMP"}
+    lineage = {"model_version": "STRING", "model_run_id": "STRING", "scored_at": "TIMESTAMP",
+               "feature_snapshot_ts": "TIMESTAMP", "raw_max_probability": "DOUBLE"}
     additions = [f"{k} {v}" for k, v in lineage.items() if k not in existing_columns]
     if additions:
         spark.sql(f"ALTER TABLE {prediction_table} ADD COLUMNS ({', '.join(additions)})")
@@ -443,14 +546,16 @@ if spark.catalog.tableExists(prediction_table):
 
 def remaining_intake_keys():
     if spark.catalog.tableExists(prediction_table):
-        return current_keys.join(
+        return eligible_keys.join(
             spark.table(prediction_table).select(*encounter_keys),
             encounter_keys, "left_anti",
         )
-    return current_keys
+    return eligible_keys
 
 
 def lineage_predictions(pdf):
+    # Raw forest probabilities have not been calibrated on real clinical data.
+    pdf["raw_max_probability"] = approved_pipeline.predict_proba(pdf[features]).max(axis=1)
     pdf["predicted_triage_acuity"] = approved_pipeline.predict(pdf[features]).astype(int)
     return (
         spark.createDataFrame(pdf)
@@ -500,8 +605,8 @@ for batch_index in range(max_scoring_batches):
     selected = select_intake_keys(remaining_intake_keys(), replay_run_id, max_local_rows).select(*encounter_keys)
     new_encounter_count = selected.count()
     if new_encounter_count:
-        score_src = df.join(selected, encounter_keys, "inner")
-        score_pdf = score_src.select(*encounter_keys, *features).limit(max_local_rows + 1).toPandas()
+        score_src = intake_facts.join(selected, encounter_keys, "inner")
+        score_pdf = score_src.select(*encounter_keys, F.col("triage_ts").alias("feature_snapshot_ts"), *features).limit(max_local_rows + 1).toPandas()
         ensure_current_patient_coverage(score_pdf, new_encounter_count)
         write_mode = insert_new_patient_predictions(spark, prediction_table, lineage_predictions(score_pdf))
         intake_scored += new_encounter_count
@@ -512,7 +617,11 @@ for batch_index in range(max_scoring_batches):
 remaining = remaining_intake_keys()
 if replay_run_id and remaining.where(F.col("patient_id").startswith(f"P{replay_run_id}-")).limit(1).count():
     raise RuntimeError("The scheduled replay cohort still has unscored current encounters")
-has_backlog = not remaining.limit(1).isEmpty()
+historical_pending = remaining.count()
+current_pending = remaining.join(current_keys, encounter_keys, "left_semi").count()
+dbutils.jobs.taskValues.set(key="historical_intake_pending", value=historical_pending)
+dbutils.jobs.taskValues.set(key="current_intake_pending", value=current_pending)
+has_backlog = historical_pending > 0
 print(f"Intake predictions written: {intake_scored}; older backlog remains: {has_backlog}")
 dbutils.jobs.taskValues.set(key="intake_backlog", value=str(has_backlog).lower())
 
@@ -529,8 +638,8 @@ spark.sql(
               p.predicted_triage_acuity,
               t.triage_acuity AS actual_triage_acuity,
               CAST(p.predicted_triage_acuity = t.triage_acuity AS INT) AS correct
-    FROM {catalog}.{schema}.triage_predictions p
-    JOIN {catalog}.{schema}.triage_training t
+    FROM {prediction_table} p
+    JOIN {source_table} t
       ON p.patient_id = t.patient_id AND p.encounter_id = t.encounter_id
     """
 )
@@ -544,8 +653,8 @@ spark.sql(
               p.predicted_triage_acuity,
               t.triage_acuity AS actual_triage_acuity,
               CAST(p.predicted_triage_acuity = t.triage_acuity AS INT) AS correct
-    FROM {catalog}.{schema}.triage_predictions p
-    JOIN {catalog}.{schema}.patient_360 t
+    FROM {prediction_table} p
+    JOIN {current_patient_table} t
       ON p.patient_id = t.patient_id AND p.encounter_id = t.encounter_id
     """
 )
@@ -554,26 +663,23 @@ print(f"Model analytics views refreshed in {catalog}.{schema}")
 # in Bronze. Legacy timestamp-only predictions keep their original lineage.
 history_table = f"{catalog}.{schema}.triage_vital_prediction_history"
 revision_keys = [*encounter_keys, "vital_event_id"]
-if spark.catalog.tableExists(history_table) and "vital_event_id" not in spark.table(history_table).columns:
-    spark.sql(f"ALTER TABLE {history_table} ADD COLUMNS (vital_event_id STRING)")
+if spark.catalog.tableExists(history_table):
+    required = {"vital_event_id": "STRING", "raw_max_probability": "DOUBLE", "feature_snapshot_ts": "TIMESTAMP"}
+    missing = [f"{key} {typ}" for key,typ in required.items() if key not in spark.table(history_table).columns]
+    if missing:
+        spark.sql(f"ALTER TABLE {history_table} ADD COLUMNS ({', '.join(missing)})")
 
 measurement_features = [
     "heart_rate", "spo2", "systolic_bp", "diastolic_bp", "temperature_c", "respiratory_rate",
 ]
-from pyspark.sql.window import Window
-
 vital_order = Window.partitionBy("patient_id", "encounter_id", "event_id").orderBy(
     F.col("_ingest_ts"), F.col("_source_file"), F.col("event_ts"),
 )
-intake_order = Window.partitionBy(*encounter_keys).orderBy("event_ts", "event_id")
-revision_intake = (
-    spark.table(f"{catalog}.{pipeline_schema}.silver_triage")
-    .withColumn("_rank", F.row_number().over(intake_order))
-    .where(F.col("_rank") == 1)
-    .select(*encounter_keys, *features)
-)
+revision_intake = intake_facts.select(*encounter_keys, *features)
 vital_events = (
     spark.table(f"{catalog}.{pipeline_schema}.bronze_vitals")
+    .dropna(subset=["event_ts", "_ingest_ts", "event_id", *encounter_keys])
+    .where(F.col("event_ts") <= F.col("_ingest_ts") + F.expr("INTERVAL 5 MINUTES"))
     .withColumn("_ordinal", F.row_number().over(vital_order))
     .where(F.col("_ordinal") == 1)
     .select(*encounter_keys, F.col("event_id").alias("vital_event_id"),
@@ -600,7 +706,7 @@ for batch_index in range(max_scoring_batches):
         remaining_vital_revisions()
         .orderBy(F.col("_ingest_ts").asc_nulls_last(), "latest_vital_ts", *revision_keys)
         .limit(max_local_rows)
-        .select(*revision_keys, "latest_vital_ts", *features)
+        .select(*revision_keys, "latest_vital_ts", F.col("latest_vital_ts").alias("feature_snapshot_ts"), *features)
         .toPandas()
     )
     if batch.empty:
@@ -618,24 +724,35 @@ for batch_index in range(max_scoring_batches):
     revision_scored += len(batch)
     if len(batch) < max_local_rows:
         break
-print(f"Vital revisions written: {revision_scored}; eligible backlog remains: "
-      f"{not remaining_vital_revisions().limit(1).isEmpty()}")
+deferred_revisions = remaining_vital_revisions().count()
+dbutils.jobs.taskValues.set(key="vital_revisions_deferred", value=deferred_revisions)
+print(f"Vital revisions written: {revision_scored}; eligible revisions remaining: {deferred_revisions}")
 
 # Compare recent synthetic intake with the preceding three weeks, retaining
 # each window's sample size. Legacy rows have unknown score times and lineage.
+numeric_stack = ",".join(f"'{name}', double({name})" for name in numeric)
 spark.sql(f"""
 CREATE OR REPLACE VIEW {catalog}.{schema}.triage_feature_monitor AS
-WITH features AS (
-  SELECT scored_at, model_version,
-         stack(4,'heart_rate',double(heart_rate),'systolic_bp',double(systolic_bp),
-                 'spo2',double(spo2),'predicted_class',double(predicted_triage_acuity)) AS (feature,value)
-  FROM {prediction_table} WHERE scored_at >= current_timestamp() - INTERVAL 28 DAYS
+WITH values_by_feature AS (
+  SELECT feature_snapshot_ts, model_version,
+         stack({len(numeric)},{numeric_stack}) AS (feature,value)
+  FROM {prediction_table} WHERE feature_snapshot_ts >= current_timestamp() - INTERVAL 28 DAYS
+), limits(feature,low,high) AS (
+  VALUES ('age',0,120),('systolic_bp',20,300),('diastolic_bp',10,200),('heart_rate',20,250),
+    ('respiratory_rate',1,100),('temperature_c',25,45),('spo2',0,100),('gcs_total',3,15),
+    ('pain_score',0,10),('num_prior_visits',0,1000),('arrival_hour',0,23),('shock_index',0,10)
+), features AS (
+  SELECT v.feature,feature_snapshot_ts, value AS raw_value,
+         CASE WHEN NOT isnan(value) AND value BETWEEN low AND high THEN value END AS value
+  FROM values_by_feature v JOIN limits l ON v.feature=l.feature
 ), stats AS (
-  SELECT feature,count_if(scored_at >= current_timestamp()-INTERVAL 7 DAYS AND value IS NOT NULL) AS recent_n,
-         count_if(scored_at < current_timestamp()-INTERVAL 7 DAYS AND value IS NOT NULL) AS reference_n,
-         avg(value) FILTER (WHERE scored_at >= current_timestamp()-INTERVAL 7 DAYS) AS recent_mean,
-         avg(value) FILTER (WHERE scored_at < current_timestamp()-INTERVAL 7 DAYS) AS reference_mean,
-         stddev_samp(value) FILTER (WHERE scored_at < current_timestamp()-INTERVAL 7 DAYS) AS reference_sd
+  SELECT feature,count_if(raw_value IS NULL OR isnan(raw_value)) AS missing_or_nan,
+         count_if(raw_value IS NOT NULL AND NOT isnan(raw_value) AND value IS NULL) AS outside_demo_range,
+         count_if(feature_snapshot_ts >= current_timestamp()-INTERVAL 7 DAYS AND value IS NOT NULL) AS recent_n,
+         count_if(feature_snapshot_ts < current_timestamp()-INTERVAL 7 DAYS AND value IS NOT NULL) AS reference_n,
+         avg(value) FILTER (WHERE feature_snapshot_ts >= current_timestamp()-INTERVAL 7 DAYS) AS recent_mean,
+         avg(value) FILTER (WHERE feature_snapshot_ts < current_timestamp()-INTERVAL 7 DAYS) AS reference_mean,
+         stddev_samp(value) FILTER (WHERE feature_snapshot_ts < current_timestamp()-INTERVAL 7 DAYS) AS reference_sd
   FROM features GROUP BY feature
 )
 SELECT *,
@@ -654,4 +771,19 @@ SELECT coalesce(p.model_version,'unknown legacy') AS model_version, count(*) AS 
        100.0*avg(int(p.predicted_triage_acuity=t.triage_acuity)) AS agreement_pct
 FROM {prediction_table} p JOIN {source_table} t USING(patient_id,encounter_id)
 GROUP BY p.model_version
+""")
+
+
+# Stratification preserves model-version changes and population shifts as separate dimensions.
+spark.sql(f"""
+CREATE OR REPLACE VIEW {catalog}.{schema}.triage_output_distribution AS
+WITH grouped AS (
+ SELECT date(feature_snapshot_ts) AS feature_date,model_version,arrival_mode,sex,predicted_triage_acuity,
+        count(*) AS encounters, count_if(raw_max_probability IS NULL) AS unknown_confidence,
+        avg(raw_max_probability) AS mean_uncalibrated_probability
+ FROM {prediction_table} WHERE feature_snapshot_ts IS NOT NULL
+ GROUP BY ALL)
+SELECT *, try_divide(encounters,sum(encounters) OVER
+ (PARTITION BY feature_date,model_version,arrival_mode,sex)) AS predicted_class_share
+FROM grouped
 """)

@@ -358,7 +358,7 @@ class ViewOutputTests(unittest.TestCase):
                             for sql in statements))
         # The ai_classify category table already exists: its guarded
         # CREATE TABLE branch must not run (Free Edition AI quota safety).
-        self.assertFalse(any("CREATE TABLE" in x for x in spark.statements))
+        self.assertFalse(any("CREATE TABLE" in x and "chief_complaint_categories" in x for x in spark.statements))
         self.assertTrue(any("careflow360_gold.patient_360" in sql and
                             "careflow360.gold_patient_360" in sql for sql in statements))
         self.assertTrue(any("careflow360_gold.triage_training" in sql and
