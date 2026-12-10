@@ -45,6 +45,58 @@ for schema, comment in [
     spark.sql(f"CREATE SCHEMA IF NOT EXISTS {CATALOG}.{schema} COMMENT '{comment}'")
     print(f"✓ Schema: {CATALOG}.{schema}")
 
+# Explicit reviewed presentation columns. Add new columns deliberately rather
+# than silently exposing every field introduced to a producer.
+PRESENTATION_COLUMNS = {
+    "bronze_triage": (
+        "event_id", "patient_id", "encounter_id", "event_ts", "arrival_mode", "arrival_hour", "arrival_day", "age", "sex", "systolic_bp", "diastolic_bp", "heart_rate", "respiratory_rate", "temperature_c", "spo2", "gcs_total", "pain_score", "num_prior_visits", "triage_acuity", "source", "_ingest_ts", "_source_file"
+    ),
+    "bronze_vitals": (
+        "event_id", "patient_id", "encounter_id", "event_ts", "heart_rate", "spo2", "systolic_bp", "diastolic_bp", "temperature_c", "respiratory_rate", "fall_detected", "source", "_ingest_ts", "_source_file"
+    ),
+    "bronze_adt": (
+        "event_id", "patient_id", "encounter_id", "event_ts", "event_type", "department", "bed_id", "operation", "source", "_ingest_ts", "_source_file"
+    ),
+    "bronze_chief_complaints": (
+        "event_id", "patient_id", "encounter_id", "event_ts", "chief_complaint_raw", "source", "_ingest_ts", "_source_file"
+    ),
+    "silver_triage": (
+        "event_id", "patient_id", "encounter_id", "event_ts", "arrival_mode", "arrival_hour", "arrival_day", "age", "sex", "systolic_bp", "diastolic_bp", "heart_rate", "respiratory_rate", "temperature_c", "spo2", "gcs_total", "pain_score", "num_prior_visits", "triage_acuity", "source", "_ingest_ts", "_source_file", "shock_index", "pulse_pressure", "arrival_date", "arrival_hour_event", "data_quality_status"
+    ),
+    "silver_triage_quarantine": (
+        "event_id", "patient_id", "encounter_id", "event_ts", "arrival_mode", "arrival_hour", "arrival_day", "age", "sex", "systolic_bp", "diastolic_bp", "heart_rate", "respiratory_rate", "temperature_c", "spo2", "gcs_total", "pain_score", "num_prior_visits", "triage_acuity", "source", "_ingest_ts", "_source_file", "rejection_reason"
+    ),
+    "silver_vitals": (
+        "event_id", "patient_id", "encounter_id", "event_ts", "heart_rate", "spo2", "systolic_bp", "diastolic_bp", "temperature_c", "respiratory_rate", "fall_detected", "source", "_ingest_ts", "_source_file", "operational_alert_flag", "vital_date"
+    ),
+    "silver_adt": (
+        "event_id", "patient_id", "encounter_id", "event_ts", "event_type", "department", "bed_id", "operation", "source", "_ingest_ts", "_source_file", "event_date"
+    ),
+    "silver_chief_complaints": (
+        "event_id", "patient_id", "encounter_id", "event_ts", "chief_complaint_raw", "source", "_ingest_ts", "_source_file", "chief_complaint_clean"
+    ),
+    "gold_patient_360": (
+        "patient_id", "encounter_id", "triage_ts", "age", "sex", "arrival_mode", "triage_acuity", "pain_score", "num_prior_visits", "shock_index", "latest_vital_ts", "latest_heart_rate", "latest_spo2", "latest_systolic_bp", "latest_diastolic_bp", "latest_temperature_c", "latest_operational_alert_flag", "chief_complaint_clean", "location_encounter_id", "current_department", "current_bed_id", "current_adt_event", "location_event_ts", "is_currently_admitted"
+    ),
+    "gold_hospital_command_center": (
+        "active_patients", "ed_patients", "icu_patients", "operational_alert_patients", "avg_triage_acuity_active", "snapshot_ts"
+    ),
+    "gold_department_hourly": (
+        "event_hour", "department", "event_type", "event_count", "patient_count"
+    ),
+    "gold_live_alerts": (
+        "patient_id", "encounter_id", "event_ts", "heart_rate", "spo2", "systolic_bp", "diastolic_bp", "temperature_c", "respiratory_rate", "fall_detected", "operational_alert_flag", "source"
+    ),
+    "gold_triage_training": (
+        "patient_id", "encounter_id", "arrival_mode", "arrival_hour", "arrival_day", "age", "sex", "systolic_bp", "diastolic_bp", "heart_rate", "respiratory_rate", "temperature_c", "spo2", "gcs_total", "pain_score", "num_prior_visits", "shock_index", "triage_acuity", "source"
+    ),
+}
+
+
+def projection(table):
+    return ", ".join(PRESENTATION_COLUMNS[table])
+
+
 # Bronze views
 bronze_tables = ["bronze_triage", "bronze_vitals", "bronze_adt", "bronze_chief_complaints"]
 for t in bronze_tables:
@@ -52,7 +104,7 @@ for t in bronze_tables:
     spark.sql(
         f"CREATE OR REPLACE VIEW {CATALOG}.{BRONZE_SCHEMA}.{view_name} "
         f"COMMENT 'Bronze view -> {CATALOG}.{PIPELINE_SCHEMA}.{t}' "
-        f"AS SELECT * FROM {CATALOG}.{PIPELINE_SCHEMA}.{t}"
+        f"AS SELECT {projection(t)} FROM {CATALOG}.{PIPELINE_SCHEMA}.{t}"
     )
     print(f"  ✓ {BRONZE_SCHEMA}.{view_name}")
 
@@ -91,7 +143,7 @@ for t in silver_tables:
         spark.sql(
             f"CREATE OR REPLACE VIEW {destination} "
             f"COMMENT 'Silver view -> {CATALOG}.{PIPELINE_SCHEMA}.{t}' "
-            f"AS SELECT * FROM {CATALOG}.{PIPELINE_SCHEMA}.{t}"
+            f"AS SELECT {projection(t)} FROM {CATALOG}.{PIPELINE_SCHEMA}.{t}"
         )
     print(f"  ✓ {SILVER_SCHEMA}.{view_name}")
 
@@ -102,7 +154,7 @@ for t in gold_tables:
     spark.sql(
         f"CREATE OR REPLACE VIEW {CATALOG}.{GOLD_SCHEMA}.{view_name} "
         f"COMMENT 'Gold view -> {CATALOG}.{PIPELINE_SCHEMA}.{t}' "
-        f"AS SELECT * FROM {CATALOG}.{PIPELINE_SCHEMA}.{t}"
+        f"AS SELECT {projection(t)} FROM {CATALOG}.{PIPELINE_SCHEMA}.{t}"
     )
     print(f"  ✓ {GOLD_SCHEMA}.{view_name}")
 
@@ -201,7 +253,7 @@ FROM capacities c LEFT JOIN census s ON c.department=s.department
 spark.sql(f"""
 CREATE OR REPLACE VIEW {CATALOG}.{GOLD_SCHEMA}.encounter_journeys AS
 WITH ranked_events AS (
-  SELECT *, ROW_NUMBER() OVER (
+  SELECT patient_id, encounter_id, event_id, event_ts, department, event_type, ROW_NUMBER() OVER (
     PARTITION BY patient_id, encounter_id ORDER BY event_ts DESC, event_id DESC
   ) AS journey_rank
   FROM {CATALOG}.{SILVER_SCHEMA}.adt
@@ -216,7 +268,8 @@ WITH ranked_events AS (
          count(*) AS journey_event_count, count(*) > 100 AS journey_truncated
   FROM ranked_events GROUP BY patient_id,encounter_id
 )
-SELECT *, CASE WHEN discharged_at >= admitted_at
+SELECT patient_id, encounter_id, admitted_at, discharged_at, transfers, journey,
+       journey_event_count, journey_truncated, CASE WHEN discharged_at >= admitted_at
                THEN timestampdiff(MINUTE,admitted_at,discharged_at)/60.0 END AS completed_stay_hours
 FROM events
 """)
@@ -256,7 +309,7 @@ spark.sql(f"""CREATE TABLE IF NOT EXISTS {errors} (
  actual_beds BIGINT,capacity BIGINT,absolute_error DOUBLE,high_occupancy BOOLEAN
 ) USING DELTA""")
 spark.sql(f"""MERGE INTO {errors} t USING (
- SELECT f.*,a.occupied_beds AS actual_beds,a.capacity,abs(f.forecast_beds-a.occupied_beds) AS absolute_error,
+ SELECT f.origin_day,f.target_day,f.department,f.method,f.forecast_beds,a.occupied_beds AS actual_beds,a.capacity,abs(f.forecast_beds-a.occupied_beds) AS absolute_error,
    try_divide(a.occupied_beds,a.capacity)>=0.8 AS high_occupancy
  FROM {forecasts} f JOIN {observed} a ON a.department=f.department AND a.snapshot_day=f.target_day
  WHERE f.target_day<=current_date()

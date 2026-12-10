@@ -55,3 +55,17 @@ class ScreenshotSafety(unittest.TestCase):
         source = (ROOT / "src/notebooks/08_upgrade_existing_daily_job.py").read_text()
         self.assertNotIn("getContext().notebookPath()", source)
         self.assertIn("Supply notebook_root explicitly", source)
+
+    def test_explicit_reviewed_presentation_columns(self):
+        source = (ROOT / "src/notebooks/03_create_views.py").read_text()
+        tree = ast.parse(source)
+        assignment = next(n for n in tree.body if isinstance(n, ast.Assign)
+                          and any(isinstance(x, ast.Name) and x.id == "PRESENTATION_COLUMNS" for x in n.targets))
+        mapping = ast.literal_eval(assignment.value)
+        self.assertEqual(len(mapping), 14)
+        self.assertNotIn('AS SELECT * FROM {CATALOG}.{PIPELINE_SCHEMA}', source)
+        for table, names in mapping.items():
+            self.assertTrue(names, table)
+            self.assertEqual(len(set(names)), len(names), table)
+        self.assertIn("encounter_id", mapping["gold_patient_360"])
+        self.assertIn("rejection_reason", mapping["silver_triage_quarantine"])
