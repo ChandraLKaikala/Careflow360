@@ -1,7 +1,9 @@
 """Exercise CareFlow state with PySpark 3.5+ and local disposable checkpoints."""
 import ast, json
 from pathlib import Path
+from shutil import copytree
 from tempfile import TemporaryDirectory
+from pyspark.errors import StreamingQueryException
 from pyspark.sql import SparkSession, functions as F
 
 
@@ -33,8 +35,8 @@ def main():
             stream=spark.readStream.schema(schema).json(str(incoming))
             stream.createOrReplaceTempView("bronze_fixture")
             scope.update(spark=spark,STATE_PROFILE=profile)
-            def run(df):
-                query=df.writeStream.format("json").option("checkpointLocation",str(checkpoint)).trigger(availableNow=True).start(str(processed))
+            def run(df, checkpoint_dir=checkpoint, output_dir=processed):
+                query=df.writeStream.format("json").option("checkpointLocation",str(checkpoint_dir)).trigger(availableNow=True).start(str(output_dir))
                 assert query.awaitTermination(80),query.status
                 return [operator for batch in query.recentProgress for operator in batch["stateOperators"]]
             write(incoming,1,[timed("original","2026-12-10T12:00:00Z")])
@@ -66,6 +68,48 @@ def main():
             published = spark.read.json(str(processed)).select("event_id").collect()
             assert sorted(row.event_id for row in published) == ["original", "valid_late", "watermark_advance"]
             print(f"{profile} after watermark advance has {total} retained keys and {removed} evicted keys", flush=True)
+            if profile == "legacy":
+                # Test the rejected in-place switch on disposable copies, then
+                # prove the original checkpoint can consume the same input.
+                cloned_checkpoint = root / "cloned-checkpoint"
+                cloned_output = root / "cloned-output"
+                copytree(checkpoint, cloned_checkpoint)
+                copytree(processed, cloned_output)
+                final_event = "after_rejected_migration"
+                write(incoming, 5, [timed(final_event, "2026-12-14T13:00:00Z")])
+                scope["STATE_PROFILE"] = "isolated_v2"
+                try:
+                    run(scope["deduplicated_event_stream"]("bronze_fixture"), cloned_checkpoint, cloned_output)
+                except StreamingQueryException as error:
+                    message = str(error)
+                    assert any(code in message for code in (
+                        "StateSchemaNotCompatible", "STATE_STORE_VALUE_SCHEMA_NOT_COMPATIBLE",
+                        "STREAMING_STATEFUL_OPERATOR_NOT_MATCH_IN_STATE_METADATA",
+                    )), message
+                else:
+                    raise AssertionError("Spark unexpectedly accepted the incompatible stateful operator change")
+                finally:
+                    scope["STATE_PROFILE"] = "legacy"
+                run(scope["deduplicated_event_stream"]("bronze_fixture"))
+                resumed = spark.read.json(str(processed)).select("event_id").collect()
+                assert sorted(row.event_id for row in resumed) == [final_event, "original", "valid_late", "watermark_advance"]
+                print("Legacy checkpoint cloned migration rejected and original checkpoint resumed without data loss", flush=True)
+            else:
+                # An additive, nullable payload field leaves the deduplication
+                # keys and stored value layout unchanged.
+                evolved = spark.readStream.schema(schema + ", source_note STRING").json(str(incoming))
+                evolved.createOrReplaceTempView("bronze_fixture")
+                extra = timed("after_additive_schema", "2026-12-14T13:00:00Z")
+                extra["source_note"] = "new-payload-field"
+                write(incoming, 5, [extra])
+                run(scope["deduplicated_event_stream"]("bronze_fixture"))
+                output = {row.event_id: row.source_note for row in
+                          spark.read.json(str(processed)).select("event_id", "source_note").collect()}
+                assert output == {
+                    "after_additive_schema": "new-payload-field",
+                    "original": None, "valid_late": None, "watermark_advance": None,
+                }, output
+                print("Bounded checkpoint resumed after adding a nullable payload field", flush=True)
 
     check("legacy")
     check("isolated_v2")

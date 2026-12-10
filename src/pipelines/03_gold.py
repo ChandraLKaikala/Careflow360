@@ -26,11 +26,26 @@ Presentation views in workspace.careflow360_gold expose them to consumers.
 Author: CareFlow360 Team
 """
 
+import re
+
 from pyspark import pipelines as dp
 from pyspark.sql import functions as F
 from pyspark.sql.window import Window
 
 PLAUSIBLE_EVENT_TIME = "event_ts IS NOT NULL AND _ingest_ts IS NOT NULL AND event_ts <= _ingest_ts + INTERVAL 5 MINUTES"
+CATALOG = spark.conf.get("careflow.catalog", "workspace")
+SCHEMA = spark.conf.get("careflow.schema", "careflow360")
+STATE_PROFILE = spark.conf.get("careflow.streaming_state_profile", "legacy")
+BRONZE_SOURCE_SCHEMA = spark.conf.get("careflow.bronze_source_schema", "")
+if BRONZE_SOURCE_SCHEMA and (
+    STATE_PROFILE != "isolated_v2"
+    or not SCHEMA.endswith("_state_v2")
+    or BRONZE_SOURCE_SCHEMA == SCHEMA
+    or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", BRONZE_SOURCE_SCHEMA)
+):
+    raise ValueError("External Bronze seeding is only supported by a fresh isolated v2 pipeline")
+BRONZE_ADT_SOURCE = f"{CATALOG}.{BRONZE_SOURCE_SCHEMA}.bronze_adt" if BRONZE_SOURCE_SCHEMA else "bronze_adt"
+
 
 
 def latest_per_patient(table_name, selected=None, partition_cols=("patient_id",)):
@@ -65,7 +80,7 @@ def reconcile_latest_adt():
         "event_type", "department", "bed_id",
     )
     return (
-        spark.read.table("bronze_adt")
+        spark.read.table(BRONZE_ADT_SOURCE)
         .where(PLAUSIBLE_EVENT_TIME)
         .where(F.col("event_type").isin("A01_ADMIT", "A02_TRANSFER", "A03_DISCHARGE"))
         .withColumn("_identity_rank", F.row_number().over(identity_window))

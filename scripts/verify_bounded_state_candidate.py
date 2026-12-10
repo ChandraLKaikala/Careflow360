@@ -1,0 +1,157 @@
+"""Compare a completed isolated CareFlow state candidate with live outputs.
+
+Run with an existing SQL warehouse and an authenticated Databricks CLI. The
+script reads schemas, source versions and aggregate row differences only.
+"""
+
+import argparse
+import json
+import re
+import subprocess
+from time import monotonic, sleep
+
+
+STREAMS = ("adt", "triage", "vitals", "chief_complaints")
+OUTPUTS = (
+    *(f"silver_{stream}" for stream in STREAMS),
+    "silver_triage_quarantine",
+    "gold_patient_360",
+    "gold_hospital_command_center",
+    "gold_department_hourly",
+    "gold_live_alerts",
+    "gold_triage_training",
+)
+
+
+def identifier(value):
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value):
+        raise argparse.ArgumentTypeError(f"Invalid catalog or schema identifier: {value!r}")
+    return value
+
+
+def column(name):
+    return "`" + name.replace("`", "``") + "`"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cli", default="databricks")
+    parser.add_argument("--warehouse-id", required=True)
+    parser.add_argument("--catalog", type=identifier, default="workspace")
+    parser.add_argument("--live-schema", type=identifier, default="careflow360")
+    parser.add_argument("--live-silver-schema", type=identifier, default="careflow360_silver")
+    parser.add_argument("--candidate-schema", type=identifier, required=True)
+    parser.add_argument("--candidate-pipeline-id", required=True)
+    args = parser.parse_args()
+    if not args.candidate_schema.endswith("_state_v2") or args.candidate_schema == args.live_schema:
+        parser.error("Use a distinct isolated candidate schema ending in _state_v2")
+
+    def cli(*command, payload=None):
+        invocation = [args.cli, *command, "-o", "json"]
+        options = {"input": json.dumps(payload)} if payload is not None else {}
+        if payload is not None:
+            invocation.extend(["--json", "@-"])
+        return json.loads(subprocess.check_output(invocation, text=True, **options))
+
+    def query(statement):
+        endpoint = "/api/2.0/sql/statements"
+        response = cli("api", "post", endpoint, payload={
+            "warehouse_id": args.warehouse_id,
+            "statement": statement,
+            "wait_timeout": "15s",
+        })
+        deadline = monotonic() + 60
+        while response["status"]["state"] in {"PENDING", "RUNNING"} and monotonic() < deadline:
+            sleep(2)
+            response = cli("api", "get", f"{endpoint}/{response['statement_id']}")
+        if response["status"]["state"] != "SUCCEEDED":
+            raise RuntimeError(f"SQL statement {response['statement_id']} ended as {response['status']['state']}")
+        return response["result"]["data_array"]
+
+    live = f"{args.catalog}.{args.live_schema}"
+    candidate = f"{args.catalog}.{args.candidate_schema}"
+    cdc_view = f"{args.catalog}.{args.live_silver_schema}.patient_location_history"
+    pipeline = cli("pipelines", "get", args.candidate_pipeline_id)["spec"]
+    configuration = pipeline.get("configuration", {})
+    if (pipeline.get("catalog") != args.catalog or pipeline.get("schema") != args.candidate_schema
+            or configuration.get("careflow.streaming_state_profile") != "isolated_v2"
+            or configuration.get("careflow.bronze_source_schema") != args.live_schema):
+        raise RuntimeError("Candidate pipeline does not use the expected isolated source and destination")
+
+    def completed_update_id():
+        update = cli("pipelines", "list-updates", args.candidate_pipeline_id, "--max-results", "1")["updates"][0]
+        if update["state"] != "COMPLETED" or update["full_refresh"]:
+            raise RuntimeError("Candidate must have a completed incremental update")
+        return update["update_id"]
+
+    def source_versions():
+        return {stream: int(query(f"DESCRIBE HISTORY {live}.bronze_{stream} LIMIT 1")[0][0]) for stream in STREAMS}
+
+    def columns(table):
+        return {col["name"]: col.get("type_text", col["type_name"]) for col in cli("tables", "get", table)["columns"]}
+
+    def counts(first, second):
+        result, = query(f"""
+            SELECT (SELECT count(*) FROM ({first})), (SELECT count(*) FROM ({second})),
+                   (SELECT count(*) FROM ({first} EXCEPT ALL {second})),
+                   (SELECT count(*) FROM ({second} EXCEPT ALL {first}))
+        """)
+        return dict(zip(("live", "candidate", "live_only", "candidate_only"), map(int, result)))
+
+    before = source_versions()
+    update_id = completed_update_id()
+    event_ids = {}
+    for stream in STREAMS:
+        table = f"{live}.bronze_{stream}"
+        payload = ", ".join(column(field) for field in columns(table) if field not in {"_source_file", "_ingest_ts"})
+        outcome, = query(f"""
+            SELECT count_if(occurrences > 1), count_if(payloads > 1)
+            FROM (SELECT event_id, count(*) AS occurrences, count(DISTINCT struct({payload})) AS payloads
+                  FROM {table} GROUP BY event_id)
+        """)
+        event_ids[stream] = dict(zip(("repeated", "conflicting"), map(int, outcome)))
+    readings = {}
+    for name in OUTPUTS:
+        source_info = columns(f"{live}.{name}")
+        if list(source_info.items()) != list(columns(f"{candidate}.{name}").items()):
+            raise RuntimeError(f"Column name, type or order differs for {name}")
+        fields = ", ".join(column(field) for field in source_info if (name, field) != (
+            "gold_hospital_command_center", "snapshot_ts"
+        ))
+        readings[name] = counts(f"SELECT {fields} FROM {live}.{name}", f"SELECT {fields} FROM {candidate}.{name}")
+
+    source_history = columns(cdc_view)
+    candidate_history = columns(f"{candidate}.silver_patient_location_history")
+    endpoints = {"__START_AT", "__END_AT"}
+    if not endpoints <= source_history.keys() or source_history.keys() != candidate_history.keys():
+        raise RuntimeError("Location history columns differ")
+    for field in source_history:
+        if field in endpoints:
+            if source_history[field].lower() != "timestamp" or not candidate_history[field].lower().startswith("struct<"):
+                raise RuntimeError(f"Unexpected history endpoint types for {field}")
+        elif source_history[field] != candidate_history[field]:
+            raise RuntimeError(f"Unexpected history field type for {field}")
+    source_projection = ", ".join(map(column, source_history))
+    normalized = ", ".join(
+        f"{column(field)}.event_ts AS {column(field)}" if field in endpoints else column(field)
+        for field in source_history
+    )
+    readings["normalized_cdc"] = counts(
+        f"SELECT {source_projection} FROM {cdc_view}",
+        f"SELECT {normalized} FROM {candidate}.silver_patient_location_history",
+    )
+    if before != source_versions() or update_id != completed_update_id():
+        raise RuntimeError("Source versions or candidate update changed during verification")
+    print(json.dumps({
+        "source_versions": before,
+        "candidate_update_id": update_id,
+        "event_ids": event_ids,
+        "outputs": readings,
+    }, indent=2))
+    output_differs = any(row["live_only"] or row["candidate_only"] for row in readings.values())
+    conflicting_ids = any(row["conflicting"] for row in event_ids.values())
+    return int(output_differs or conflicting_ids)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -61,4 +61,21 @@ On December 10, 2026 UTC, an isolated serverless streaming target kept its ident
 
 The unchanged full-history rehearsal matched every Silver payload in both directions across ADT (9,705), triage (4,735), vitals (22,497) and complaints (4,735). Managed v2 produced 9,705 SCD2 states versus 9,677 legacy states. All 17 different open states were identical-time ties, and each v2 choice was the independently verified terminal discharge. Eleven affected an encounter visible in current Patient 360. The deterministic Silver presentation query matched all normalized v2 rows, retained all legacy event payloads, and passed the separate late/tie fixture. Its existing view is altered in place to preserve consumer identity and permissions. The managed legacy history, job, pipeline and checkpoint stay intact.
 
+### Verify the complete candidate before changing consumers
+
+Use only the Silver and Gold source files as libraries in a fresh isolated pipeline. Set `careflow.catalog` to the existing catalog, `careflow.schema` to the new `*_state_v2` schema, `careflow.streaming_state_profile` to `isolated_v2`, and `careflow.bronze_source_schema` to the existing Bronze schema. Gold uses the original Bronze ADT table for the same canonical location logic. Keep production ingestion idle during the checks, and capture all four Bronze Delta versions before starting the candidate. Run an incremental update and a second incremental update with unchanged sources. Use the same existing SQL warehouse for both comparisons.
+
+```bash
+python scripts/verify_bounded_state_candidate.py \
+  --warehouse-id YOUR_EXISTING_WAREHOUSE_ID \
+  --candidate-schema YOUR_ISOLATED_SCHEMA_state_v2 \
+  --candidate-pipeline-id YOUR_ISOLATED_PIPELINE_ID
+```
+
+Require unchanged source versions across both comparisons, zero differences in either direction, and zero Bronze event IDs with conflicting payloads. The verifier compares all Silver outputs including quarantine, all five Gold outputs, and the normalized timestamp endpoints of CDC. It excludes only the command center's refresh timestamp. A mismatch in a time-relative Gold field requires investigation before switching the consumer. Keep verified immutable-manifest intake and stable event IDs and event times as release preconditions. A one-day streaming watermark cannot enforce permanent ID uniqueness if producers reuse IDs or change their original event times.
+
+On December 10, 2026 UTC, a managed candidate ran twice against unchanged Bronze versions and matched all eleven published outputs both times, including 2,710 Patient 360 rows, 4,910 training rows and 10,084 canonical location intervals. The verifier found zero duplicate event IDs in all four Bronze snapshots. Native Lakeflow stream metrics measured 37,756 evicted keys and 5,513 retained keys across the four bounded operators. Each of the five isolated Gold consumer views switched and rolled back with identical data, owner, object ID and grants. The pilot pipeline, schema and notebooks were removed. The disposable Spark checkpoint experiment rejected the in-place operator switch with `StateSchemaNotCompatible`. The original checkpoint then consumed the same input successfully. A separate bounded-checkpoint restart accepted a nullable payload column and kept prior output rows readable with null in the new field.
+
+Keep the original managed producers, checkpoints and consumer definitions throughout rehearsal. Capture current view definitions, owner and grants before a proposed switch. Verify equivalent source snapshots and consistent schemas, then exercise `ALTER VIEW` on an isolated consumer and restore the exact captured definition. Changes to several independent views require a maintenance window because a sequence of DDL statements does not guarantee an atomic release. Coordinate a persistent candidate lifecycle and verify the candidate's ongoing input and access before routing any production consumer to it.
+
 For a consumer rollback, use ALTER VIEW on the same Silver presentation object and restore the captured definition selecting from the legacy managed location table. An isolated route change and rollback preserved the object ID and grants and restored the prior 9,677-row result. Internal managed state migration remains a separate cutover because the two stateful layouts are incompatible.
