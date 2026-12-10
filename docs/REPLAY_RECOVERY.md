@@ -11,6 +11,8 @@ The scheduled CareFlow360 job allows one active run. Use **Repair run** on the o
 
 A checksum or inventory error requires investigation. Preserve the staged and published files and check what Lakeflow has already consumed. If later data has advanced the event-time watermark, compare all four Bronze and Silver run counts and review late-event metrics before deciding how to recover. The job's final validation compares all layer counts with the manifest. The mutable latest-manifest file is for browsing.
 
+Before committing a newly published run, the generator checks the complete destination inventory and recomputes each batch digest. It also checks staged content on first publication, not only on retry. A corrupted move acknowledgement leaves the prepared marker for investigation and does not emit a successful task hand-off.
+
 ## Static policy chunks
 
 The first run creates the Delta table through SQL with Change Data Feed enabled, then appends the synthetic policy chunks. Repairs preserve the table identity and merge source rows that changed.
@@ -79,5 +81,3 @@ On December 10, 2026 UTC, a managed candidate ran twice against unchanged Bronze
 Keep the original managed producers, checkpoints and consumer definitions throughout rehearsal. Capture current view definitions, owner and grants before a proposed switch. Verify equivalent source snapshots and consistent schemas, then exercise `ALTER VIEW` on an isolated consumer and restore the exact captured definition. Changes to several independent views require a maintenance window because a sequence of DDL statements does not guarantee an atomic release. Coordinate a persistent candidate lifecycle and verify the candidate's ongoing input and access before routing any production consumer to it.
 
 For a consumer rollback, use ALTER VIEW on the same Silver presentation object and restore the captured definition selecting from the legacy managed location table. An isolated route change and rollback preserved the object ID and grants and restored the prior 9,677-row result. Internal managed state migration remains a separate cutover because the two stateful layouts are incompatible.
-
-Before committing a newly published run, the generator checks the complete destination inventory and recomputes each batch digest. It also checks staged content on first publication, not only on retry. A corrupted move acknowledgement leaves the prepared marker for investigation and does not emit a successful task hand-off.

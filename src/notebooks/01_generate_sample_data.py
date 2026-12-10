@@ -560,7 +560,7 @@ def manifest_inventory(manifest):
     return expected, batches
 
 
-def publish_batches(manifest, resume):
+def publish_batches(manifest):
     expected, batches = manifest_inventory(manifest)
     # First inspect all streams. A damaged recovery must fail before publishing
     # any additional files. The exact pattern avoids treating a longer run ID
@@ -721,7 +721,7 @@ def replay():
         manifest_content = json.dumps(manifest, separators=(",", ":"))
         if not dbutils.fs.put(f"{staging_root}/{prepared_name}", manifest_content, False):
             raise IOError(f"Could not prepare manifest for run {run_id}")
-    publish_batches(manifest, resume)
+    publish_batches(manifest)
     manifest_content = json.dumps(manifest, separators=(",", ":"))
     if not dbutils.fs.put(f"{manifest_dir}/{run_id}.json", manifest_content, False):
         raise IOError(f"Could not commit manifest for run {run_id}")
