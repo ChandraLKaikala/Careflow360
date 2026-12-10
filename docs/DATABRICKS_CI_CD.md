@@ -164,3 +164,5 @@ bundle deployment, reconcile its state ownership before binding it here. The
 first deployment switches job notebook paths to the uploaded bundle source
 and retains the daily 02:00 UTC schedule. Review the first run before
 archiving any standalone notebooks.
+
+The resolved serverless environment check rejects duplicate environment identifiers before they can shadow one another, and rejects repeated normalized package names in each dependency list. Conflicting pins are not left to pip resolution order.
