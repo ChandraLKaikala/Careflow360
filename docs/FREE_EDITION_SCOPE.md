@@ -35,7 +35,7 @@ This repository therefore:
 5. Provides an optional, **manual** 2,000-row CPU comparison of Logistic Regression, Random Forest, Extra Trees and histogram gradient boosting against a majority-class baseline, using patient-disjoint train/validation/test groups; never automatically registers or promotes a candidate.
 6. Joins current Patient 360 vitals, complaints and location by both patient ID and encounter ID, avoiding contamination across revisits.
 7. Keeps the optional Streamlit App source separate from the scheduled bundle. The core job has no Lakebase, Genie or Model Serving dependency.
-8. Checks the 12 owned Delta tables weekly. It compacts tables with enough files and gates VACUUM on recent Lakeflow update history. See the [maintenance runbook](REPLAY_RECOVERY.md).
+8. Checks the 13 owned Delta tables weekly. It compacts tables with enough files and gates VACUUM on verified flow progress, landing backlog and consumer recovery. See the [maintenance runbook](REPLAY_RECOVERY.md).
 
 ## Reviewed notebook and pipeline implementation
 

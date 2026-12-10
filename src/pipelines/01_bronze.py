@@ -33,6 +33,7 @@ CATALOG = spark.conf.get("careflow.catalog", "workspace")
 SCHEMA = spark.conf.get("careflow.schema", "careflow360")
 VOLUME = spark.conf.get("careflow.landing_volume", "landing")
 ROOT = f"/Volumes/{CATALOG}/{SCHEMA}/{VOLUME}/events"
+PLAUSIBLE_EVENT_TIME = "event_ts IS NOT NULL AND _ingest_ts IS NOT NULL AND event_ts <= _ingest_ts + INTERVAL 5 MINUTES"
 
 # ---------------------------------------------------------------------------
 # Schema definitions — explicit StructType enforces contract at ingest time
@@ -105,6 +106,7 @@ def autoload(path, schema):
         .format("cloudFiles")
         .option("cloudFiles.format", "json")
         .option("cloudFiles.schemaEvolutionMode", "none")
+        .option("cloudFiles.maxFilesPerTrigger", 50)
         .schema(schema)
         .load(path)
         .withColumn("_ingest_ts", F.current_timestamp())
@@ -117,24 +119,28 @@ def autoload(path, schema):
 # ---------------------------------------------------------------------------
 
 @dp.table(name="bronze_triage", comment="Raw ED triage events from synthetic/Kaggle replay sources.")
+@dp.expect("plausible_event_time", PLAUSIBLE_EVENT_TIME)
 @dp.expect_or_drop("triage_has_ids", "event_id IS NOT NULL AND patient_id IS NOT NULL AND encounter_id IS NOT NULL AND event_ts IS NOT NULL")
 def bronze_triage():
     return autoload(f"{ROOT}/triage", triage_schema)
 
 
 @dp.table(name="bronze_vitals", comment="Raw bedside monitoring event stream.")
+@dp.expect("plausible_event_time", PLAUSIBLE_EVENT_TIME)
 @dp.expect_or_drop("vitals_has_ids", "event_id IS NOT NULL AND patient_id IS NOT NULL AND encounter_id IS NOT NULL AND event_ts IS NOT NULL")
 def bronze_vitals():
     return autoload(f"{ROOT}/vitals", vitals_schema)
 
 
 @dp.table(name="bronze_adt", comment="Raw admission, transfer and discharge events.")
+@dp.expect("plausible_event_time", PLAUSIBLE_EVENT_TIME)
 @dp.expect_or_drop("adt_has_ids", "event_id IS NOT NULL AND patient_id IS NOT NULL AND encounter_id IS NOT NULL AND event_ts IS NOT NULL")
 def bronze_adt():
     return autoload(f"{ROOT}/adt", adt_schema)
 
 
 @dp.table(name="bronze_chief_complaints", comment="Raw ED chief-complaint text events.")
+@dp.expect("plausible_event_time", PLAUSIBLE_EVENT_TIME)
 @dp.expect_or_drop("complaint_has_ids", "event_id IS NOT NULL AND patient_id IS NOT NULL AND encounter_id IS NOT NULL AND event_ts IS NOT NULL")
 def bronze_chief_complaints():
     return autoload(f"{ROOT}/chief_complaints", chief_schema)

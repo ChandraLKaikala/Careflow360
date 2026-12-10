@@ -110,3 +110,4 @@ resources:
               catalog: ${var.catalog}
               pipeline_schema: ${resources.schemas.pipeline_schema.name}
               gold_schema: ${resources.schemas.gold_schema.name}
+              landing_volume: ${resources.volumes.landing_volume.name}

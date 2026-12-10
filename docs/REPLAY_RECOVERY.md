@@ -17,6 +17,30 @@ The first run creates the Delta table through SQL with Change Data Feed enabled,
 
 ## Delta maintenance
 
-The final job task inspects the 12 owned Delta tables on Sunday UTC by default. Set `maintenance_day_utc` to a weekday from 0 (Monday) through 6 (Sunday) on an equivalent controlled run if a different window is needed. It reads file counts with `DESCRIBE DETAIL` and compacts tables with at least 32 files.
+The final job task inspects 13 owned Delta tables, including the vital-event prediction history, on Sunday UTC by default. Set `maintenance_day_utc` to a weekday from 0 (Monday) through 6 (Sunday) on an equivalent controlled run if a different window is needed. It reads file counts with `DESCRIBE DETAIL` and compacts tables with at least 32 files.
 
-The task allows `VACUUM RETAIN 168 HOURS` only when the latest Lakeflow update completed within 36 hours and the preceding completed update was less than 168 hours earlier. Missing or unreadable progress skips VACUUM. The event-log check measures update continuity, so review flow errors, input backlog, and consumer retention requirements before any exceptional maintenance. Use the [read-only SQL inspection file](../sql/maintenance.sql) to check table metadata. Keep checkpoints and existing streaming operators during routine recovery.
+The task allows `VACUUM RETAIN 168 HOURS` only with a current successful update and its previous success within retention, completion of all nine streaming flows, no intervening flow errors, and verified landing inventory with zero unsettled source files. Set `verified_consumer_retention=true` only after confirming downstream consumers can recover within 168 hours. Unknown progress, commit acknowledgements or consumer retention skip VACUUM. File-count-triggered OPTIMIZE can still run. Forecast-history tables use their separate forecasting lifecycle. Use the [read-only maintenance checks](../sql/maintenance.sql) for file metadata.
+
+## Timestamp quarantine and stream diagnostics
+
+The ingestion contract admits event times at most five minutes ahead of the recorded ingestion timestamp. Bronze retains implausible rows for investigation. Silver applies the check before watermark and deduplication. The same check protects direct Bronze consumers of location, bed and vital data. A valid late event can still contribute to operational reconciliation or revised-vital scoring. Late-arrival duration and actual watermark exclusion are distinct measurements.
+
+Use the [read-only quality SQL](../sql/inspect_stream_quality.sql) for quarantined timestamps, late arrivals, repeated IDs and Lakeflow rejection telemetry. Null telemetry means Lakeflow did not expose a measurement for that flow or update. Triage quarantine additionally lists rejected records by reason.
+
+Bronze uses an explicit schema and allows up to 50 files per Auto Loader microbatch. A Lakeflow triggered update can process multiple microbatches. Repair one prepared manifest at a time and verify its counts downstream. The existing managed update has no execution-wide input cap for files already discovered by Auto Loader. Preserve discovered files until checkpoint state and the manifest reconcile.
+
+## State compatibility and bounded-state pilot
+
+The existing job uses the legacy event-ID state operator and timestamp-only AUTO CDC sequence. Stateless timestamp filtering leaves the stored operator and SCD2 schema compatible. Before changing state layout, preserve the landing volume and the per-run manifests. Validate any new source field or type against a fresh checkpoint and compare source schemas, key coverage, rejects and SCD2 intervals. Unrecognized JSON fields do not change the declared Bronze schema.
+
+For a pilot, use a separate synthetic landing volume, fresh schema with a name ending in `_state_v2`, fresh pipeline identity and `careflow.streaming_state_profile=isolated_v2`. That profile uses bounded watermark deduplication, and orders AUTO CDC changes by timestamp, ADT precedence and event ID. Its SCD2 endpoints are structs. Run a bounded replay containing duplicates, equal timestamps and out-of-order arrivals. Confirm no duplicate open version and record expected transitions, row counts, key parity and state sizes. The deduplication horizon covers one day of event time. Validate the upstream key contract before promoting consumers that require permanent identity enforcement. Keep the current checkpoint and consumers until a reviewed isolated cutover. Rollback can keep the old pipeline and consumer bindings available.
+
+## Retention and staged cleanup
+
+Retain generated files, immutable per-run manifests and historical event tables for the life of the active pipeline and its replay/recovery window. Their retention decisions must be made together. The advisory latest manifest can be rebuilt from verified immutable manifests. The regular job never purges landing, checkpoint or history files.
+
+A committed replay can delete its own leftover staging directory after the prepared and committed manifests match and every published file passes exact inventory and SHA-256 verification. A missing marker, damaged landing copy or uncommitted prepared run remains available for investigation.
+
+Returning-patient, duplicate-identity, out-of-order and capacity-pressure fixtures exercise this path without changing the normal scheduled cohorts. Seasonal and surge generation is deferred to a distinct synthetic scenario so the baseline model and forecast remain comparable.
+
+For synthetic operations review, the [hospital flow query](../sql/inspect_synthetic_hospital_flow.sql) reports admissions, completed encounters, median and 90th-percentile completed stays, and synthetic admission-to-triage latency by admission department. Longer forecast horizons remain deferred until there is independent evaluation coverage for them.

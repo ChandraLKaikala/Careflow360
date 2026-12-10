@@ -23,6 +23,32 @@ from pyspark import pipelines as dp
 from pyspark.sql import functions as F
 
 
+PLAUSIBLE_EVENT_TIME = "event_ts IS NOT NULL AND _ingest_ts IS NOT NULL AND event_ts <= _ingest_ts + INTERVAL 5 MINUTES"
+STATE_PROFILE = spark.conf.get("careflow.streaming_state_profile", "legacy")
+SCHEMA = spark.conf.get("careflow.schema", "careflow360")
+if STATE_PROFILE not in ("legacy", "isolated_v2"):
+    raise ValueError("Unknown CareFlow streaming state profile")
+if STATE_PROFILE == "isolated_v2" and not SCHEMA.endswith("_state_v2"):
+    raise ValueError("The v2 operators require a fresh isolated *_state_v2 schema and pipeline")
+
+
+def deduplicated_event_stream(table_name):
+    stream = (spark.readStream.table(table_name)
+              .where(PLAUSIBLE_EVENT_TIME)
+              .withWatermark("event_ts", "1 day"))
+    if STATE_PROFILE == "isolated_v2":
+        return stream.dropDuplicatesWithinWatermark(["event_id"])
+    return stream.dropDuplicates(["event_id"])
+
+
+def adt_sequence():
+    if STATE_PROFILE == "legacy":
+        return F.col("event_ts")
+    precedence = (F.when(F.col("event_type") == "A03_DISCHARGE", 3)
+                  .when(F.col("event_type") == "A02_TRANSFER", 2).otherwise(1))
+    return F.struct(F.col("event_ts"), precedence.alias("adt_precedence"), F.col("event_id"))
+
+
 # ---------------------------------------------------------------------------
 # Silver triage — validated, deduplicated, enriched ED triage events
 # ---------------------------------------------------------------------------
@@ -32,9 +58,7 @@ from pyspark.sql import functions as F
 @dp.expect_or_drop("age_in_demo_range", "age BETWEEN 0 AND 120")
 def silver_triage():
     df = (
-        spark.readStream.table("bronze_triage")
-        .withWatermark("event_ts", "1 day")
-        .dropDuplicates(["event_id"])
+        deduplicated_event_stream("bronze_triage")
     )
     return (
         df
@@ -60,6 +84,7 @@ def silver_triage_quarantine():
         F.col("event_id").isNull()
         | F.col("patient_id").isNull()
         | F.col("event_ts").isNull()
+        | (~F.expr(PLAUSIBLE_EVENT_TIME))
         | F.col("triage_acuity").isNull()
         | (~F.col("triage_acuity").between(1, 5))
         | F.col("age").isNull()
@@ -72,6 +97,7 @@ def silver_triage_quarantine():
             F.when(F.col("event_id").isNull(), F.lit("missing_event_id"))
             .when(F.col("patient_id").isNull(), F.lit("missing_patient_id"))
             .when(F.col("event_ts").isNull(), F.lit("missing_event_ts"))
+            .when(~F.expr(PLAUSIBLE_EVENT_TIME), F.lit("implausible_event_time"))
             .when(F.col("triage_acuity").isNull(), F.lit("missing_triage_acuity"))
             .when(~F.col("triage_acuity").between(1, 5), F.lit("invalid_triage_acuity"))
             .when(F.col("age").isNull(), F.lit("missing_age"))
@@ -89,9 +115,7 @@ def silver_triage_quarantine():
 @dp.expect_or_drop("vital_ids", "event_id IS NOT NULL AND patient_id IS NOT NULL")
 def silver_vitals():
     df = (
-        spark.readStream.table("bronze_vitals")
-        .withWatermark("event_ts", "1 day")
-        .dropDuplicates(["event_id"])
+        deduplicated_event_stream("bronze_vitals")
     )
     # These broad thresholds are for a synthetic operations demo only; they are not medical guidance.
     return (
@@ -117,9 +141,7 @@ def silver_vitals():
 @dp.expect_or_drop("valid_adt_event", "event_type IN ('A01_ADMIT','A02_TRANSFER','A03_DISCHARGE')")
 def silver_adt():
     return (
-        spark.readStream.table("bronze_adt")
-        .withWatermark("event_ts", "1 day")
-        .dropDuplicates(["event_id"])
+        deduplicated_event_stream("bronze_adt")
         .withColumn("event_date", F.to_date("event_ts"))
     )
 
@@ -132,9 +154,7 @@ def silver_adt():
 @dp.expect_or_drop("complaint_present", "chief_complaint_raw IS NOT NULL AND length(trim(chief_complaint_raw)) > 0")
 def silver_chief_complaints():
     return (
-        spark.readStream.table("bronze_chief_complaints")
-        .withWatermark("event_ts", "1 day")
-        .dropDuplicates(["event_id"])
+        deduplicated_event_stream("bronze_chief_complaints")
         .withColumn("chief_complaint_clean", F.lower(F.trim("chief_complaint_raw")))
     )
 
@@ -154,7 +174,7 @@ dp.create_auto_cdc_flow(
     target="silver_patient_location_history",
     source="silver_adt",
     keys=["patient_id", "encounter_id"],
-    sequence_by=F.col("event_ts"),
+    sequence_by=adt_sequence(),
     ignore_null_updates=False,
     except_column_list=[
         "operation",

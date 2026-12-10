@@ -13,5 +13,6 @@ DESCRIBE DETAIL workspace.careflow360.silver_adt;
 DESCRIBE DETAIL workspace.careflow360.silver_chief_complaints;
 DESCRIBE DETAIL workspace.careflow360.silver_patient_location_history;
 DESCRIBE DETAIL workspace.careflow360_gold.triage_predictions;
+DESCRIBE DETAIL workspace.careflow360_gold.triage_vital_prediction_history;
 DESCRIBE DETAIL workspace.careflow360_gold.policy_chunks;
 DESCRIBE DETAIL workspace.careflow360_gold.chief_complaint_categories;

@@ -23,8 +23,8 @@ JOB_YML = ROOT / "resources/03_jobs.yml"
 UPGRADER = ROOT / "src/notebooks/08_upgrade_existing_daily_job.py"
 PIPELINE_ID = "dde7c33b-8715-4666-8f6b-ad2af0848966"
 
-# The 12 owned Delta-backed tables: 9 SDP streaming tables in the pipeline
-# working schema plus 3 physical Delta tables in the gold presentation
+# The 13 owned Delta-backed tables: 9 SDP streaming tables in the pipeline
+# working schema plus 4 physical Delta tables in the gold presentation
 # schema. Materialized views and presentation views are excluded by design.
 EXPECTED_TABLES = {
     "workspace.careflow360.bronze_triage",
@@ -37,6 +37,7 @@ EXPECTED_TABLES = {
     "workspace.careflow360.silver_chief_complaints",
     "workspace.careflow360.silver_patient_location_history",
     "workspace.careflow360_gold.triage_predictions",
+    "workspace.careflow360_gold.triage_vital_prediction_history",
     "workspace.careflow360_gold.policy_chunks",
     "workspace.careflow360_gold.chief_complaint_categories",
 }
@@ -73,10 +74,10 @@ def load_make_plan():
 
 
 class MaintenanceSqlTests(unittest.TestCase):
-    def test_maintenance_sql_inspects_12_tables_without_mutations(self):
+    def test_maintenance_sql_inspects_13_tables_without_mutations(self):
         text = SQL.read_text(encoding="utf-8")
         declared = statement_lines(text, "DESCRIBE DETAIL")
-        self.assertEqual(len(declared), 12, declared)
+        self.assertEqual(len(declared), 13, declared)
         self.assertEqual({line.split()[2].rstrip(";") for line in declared}, EXPECTED_TABLES)
         self.assertFalse(statement_lines(text, "OPTIMIZE"))
         self.assertFalse(statement_lines(text, "VACUUM"))
@@ -120,7 +121,7 @@ class MaintenanceNotebookTests(unittest.TestCase):
 
 
 class MaintenanceExecutionTests(unittest.TestCase):
-    def run_maintenance(self, progress, files, event_log_failure=False):
+    def run_maintenance(self, progress, files, event_log_failure=False, pending=0, consumers=True):
         statements = []
 
         def sql(statement):
@@ -131,9 +132,11 @@ class MaintenanceExecutionTests(unittest.TestCase):
                 return SimpleNamespace(first=lambda: progress)
             if statement.startswith("DESCRIBE DETAIL"):
                 return SimpleNamespace(first=lambda: {"format": "delta", "numFiles": files})
+            if "cloud_files_state(" in statement:
+                return SimpleNamespace(first=lambda: {"files": 12, "pending": pending})
             return SimpleNamespace(collect=lambda: [])
 
-        definitions = {"checkpoint_health", "permits_vacuum", "maintain_tables"}
+        definitions = {"checkpoint_health", "permits_vacuum", "input_backlog", "maintain_tables"}
         tree = ast.parse(NOTEBOOK.read_text())
         tree.body = [node for node in tree.body
                      if isinstance(node, ast.FunctionDef) and node.name in definitions]
@@ -141,6 +144,8 @@ class MaintenanceExecutionTests(unittest.TestCase):
             "spark": SimpleNamespace(sql=sql, catalog=SimpleNamespace(tableExists=lambda _: True)),
             "PIPELINE": "workspace.careflow360",
             "TABLES": ["workspace.careflow360.bronze_adt"],
+            "catalog": "workspace", "pipeline_schema": "careflow360", "landing_volume": "landing",
+            "consumer_retention_verified": consumers,
             "print": lambda *_: None,
         }
         exec(compile(tree, str(NOTEBOOK), "exec"), scope)
@@ -152,6 +157,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
         healthy = {
             "state": "COMPLETED", "latest_age_hours": 2, "latest_success": now,
             "prior_success": now - timedelta(days=1),
+            "completed_flows": 1, "latest_error": None,
         }
         table = "workspace.careflow360.bronze_adt"
         self.assertEqual(self.run_maintenance(healthy, 32)[-2:],
@@ -159,10 +165,13 @@ class MaintenanceExecutionTests(unittest.TestCase):
         self.assertNotIn(f"OPTIMIZE {table}", self.run_maintenance(healthy, 31))
         for progress in (None, {**healthy, "state": "FAILED"},
                          {**healthy, "latest_age_hours": 36},
+                         {**healthy, "completed_flows": 0},
+                         {**healthy, "latest_error": now - timedelta(hours=1)},
                          {**healthy, "prior_success": now - timedelta(days=7)}):
             self.assertNotIn(f"VACUUM {table} RETAIN 168 HOURS", self.run_maintenance(progress, 32))
-        self.assertEqual(self.run_maintenance(healthy, 32, event_log_failure=True)[-1],
-                         f"OPTIMIZE {table}")
+        for unavailable in ({"event_log_failure": True}, {"pending": 1}, {"consumers": False}):
+            self.assertEqual(self.run_maintenance(healthy, 32, **unavailable)[-1],
+                             f"OPTIMIZE {table}")
 
 
 class MaintenanceJobTests(unittest.TestCase):
