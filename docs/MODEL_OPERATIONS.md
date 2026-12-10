@@ -80,7 +80,7 @@ Actual synthetic occupancy is captured once per observed UTC day and department.
 
 On the same fixed 600-encounter cohort, the candidate Random Forest achieved macro-F1 0.8701 and Extra Trees achieved 0.8634 with the same preprocessing and 96-tree CPU budget. Neither comparison changed Champion.
 
-The [prospective occupancy report](../sql/evaluate_prospective_occupancy.sql) compares each method with persistence on identical target, origin and department keys, grouped by observed high occupancy. It returns no error metric until matching future actuals have arrived.
+The [prospective occupancy report](../sql/evaluate_prospective_occupancy.sql) compares the trailing three-day mean and same-weekday forecasts with persistence on identical target, origin and department keys, grouped by observed high occupancy. Supply `holdout_start` (inclusive), `holdout_end` (exclusive) and `registered_on` as UTC dates. Record those choices in GitHub before the first target day and use a window of 1–90 days. The report validates the supplied dates but cannot attest when the choices were recorded. It returns metrics only for matching observations in a completed window and labels windows with no qualifying pairs `NO_ELIGIBLE_MATCHES`.
 
 ### Forecast error support
 
