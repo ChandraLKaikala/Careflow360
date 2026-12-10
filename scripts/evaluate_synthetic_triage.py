@@ -71,6 +71,22 @@ def production_contract(model_source=None):
     return scope
 
 
+def verified_probability_evidence(model, features):
+    """Do not publish uncertainty or registry evidence from invalid probability outputs."""
+    classes = np.asarray(model.classes_)
+    predictions = np.asarray(model.predict(features))
+    probabilities = np.asarray(model.predict_proba(features), dtype=float)
+    if (classes.shape != (5,) or set(classes.tolist()) != {1, 2, 3, 4, 5}
+            or predictions.shape != (len(features),)
+            or probabilities.shape != (len(features), 5)
+            or not np.isfinite(probabilities).all()
+            or np.any((probabilities < 0) | (probabilities > 1))
+            or not np.allclose(probabilities.sum(axis=1), 1.0, rtol=0, atol=1e-8)
+            or not np.array_equal(classes[probabilities.argmax(axis=1)], predictions)):
+        raise ValueError("Synthetic benchmark model returned invalid class/probability evidence")
+    return predictions, probabilities
+
+
 def metrics(labels, predictions):
     return {
         "accuracy": float(accuracy_score(labels, predictions)),
@@ -107,7 +123,10 @@ def exercise_promotion(scope, client, name, log_model, candidate, baseline, X, p
 
     candidate_run = log_model(candidate)
     context = {"careflow_release_key": replay_key, "careflow_training_manifest": "validation"} if replay_key else None
-    checked = scope["register_verified_candidate"](candidate_run, X, predictions, context,candidate.predict_proba(X),candidate.classes_)
+    verified_predictions, probabilities = verified_probability_evidence(candidate, X)
+    if not np.array_equal(verified_predictions, predictions):
+        raise ValueError("Synthetic promotion evidence differs from the evaluated predictions")
+    checked = scope["register_verified_candidate"](candidate_run, X, predictions, context, probabilities, candidate.classes_)
     assert checked.run_id == candidate_run
     if context:
         reused = scope["register_verified_candidate"](candidate_run, X, predictions, context)
@@ -205,7 +224,7 @@ def evaluate(pinned_version, model_source=None, validation_id=None, experiment_p
     start = perf_counter()
     candidate = scope["pipeline"].fit(X_train, y_train)
     fit_seconds = round(perf_counter() - start, 3)
-    predictions = candidate.predict(X)
+    predictions, _ = verified_probability_evidence(candidate, X)
     baseline = DummyClassifier(strategy="most_frequent").fit(X_train, y_train)
     candidate_metrics = metrics(labels, predictions)
     baseline_metrics = metrics(labels, baseline.predict(X))
@@ -234,8 +253,7 @@ def evaluate(pinned_version, model_source=None, validation_id=None, experiment_p
         mlflow.set_tracking_uri("databricks")
         mlflow.set_registry_uri("databricks-uc")
         champion = mlflow.sklearn.load_model(f"models:/{model}/{pinned_version}")
-        champion_predictions = champion.predict(X)
-        probs = champion.predict_proba(X)
+        champion_predictions, probs = verified_probability_evidence(champion, X)
         confidence = probs.max(axis=1)
         label_array = np.asarray(labels)
         report["class4_prediction_counts"] = {int(k):int(v) for k,v in
