@@ -164,3 +164,5 @@ bundle deployment, reconcile its state ownership before binding it here. The
 first deployment switches job notebook paths to the uploaded bundle source
 and retains the daily 02:00 UTC schedule. Review the first run before
 archiving any standalone notebooks.
+
+The saved-plan check independently rejects any mutating action on classic clusters or SQL warehouses, including updates to an existing warehouse. A compatible configuration alone is not enough to authorize an unexpected compute mutation.
