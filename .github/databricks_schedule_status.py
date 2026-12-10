@@ -70,7 +70,7 @@ def validated_history(runs, now, history_limit):
 
 def terminal_success(run):
     state = run["state"]
-    return state["life_cycle_state"] == "TERMINATED" and state.get("result_state") == "SUCCESS"
+    return terminal_success_from_detail(state)
 
 
 def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
@@ -149,6 +149,53 @@ def recent_runs(job_id, now):
         sys.exit(f"Could not read the bounded run history for job {job_id}.")
 
 
+def scheduled_task_timings(job_id, reference):
+    """Read task timing from one identified successful periodic run."""
+    run_id = reference["run_id"]
+    try:
+        call = subprocess.run(
+            ["databricks", "jobs", "get-run", str(run_id), "-o", "json"],
+            check=True, capture_output=True, text=True, timeout=20,
+        )
+        detail = json.loads(call.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if (not isinstance(detail, dict)
+            or type(detail.get("job_id")) is not int or str(detail["job_id"]) != job_id
+            or type(detail.get("run_id")) is not int or detail["run_id"] != run_id
+            or detail.get("trigger") != "PERIODIC"
+            or detail.get("start_time") != reference["start_time"]
+            or detail.get("next_page_token") or detail.get("has_more")):
+        return None
+    if not isinstance(detail.get("state"), dict) or not terminal_success_from_detail(detail["state"]):
+        return None
+    tasks = detail.get("tasks")
+    if not isinstance(tasks, list) or not 1 <= len(tasks) <= 100:
+        return None
+    rows = {}
+    seen = set()
+    for task in tasks:
+        if not isinstance(task, dict):
+            return None
+        key = task.get("task_key")
+        duration = task.get("execution_duration")
+        result = task.get("state")
+        if (not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", key)
+                or key in seen or not isinstance(result, dict)):
+            return None
+        seen.add(key)
+        if not terminal_success_from_detail(result):
+            continue
+        if type(duration) is not int or duration < 0:
+            return None
+        rows[key] = duration
+    return sorted(rows.items()) or None
+
+
+def terminal_success_from_detail(state):
+    return state.get("life_cycle_state") == "TERMINATED" and state.get("result_state") == "SUCCESS"
+
+
 def main():
     now = datetime.now(timezone.utc)
     for resource, (_, job_id) in PROTECTED_RESOURCES.items():
@@ -171,6 +218,14 @@ def main():
                 elapsed = f" ({duration / 1000:.1f} seconds)" if type(duration) is int and duration >= 0 else ""
                 print(f"- {label} {success['run_id']} at "
                       f"{start_time(success).isoformat()} ({success['trigger']}){elapsed}")
+        scheduled = status["latest_scheduled_success"]
+        if scheduled:
+            timings = scheduled_task_timings(job_id, scheduled)
+            if timings is None:
+                print("- Successful scheduled task timings unavailable for the selected run.")
+            else:
+                for task, elapsed_ms in timings:
+                    print(f"  - Scheduled task {task}: {elapsed_ms / 1000:.1f} seconds of execution")
 
 
 if __name__ == "__main__":
