@@ -268,7 +268,7 @@
           "Departments in CareFlow360: ICU (Intensive Care Unit), Emergency (ED), Medical (general medicine), Surgical, Telemetry (cardiac monitoring), Observation. The current_department column in patient_360 shows where a patient is currently located.\n",
           "\n",
           "### Operational Alert Flag\n",
-          "The latest_operational_alert_flag in patient_360 is TRUE when a patient's latest vital signs breach clinical thresholds: heart_rate < 50 or > 120, spo2 < 90, systolic_bp < 90 or > 180, temperature_c > 38.5 or < 35, or fall_detected = TRUE. The live_alerts table contains the individual alert events.\n",
+          "Use the published latest_operational_alert_flag in patient_360 and the live_alerts view for synthetic operational alerts. The pipeline defines the flag and the current-encounter eligibility rules.\n",
           "\n",
           "### Event Types in Department Hourly\n",
           "The department_hourly table tracks patient flow events: A01_ADMIT (new admission), A02_TRANSFER (department transfer), A03_DISCHARGE (patient discharged). The event_count column counts events per hour per department. The patient_count column shows unique patients involved.\n",
@@ -277,13 +277,14 @@
           "The triage_predictions table contains batch-scored predictions from a RandomForest classifier trained on the triage_training table. The predicted_triage_acuity column (1-5) can be compared to the actual triage_acuity in patient_360 or triage_training to evaluate model performance.\n",
           "\n",
           "### Shock Index\n",
-          "Shock index = heart_rate / systolic_bp. Values > 0.8 may indicate hypovolemic shock or hemodynamic instability. The shock_index column appears in both patient_360 and triage_training.\n",
+          "Shock index is heart_rate divided by systolic_bp. Use it as a synthetic feature in patient_360 or triage_training.\n",
           "\n",
           "### Time Zone\n",
           "All timestamps in CareFlow360 are in UTC. The event_hour in department_hourly is truncated to the hour. The triage_ts in patient_360 is the original triage assessment time.\n",
           "\n",
           "### Policy Documents\n",
           "The policy_chunks table contains 6 synthetic hospital policy documents chunked for RAG retrieval: ICU Capacity Escalation (POL-001), ED Surge (POL-002), Bed Assignment (POL-003), Discharge Coordination (POL-004), Data Quality Escalation (POL-005), Synthetic Data Use (POL-006). Each row is a text chunk with a chunk_id, document_id, title, and source.",
+          "\nFor policy questions, use policy_chunks and only summarize details supported by returned text. Cite exact document_id, title, and source from a matching row. If no policy supports the request, say the synthetic policy data does not cover it. Omit policy citations when no matching row was found. Decline diagnosis, treatment, personal medical advice, or requests outside the published synthetic operational data.\n",
           "\nUse both patient_id and encounter_id to compare predictions, training rows, or alerts for the same visit. Report measured accuracy from the relevant MLflow run. Use these synthetic data for operational analysis only."
         ]
       }
