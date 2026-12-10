@@ -43,6 +43,8 @@ A deeper neural network, GPU model or LLM is not inherently better for this data
 
 ## Free Edition limits and acceptance
 
+The CI compatibility check rejects SQL `CACHE TABLE`, `UNCACHE TABLE`, and `CLEAR CACHE`, including notebook SQL cells. It also rejects the corresponding Spark Catalog cache methods. Keep intermediates in supported execution paths such as bounded DataFrame transformations or a managed Delta table when reuse requires materialization.
+
 At review time: serverless-only compute, one small (2X-Small) SQL warehouse, five concurrent job tasks, one active Lakeflow pipeline per type, limited notebook runtime and fair-use quota; optional features have separate limits.
 
 Official documentation:
