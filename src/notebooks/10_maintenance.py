@@ -100,6 +100,7 @@ def checkpoint_health(pipeline_table):
                recent_errors.latest_error
         FROM boundary LEFT JOIN flows USING (update_id)
         CROSS JOIN recent_errors
+        WHERE boundary.timestamp <= current_timestamp()
     """).first()
 
 
@@ -123,19 +124,25 @@ def input_backlog():
         landing = f"/Volumes/{catalog}/{pipeline_schema}/{landing_volume}/events/{stream}/"
         counts = spark.sql(f"""
             WITH state AS (
-              SELECT regexp_extract(path, '[^/]+$', 0) AS filename, commit_time, ingestion_state
+              SELECT regexp_extract(path, '[^/]+$', 0) AS filename,
+                     COUNT(*) AS receipt_count,
+                     COUNT_IF(commit_time IS NULL OR
+                       (ingestion_state IS NOT NULL AND ingestion_state <> 'INGESTED')) AS unsettled
               FROM cloud_files_state(TABLE({bronze_table}))
+              GROUP BY regexp_extract(path, '[^/]+$', 0)
             ), files AS (
-              SELECT regexp_extract(path, '[^/]+$', 0) AS filename
+              SELECT regexp_extract(path, '[^/]+$', 0) AS filename, COUNT(*) AS file_count
               FROM read_files('{landing}', format => 'binaryFile')
               WHERE endswith(path, '.json')
+              GROUP BY regexp_extract(path, '[^/]+$', 0)
             )
-            SELECT count(*) AS files,
-                   count_if(state.filename IS NULL OR state.commit_time IS NULL
-                            OR (state.ingestion_state IS NOT NULL AND state.ingestion_state <> 'INGESTED')) AS pending
+            SELECT COALESCE(SUM(files.file_count), 0) AS files,
+                   COUNT_IF(files.file_count <> 1 OR state.filename IS NULL
+                            OR state.receipt_count <> 1 OR state.unsettled <> 0) AS pending
             FROM files LEFT JOIN state USING(filename)
         """).first()
-        if counts is None or counts["files"] <= 0:
+        if (counts is None or counts["files"] is None or counts["files"] <= 0
+                or counts["pending"] is None or counts["pending"] < 0):
             raise RuntimeError(f"Cannot certify landing inventory for {stream}")
         pending[stream] = counts["pending"]
     return pending

@@ -163,13 +163,22 @@ class MaintenanceExecutionTests(unittest.TestCase):
         self.assertEqual(self.run_maintenance(healthy, 32)[-2:],
                          [f"OPTIMIZE {table}", f"VACUUM {table} RETAIN 168 HOURS"])
         self.assertNotIn(f"OPTIMIZE {table}", self.run_maintenance(healthy, 31))
+        statements = self.run_maintenance(healthy, 32)
+        backlog = [statement for statement in statements if "cloud_files_state(" in statement]
+        self.assertEqual(len(backlog), 4)
+        for statement in backlog:
+            self.assertIn("files.file_count <> 1", statement)
+            self.assertIn("state.receipt_count <> 1", statement)
+            self.assertIn("state.unsettled <> 0", statement)
+        self.assertTrue(any("boundary.timestamp <= current_timestamp()" in stmt for stmt in statements))
         for progress in (None, {**healthy, "state": "FAILED"},
                          {**healthy, "latest_age_hours": 36},
                          {**healthy, "completed_flows": 0},
                          {**healthy, "latest_error": now - timedelta(hours=1)},
                          {**healthy, "prior_success": now - timedelta(days=7)}):
             self.assertNotIn(f"VACUUM {table} RETAIN 168 HOURS", self.run_maintenance(progress, 32))
-        for unavailable in ({"event_log_failure": True}, {"pending": 1}, {"consumers": False}):
+        for unavailable in ({"event_log_failure": True}, {"pending": 1},
+                            {"pending": None}, {"pending": -1}, {"consumers": False}):
             self.assertEqual(self.run_maintenance(healthy, 32, **unavailable)[-1],
                              f"OPTIMIZE {table}")
 
