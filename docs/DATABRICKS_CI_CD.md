@@ -164,3 +164,5 @@ bundle deployment, reconcile its state ownership before binding it here. The
 first deployment switches job notebook paths to the uploaded bundle source
 and retains the daily 02:00 UTC schedule. Review the first run before
 archiving any standalone notebooks.
+
+The read-only schedule check reports `HISTORY_NOT_EVALUATED` when the bounded history contains duplicate run IDs, future timestamps, malformed required metadata, or exceeds the requested limit. It does not certify success or a missed schedule from ambiguous evidence.
