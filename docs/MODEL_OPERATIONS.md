@@ -110,6 +110,8 @@ sha256sum src/notebooks/04_train_triage_model.py
 
 ### Revised-vital sensitivity on the deployed model
 
+The persisted vital sensitivity comparison requires each revision key to occur once across all scoring runs and each original encounter prediction to occur once. It checks that both acuity labels are valid and that the model lineage matches. The later synthetic vital revisions have no independent outcome labels.
+
 Run the [event sensitivity query](../sql/evaluate_vital_revision_sensitivity.sql) with the Databricks scoring job run ID. The comparison pairs the intake prediction with each identifiable vital event from the same encounter, registered version and MLflow run. It excludes cross-model comparisons. Compare the paired count with the revision manifest to assess coverage.
 
 In [run 276059268868573](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/484367296292508/runs/276059268868573?o=7474657016054534), the SQL warehouse paired all 548 unique revision events from 108 synthetic encounters with their v19 intake predictions. The predicted class changed for 158 events (28.8%), including 12 events (2.2%) that moved two or more classes. The mean change in raw maximum probability was −0.0429 across 548 pairs. All 548 revisions had a feature timestamp and internally consistent shock index. Repeated vital events share encounters. These figures measure within-encounter sensitivity. The generator supplies no independent post-vital outcome against which to validate accuracy.
@@ -119,5 +121,3 @@ A retry restoring an existing registration must match the originating training r
 Encounter journey arrays expose the most recent 100 events in chronological order and include the total event count and a truncation flag. Admission/discharge times, transfer counts and completed length of stay still use the full encounter history. The underlying ADT data is unchanged.
 
 The prospective evaluation excludes duplicated forecast keys, unavailable or out-of-range occupancy values, and alternative/persistence pairs that disagree on the actual observation or capacity. Its support counts reflect eligible matched pairs, not raw joined rows; investigate excluded rows before interpreting performance.
-
-The persisted vital revision comparison includes only unique revision keys paired to a unique original encounter prediction with valid acuity labels in both rows. Ambiguous or invalid pairs are excluded rather than inflating event-level sensitivity. This is separate from the local synthetic evaluation and has no independent outcome truth for later vitals.
