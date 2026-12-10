@@ -164,3 +164,5 @@ bundle deployment, reconcile its state ownership before binding it here. The
 first deployment switches job notebook paths to the uploaded bundle source
 and retains the daily 02:00 UTC schedule. Review the first run before
 archiving any standalone notebooks.
+
+Saved release evidence is parsed as strict UTF-8 JSON with unique keys and finite JSON constants. Ambiguous, malformed, non-object, or larger-than-16-MiB release files stop verification without logging their contents. The limit is an explicit conservative bound for these small Free Edition projects.
