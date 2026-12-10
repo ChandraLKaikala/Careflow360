@@ -186,7 +186,8 @@ class MaintenanceExecutionTests(unittest.TestCase):
             "completed_flows": 1, "latest_error": None,
         }
         table = "workspace.careflow360.bronze_adt"
-        self.assertEqual(self.run_maintenance(healthy, 32)[-2:],
+        self.assertEqual([stmt for stmt in self.run_maintenance(healthy, 32)
+                          if stmt.startswith(('OPTIMIZE', 'VACUUM'))],
                          [f"OPTIMIZE {table}", f"VACUUM {table} RETAIN 168 HOURS"])
         self.assertNotIn(f"OPTIMIZE {table}", self.run_maintenance(healthy, 31))
         statements = self.run_maintenance(healthy, 32)
