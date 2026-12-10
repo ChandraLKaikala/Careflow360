@@ -98,6 +98,11 @@ class AppDashboardContracts(unittest.TestCase):
             "https://adb.example.com?query=1",
             "https://adb.example.com:444",
             "adb.example.com",
+            "https://attacker.example.com",
+            "https://dbc-123.cloud.databricks.com.example.com",
+            "https://cloud.databricks.com",
+            "https://127.0.0.1",
+            "https://-bad.cloud.databricks.com",
         ):
             with self.subTest(host=host):
                 with self.assertRaises(ValueError):

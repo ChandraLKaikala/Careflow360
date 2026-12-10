@@ -36,8 +36,8 @@ st.caption(
 
 try:
     settings = AppSettings.from_env(os.environ)
-    cfg = Config()
-    hostname = warehouse_hostname(cfg.host)
+    hostname = warehouse_hostname(os.environ.get("DATABRICKS_HOST", ""))
+    cfg = Config(host=f"https://{hostname}", auth_type="oauth-m2m")
 except Exception as exc:
     LOG.warning("CareFlow360 App configuration failed (%s)", type(exc).__name__)
     st.error(

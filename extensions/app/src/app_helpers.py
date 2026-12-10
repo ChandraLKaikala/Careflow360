@@ -68,7 +68,12 @@ def warehouse_hostname(host: str) -> str:
         or parsed.fragment
     ):
         raise ValueError("Expected a plain HTTPS Databricks workspace URL")
-    return parsed.hostname
+    hostname = parsed.hostname
+    # App service-principal credentials must never be forwarded to an arbitrary
+    # HTTPS endpoint. Free Edition uses the Databricks cloud workspace domain.
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloud\.databricks\.com", hostname):
+        raise ValueError("Expected a Databricks Free Edition workspace hostname")
+    return hostname
 
 
 @dataclass(frozen=True)
