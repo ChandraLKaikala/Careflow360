@@ -46,7 +46,14 @@ catalog = widget("catalog", spark.sql("SELECT current_catalog() AS c").first()["
 schema = widget("schema", "careflow360")
 volume = widget("volume", "landing")
 num_patients_setting = widget("num_patients", "100").strip()
-run_id = widget("run_id", datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + "-" + uuid.uuid4().hex[:8])
+cleanup_setting = widget("cleanup_committed_staging_only", "false")
+if cleanup_setting not in {"true", "false"}:
+    raise ValueError("cleanup_committed_staging_only must be true or false")
+cleanup_only = cleanup_setting == "true"
+default_run_id = "" if cleanup_only else datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + "-" + uuid.uuid4().hex[:8]
+run_id = widget("run_id", default_run_id)
+if cleanup_only and not run_id:
+    raise ValueError("Cleanup requires an explicit existing run_id")
 if num_patients_setting.lower() == "random":
     # Daily incremental runs may insert a random patient count instead of a
     # fixed 100. Pick inside the quota-safe 50-150 band (still within the
@@ -90,7 +97,7 @@ if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", run_id):
 
 base = f"/Volumes/{catalog}/{schema}/{volume}"
 events_root = f"{base}/events"
-print("Writing events under:", events_root)
+print("Landing events root:", events_root)
 
 # COMMAND ----------
 
@@ -101,8 +108,9 @@ print("Writing events under:", events_root)
 if reset_events:
     raise ValueError("reset_events=true is disabled: never delete an incremental landing volume")
 
-spark.sql(f"CREATE SCHEMA IF NOT EXISTS `{catalog}`.`{schema}`")
-spark.sql(f"CREATE VOLUME IF NOT EXISTS `{catalog}`.`{schema}`.`{volume}`")
+if not cleanup_only:
+    spark.sql(f"CREATE SCHEMA IF NOT EXISTS `{catalog}`.`{schema}`")
+    spark.sql(f"CREATE VOLUME IF NOT EXISTS `{catalog}`.`{schema}`.`{volume}`")
 
 STREAMS = ("adt", "triage", "vitals", "chief_complaints")
 manifest_dir = f"{base}/manifests"
@@ -110,7 +118,8 @@ staging_dir = f"{base}/_staging"
 staging_root = f"{staging_dir}/{run_id}"
 prepared_name = "prepared.json"
 MAX_BATCH_BYTES = 4 * 1024 * 1024
-dbutils.fs.mkdirs(manifest_dir)
+if not cleanup_only:
+    dbutils.fs.mkdirs(manifest_dir)
 
 FIRST_COMPLAINTS = [
     "chest discomfort and shortness of breath",
@@ -625,19 +634,35 @@ def verify_committed_landing(manifest):
                 raise ValueError(f"Committed batch digest differs for run {run_id}: {stream}/{name}")
 
 
-def clean_committed_staging(manifest):
+def clean_committed_staging(manifest, cleanup_only=False):
     # Verify committed evidence even when staging is already gone.
     verify_committed_landing(manifest)
-    dbutils.fs.mkdirs(staging_dir)
+    if cleanup_only:
+        if "_staging/" not in list_names(base):
+            return True
+    else:
+        dbutils.fs.mkdirs(staging_dir)
     if f"{run_id}/" not in list_names(staging_dir):
-        return
-    if prepared_name not in list_names(staging_root):
+        return True
+    staged_names = list_names(staging_root)
+    if prepared_name not in staged_names:
         print(f"Staging for committed run {run_id} was preserved: no prepared marker")
-        return
+        return False
     if read_manifest(f"{staging_root}/{prepared_name}") != manifest:
         raise ValueError(f"Prepared and committed manifests disagree for run {run_id}")
+    if cleanup_only:
+        allowed_entries = {prepared_name} | {f"{stream}/" for stream in STREAMS}
+        if staged_names - allowed_entries:
+            raise ValueError(f"Unrecognized staged entries for run {run_id}")
+        for stream in STREAMS:
+            if f"{stream}/" in staged_names:
+                unexpected = list_names(f"{staging_root}/{stream}") - manifest["batches"][stream].keys()
+                if unexpected:
+                    raise ValueError(f"Unrecognized staged batches for run {run_id}: {stream}")
     if not dbutils.fs.rm(staging_root, True):
         print(f"Verified committed staging could not be deleted for run {run_id}")
+        return False
+    return True
 
 
 def pending_landing_files(stream):
@@ -759,7 +784,13 @@ def replay():
     return manifest
 
 
-manifest = replay()
-dbutils.jobs.taskValues.set(key="run_id", value=run_id)
-dbutils.jobs.taskValues.set(key="num_patients", value=manifest["num_patients"])
-print(f"Committed synthetic run {run_id}: {manifest['num_patients']} patients")
+if cleanup_only:
+    committed_manifest = read_manifest(f"{manifest_dir}/{run_id}.json")
+    if not clean_committed_staging(committed_manifest, cleanup_only=True):
+        raise IOError(f"Committed staging was preserved for run {run_id}")
+    print(f"Verified committed landing and cleared eligible staging for run {run_id}")
+else:
+    manifest = replay()
+    dbutils.jobs.taskValues.set(key="run_id", value=run_id)
+    dbutils.jobs.taskValues.set(key="num_patients", value=manifest["num_patients"])
+    print(f"Committed synthetic run {run_id}: {manifest['num_patients']} patients")
