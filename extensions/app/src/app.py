@@ -76,16 +76,18 @@ def load_section(name: str, statement: str) -> pd.DataFrame | None:
 
 
 def count_label(value: object) -> str:
-    """Display nullable Spark aggregate counts without throwing on missing values."""
-    if value is None:
-        return "0"
+    """Keep missing/invalid counts distinct from a genuine observed zero."""
+    if value is None or isinstance(value, bool):
+        return "Unavailable"
     try:
         if pd.isna(value):
-            return "0"
+            return "Unavailable"
         number = int(value)
+        if not isinstance(value, str) and number != value:
+            return "Unavailable"
     except (TypeError, ValueError, OverflowError):
-        return "—"
-    return f"{number:,}" if number >= 0 else "—"
+        return "Unavailable"
+    return f"{number:,}" if number >= 0 else "Unavailable"
 
 
 top_left, top_right = st.columns([4, 1])
