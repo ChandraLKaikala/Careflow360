@@ -272,8 +272,8 @@ class ViewOutputTests(unittest.TestCase):
                   "gold_schema": "careflow360_gold"}
         execute_code(VIEWS, spark, FakeDbutils(values))
         statements = [x for x in spark.statements if "CREATE OR REPLACE VIEW" in x]
-        self.assertEqual(len(statements), 17)
-        self.assertEqual(len(set(statements)), 17)
+        self.assertEqual(len(statements), 19)
+        self.assertEqual(len(set(statements)), 19)
         self.assertTrue(any("careflow360_gold.triage_model_quality" in sql
                             for sql in statements))
         quality_view = next(sql for sql in statements if "triage_model_quality" in sql)
@@ -310,7 +310,7 @@ class ViewOutputTests(unittest.TestCase):
         # of failing the whole views task on a fresh install.
         execute_code(VIEWS, spark, FakeDbutils(values))
         statements = [x for x in spark.statements if "CREATE OR REPLACE VIEW" in x]
-        self.assertEqual(len(statements), 15)
+        self.assertEqual(len(statements), 17)
         self.assertFalse(any("triage_model_quality" in sql for sql in statements))
         self.assertFalse(any("triage_predictions_current" in sql for sql in statements))
 

@@ -50,16 +50,16 @@ and it must use only synthetic/public data, never patient PHI.
 ### 1. SDP Pipeline (Spark Declarative Pipelines)
 - **Bronze layer** (`01_bronze.py`): Auto-ingests schema-enforced JSON from the landing volume
 - **Silver layer** (`02_silver.py`): Cleanses, deduplicates, computes derived columns (shock_index, pulse_pressure), quarantines bad records
-- **Gold layer** (`03_gold.py`): Aggregates patient 360, command center KPIs, hourly department flow, live alerts, training features. The separate views notebook (`03_create_views.py`) exposes 17 presentation views, including `triage_model_quality` (historical agreement) and `triage_predictions_current` (current-encounter predictions)
+- **Gold layer** (`03_gold.py`): Aggregates patient 360, command center KPIs, hourly department flow, live alerts, training features. The separate views notebook (`03_create_views.py`) exposes 19 presentation views, including `triage_model_quality` (historical agreement) and `triage_predictions_current` (current-encounter predictions)
 
 ### 2. ML Model — Triage Acuity Predictor
 - **Algorithm**: scikit-learn RandomForestClassifier (96 trees, depth 12, at most 2 CPU workers)
 - **Training**: deterministic, feature-projected sampling capped at 4,000 synthetic encounters; one replay capped at 2,000 patients and 50 batches to respect Free Edition quotas
-- **Evaluation**: held-out **patient groups**, not random encounters; logs accuracy, balanced accuracy, macro-F1, and majority-class baselines to MLflow. A retrain must beat the dummy macro-F1 and not underperform its balanced accuracy before registration/promotion; otherwise the task fails closed.
+- **Evaluation**: held-out **patient groups**, not random encounters; logs accuracy, balanced accuracy, macro-F1, and majority-class baselines to MLflow. A retrain must beat the dummy macro-F1 and not underperform its balanced accuracy before registration/promotion; A candidate must also improve at least one of the incumbent’s two decision metrics without regressing the other on the same holdout. Ties retain the incumbent.
 - **Features**: Vital signs, demographics, arrival info, GCS, pain score, shock index
 - **Target**: Synthetic acuity classes 1–5. No accuracy percentage is assumed: inspect the current MLflow run's measured held-out metrics.
 - **Registration**: Unity Catalog model under the configured Gold schema, typically `workspace.careflow360_gold.triage_acuity_model` with `Champion` alias
-- **Batch scoring**: the already-fitted/evaluated CPU pipeline scores only previously unseen current patient IDs and inserts them via a non-destructive Delta MERGE, avoiding a redundant registry model reload. Existing predictions are retained.
+- **Batch scoring**: the daily task loads the exact approved Unity Catalog version. New intake predictions record model version, source run and scoring time. A separate history captures the latest observed vital revision at each refresh. Retraining runs Sundays UTC or on bootstrap. See the [model and analytics runbook](docs/MODEL_OPERATIONS.md).
 - **Optional model comparison**: [`09_compare_free_edition_models.py`](src/notebooks/09_compare_free_edition_models.py) benchmarks majority-class, Logistic Regression, Random Forest, Extra Trees, and histogram gradient boosting on distinct train/validation/test **patient groups**. It is a manual CPU-only experiment (2,000 rows by default), **does not register or promote models**, and is **not run by the daily job**. Compare validation macro-F1, held-out test macro-F1, and fit time before considering a model replacement. A larger model is not inherently better on synthetic tabular data.
 
 ### 3. Analytics and optional AI (`07_ai_functions.py`)

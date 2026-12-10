@@ -162,6 +162,66 @@
           }
         ]
       }
+    },
+    {
+      "name": "department_capacity_forecast",
+      "displayName": "Synthetic occupied beds tomorrow · persistence baseline",
+      "config": {
+        "source": "workspace.careflow360_gold.department_capacity_forecast",
+        "measures": [
+          {
+            "name": "forecast_beds",
+            "expr": "MAX(forecast_occupied_beds)"
+          }
+        ],
+        "version": "1.1",
+        "dimensions": [
+          {
+            "name": "department",
+            "expr": "department"
+          }
+        ]
+      }
+    },
+    {
+      "name": "feature_monitor",
+      "displayName": "Recent feature shift vs prior three weeks (SD)",
+      "config": {
+        "source": "workspace.careflow360_gold.triage_feature_monitor",
+        "measures": [
+          {
+            "name": "mean_shift",
+            "expr": "MAX(standardized_mean_shift)"
+          }
+        ],
+        "version": "1.1",
+        "dimensions": [
+          {
+            "name": "feature",
+            "expr": "feature"
+          }
+        ]
+      }
+    },
+    {
+      "name": "release_agreement",
+      "displayName": "Synthetic intake agreement by model version (includes training encounters)",
+      "config": {
+        "source": "workspace.careflow360_gold.triage_version_agreement",
+        "version": "1.1",
+        "dimensions": [
+          {
+            "name": "model_version",
+            "expr": "model_version"
+          }
+        ],
+        "measures": [
+          {
+            "name": "agreement_pct",
+            "expr": "MAX(agreement_pct)"
+          }
+        ]
+      }
     }
   ],
   "pages": [
@@ -904,6 +964,177 @@
             "x": 8,
             "y": 12,
             "width": 4,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "department_capacity_forecast",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "department_capacity_forecast",
+                  "fields": [
+                    {
+                      "name": "department",
+                      "expression": "`department`"
+                    },
+                    {
+                      "name": "measure(forecast_beds)",
+                      "expression": "MEASURE(`forecast_beds`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Synthetic occupied beds tomorrow · persistence baseline"
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "department",
+                  "displayName": "department",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(forecast_beds)",
+                  "displayName": "forecast_beds",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 16,
+            "width": 6,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "feature_monitor",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "feature_monitor",
+                  "fields": [
+                    {
+                      "name": "feature",
+                      "expression": "`feature`"
+                    },
+                    {
+                      "name": "measure(mean_shift)",
+                      "expression": "MEASURE(`mean_shift`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Recent feature shift vs prior three weeks (SD)"
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "feature",
+                  "displayName": "feature",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(mean_shift)",
+                  "displayName": "mean_shift",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 16,
+            "width": 6,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "release_agreement",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "release_agreement",
+                  "fields": [
+                    {
+                      "name": "model_version",
+                      "expression": "`model_version`"
+                    },
+                    {
+                      "name": "measure(agreement_pct)",
+                      "expression": "MEASURE(`agreement_pct`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Synthetic intake agreement by model version (includes training encounters)"
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "model_version",
+                  "displayName": "model_version",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(agreement_pct)",
+                  "displayName": "agreement_pct",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 20,
+            "width": 12,
             "height": 4
           }
         }
