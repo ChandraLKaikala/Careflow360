@@ -69,3 +69,5 @@ The pinned v19 model scored two independently seeded cohorts of 600 synthetic en
 Actual synthetic occupancy is captured once per observed UTC day and department. The first post-refresh observation remains immutable on repair. Forecasts for the next day and subsequently observed absolute errors are persisted by department and method. Three-day and previous-weekday estimates require complete prior observations. Evaluate performance on a prospective period using matched forecast targets. The errors table flags actual occupancy of at least 80% of the configured synthetic bed capacity. Sparse or absent high-occupancy support limits comparison. Missed observation days remain missing.
 
 On the same fixed 600-encounter cohort, the candidate Random Forest achieved macro-F1 0.8701 and Extra Trees achieved 0.8634 with the same preprocessing and 96-tree CPU budget. Neither comparison changed Champion.
+
+The [prospective occupancy report](../sql/evaluate_prospective_occupancy.sql) compares each method with persistence on identical target, origin and department keys, grouped by observed high occupancy. It returns no error metric until matching future actuals have arrived.

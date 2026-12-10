@@ -98,3 +98,16 @@ class FreeEditionMlTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class RegistryEnvironmentCompatibilityTests(unittest.TestCase):
+    def test_score_environment_pins_verified_artifact_dependencies(self):
+        import tomllib
+        source = ML.read_text()
+        metadata = source.split("# /// script\n",1)[1].split("# ///\n",1)[0]
+        config = tomllib.loads("\n".join(line.removeprefix("# ") for line in metadata.splitlines()))
+        self.assertEqual(set(config["dependencies"]),{
+            "mlflow-skinny[databricks]==3.18.1", "databricks-sdk==0.174.0", "scikit-learn==1.7.2"})
+        self.assertEqual(config["tool"]["databricks"]["environment"]["environment_version"],"6")
+        self.assertIn('os.environ["MLFLOW_USE_DATABRICKS_SDK_MODEL_ARTIFACTS_REPO_FOR_UC"] = "true"',source)
+        self.assertIn('mlflow.set_registry_uri("databricks-uc")',source)
