@@ -6,6 +6,7 @@ The job writes only its uniquely named test model, experiment and notebook.
 Requires the Databricks CLI authenticated to the synthetic CareFlow workspace.
 """
 import argparse
+from hashlib import sha256
 from datetime import datetime, timezone
 import json
 from pathlib import Path, PurePosixPath
@@ -77,7 +78,9 @@ def main():
     experiment = str(folder / ("training_" + key))
     notebook = str(folder / ("check_" + key))
     source_file = REPO / "src/notebooks/04_train_triage_model.py"
-    source = source_file.read_text()
+    source_bytes = source_file.read_bytes()
+    source = source_bytes.decode("utf-8")
+    revision = sha256(source_bytes).hexdigest()
     marker = "# Batch scoring stores one prediction"
     target = 'full_model_name = f"{catalog}.{schema}.{model_name}"'
     if source.count(marker) != 1 or source.count(target) != 1:
@@ -85,10 +88,9 @@ def main():
     source = source.split(marker)[0].replace(target,target+
         f"\nassert full_model_name == {'workspace.careflow360_gold.' + name!r}"+
         f"\nassert experiment_path == {experiment!r}") + TEMPORAL_CHECK
-    sha = subprocess.check_output(["git","-C",str(REPO),"rev-parse","HEAD"],text=True).strip()
     params = {"catalog":"workspace","schema":"careflow360_gold","pipeline_schema":"careflow360",
               "model_name":name,"experiment_path":experiment,"training_mode":"force",
-              "job_started_at":cutoff.isoformat(),"model_code_revision":sha}
+              "job_started_at":cutoff.isoformat(),"model_code_revision":revision}
     payload = {"run_name":"CareFlow isolated actual training and chronological evaluation",
                "timeout_seconds":1200,"idempotency_token":"careflow-temporal-"+key,
                "tasks":[{"task_key":"verify_production_training",

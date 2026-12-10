@@ -124,6 +124,8 @@ Encounter journey arrays expose the most recent 100 events in chronological orde
 
 The prospective evaluation excludes duplicated forecast keys, unavailable or out-of-range occupancy values, and alternative/persistence pairs that disagree on the actual observation or capacity. Its support counts reflect eligible matched pairs, not raw joined rows; investigate excluded rows before interpreting performance.
 
+The optional isolated temporal-check launcher tags the original production training notebook's exact SHA-256, consistent with the deployed model release identity. Its appended validation harness remains separate from the production scoring code. No temporal job was submitted for this change.
+
 The prospective error report requires the next-day target, a valid department, stored absolute error matching forecast minus observed magnitude, and a high-occupancy flag consistent with the observed 80% capacity threshold. Inconsistent stored rows are excluded from matched metrics; investigate their source instead of interpreting them as measured accuracy.
 
 The independent revised-vital sensitivity benchmark pairs each latest generated vital event with its original intake prediction by patient and encounter, not array position. It reports unmatched intake support and rejects ambiguous keys. It still provides no independent later-vital outcome accuracy.

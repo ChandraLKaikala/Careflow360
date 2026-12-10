@@ -25,6 +25,12 @@ class ModelSourceRevisionTests(unittest.TestCase):
         self.assertEqual(self.parameters["model_code_revision"], "${var.model_code_revision}")
         self.assertEqual(self.revision, sha256(SOURCE.read_bytes()).hexdigest())
 
+    def test_temporal_shadow_uses_training_source_revision(self):
+        script = (ROOT / "scripts/submit_temporal_training_check.py").read_text()
+        self.assertIn("revision = sha256(source_bytes).hexdigest()", script)
+        self.assertIn('"model_code_revision":revision', script)
+        self.assertNotIn("rev-parse", script)
+
     def test_temporal_launcher_has_bounded_cli_and_no_automatic_retry(self):
         source = (ROOT / "scripts/submit_temporal_training_check.py").read_text()
         self.assertEqual(source.count("check=True,timeout=60"), 2)
