@@ -651,3 +651,29 @@ class BundleContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+class BedConflictAggregateTests(unittest.TestCase):
+    def test_conflict_summary_preserves_legacy_and_new_era_policy_without_collecting_ids(self):
+        import ast
+        import re
+        import sqlite3
+        from types import SimpleNamespace
+        source = (ROOT / "src/notebooks/06_validate.py").read_text()
+        tree = ast.parse(source)
+        node = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                    and node.name == "bed_conflict_summary")
+        scope = {"re": re}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), "<beds>", "exec"), scope)
+        with sqlite3.connect(":memory:") as db:
+            db.row_factory = sqlite3.Row
+            db.execute("CREATE TABLE patient(patient_id TEXT,current_department TEXT,current_bed_id TEXT,is_currently_admitted BOOLEAN)")
+            db.executemany("INSERT INTO patient VALUES(?,?,?,?)", [
+                ("P001", "ED", "1", 1), ("P002", "ED", "1", 1),
+                ("Prun-1", "ED", "2", 1), ("P003", "ED", "2", 1),
+                ("Prun-2", "ED", "3", 0), ("P004", "ED", "3", 1),
+            ])
+            def sql(query):
+                self.assertNotIn("collect_set", query)
+                return SimpleNamespace(first=lambda: db.execute(query.replace("workspace.gold.patient", "patient")).fetchone())
+            result = scope["bed_conflict_summary"](SimpleNamespace(sql=sql), "workspace.gold.patient")
+            self.assertEqual(tuple(result), (1, 1, 2))
