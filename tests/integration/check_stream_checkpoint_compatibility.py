@@ -1,0 +1,72 @@
+"""Exercise CareFlow state with PySpark 3.5+ and local disposable checkpoints."""
+import ast, json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from pyspark.sql import SparkSession, functions as F
+
+
+def main():
+    root_dir = Path(__file__).resolve().parents[2]
+    spark=SparkSession.builder.master("local[1]").appName("careflow-transition").config("spark.ui.enabled","false").config("spark.sql.shuffle.partitions","1").config("spark.sql.session.timeZone","UTC").getOrCreate()
+    spark.sparkContext.setLogLevel("ERROR")
+    schema="event_id STRING, event_ts TIMESTAMP, _ingest_ts TIMESTAMP"
+    contract="event_ts IS NOT NULL AND _ingest_ts IS NOT NULL AND event_ts <= _ingest_ts + INTERVAL 5 MINUTES"
+    silver=ast.parse((root_dir / "src/pipelines/02_silver.py").read_text())
+    scope={"F":F,"PLAUSIBLE_EVENT_TIME":contract}
+    names={"deduplicated_event_stream","adt_sequence"}
+    nodes=[item for item in silver.body if isinstance(item,ast.FunctionDef) and item.name in names]
+    exec(compile(ast.Module(body=nodes,type_ignores=[]),"careflow_silver","exec"),scope)
+
+    def timed(eid,hour,ingest_hour=None):
+        return {"event_id":eid,"event_ts":hour,"_ingest_ts":ingest_hour or hour}
+
+    def write(folder,num,records):
+        with (folder/f"{num}.json").open("w") as f:
+            for row in records:
+                f.write(json.dumps(row)+"\n")
+
+    def check(profile):
+        with TemporaryDirectory(prefix=f"careflow-{profile}-") as temp:
+            root=Path(temp)
+            incoming,processed,checkpoint=(root/n for n in ("incoming","out","check"))
+            incoming.mkdir()
+            stream=spark.readStream.schema(schema).json(str(incoming))
+            stream.createOrReplaceTempView("bronze_fixture")
+            scope.update(spark=spark,STATE_PROFILE=profile)
+            def run(df):
+                query=df.writeStream.format("json").option("checkpointLocation",str(checkpoint)).trigger(availableNow=True).start(str(processed))
+                assert query.awaitTermination(80),query.status
+            write(incoming,1,[timed("original","2026-12-10T12:00:00Z")])
+            if profile=="legacy":
+                # Load the pre-change query, then reuse its checkpoint with the
+                # exact production filter inserted before the stateful operator.
+                run(stream.withWatermark("event_ts","1 day").dropDuplicates(["event_id"]))
+            else:
+                run(scope["deduplicated_event_stream"]("bronze_fixture"))
+            write(incoming,2,[
+                timed("future","2031-01-01T00:00:00Z","2026-12-10T12:30:00Z"),
+                timed("original","2026-12-10T12:00:00Z","2026-12-10T12:30:00Z"),
+            ])
+            run(scope["deduplicated_event_stream"]("bronze_fixture"))
+            write(incoming,3,[timed("valid_late","2026-12-10T11:00:00Z","2026-12-11T15:00:00Z")])
+            run(scope["deduplicated_event_stream"]("bronze_fixture"))
+            records=spark.read.json(str(processed)).select("event_id").collect()
+            assert sorted(row.event_id for row in records)==["original","valid_late"],records
+            print(profile,"checkpoint resumed, duplicate suppressed, future rejected and legitimate late event preserved",flush=True)
+
+    check("legacy")
+    check("isolated_v2")
+    scope["STATE_PROFILE"]="isolated_v2"
+    events=spark.createDataFrame([
+        ("A01_ADMIT","2026-12-10T12:00:00Z","z"),
+        ("A02_TRANSFER","2026-12-10T12:00:00Z","y"),
+        ("A03_DISCHARGE","2026-12-10T12:00:00Z","a"),
+    ],"event_type STRING,event_ts STRING,event_id STRING").withColumn("event_ts",F.to_timestamp("event_ts"))
+    ordered=events.orderBy(scope["adt_sequence"]()).select("event_type").collect()
+    assert [row.event_type for row in ordered]==["A01_ADMIT","A02_TRANSFER","A03_DISCHARGE"]
+    print("Isolated struct sequence orders equal-time events admit → transfer → discharge",flush=True)
+    spark.stop()
+
+
+if __name__ == "__main__":
+    main()

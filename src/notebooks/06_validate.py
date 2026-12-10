@@ -351,6 +351,35 @@ def verify_new_patient_inserts(expected_run_id, expected_new_patients, assets):
     return failures
 
 
+def validate_replay_adt(table_name, expected_run_id, expected_patients):
+    counts = spark.sql(f"""
+        WITH encounters AS (
+          SELECT patient_id, encounter_id,
+                 count_if(event_type = 'A01_ADMIT') AS admits,
+                 count_if(event_type = 'A03_DISCHARGE') AS discharges,
+                 count_if(event_type = 'A03_DISCHARGE' AND bed_id IS NOT NULL) AS discharge_with_bed,
+                 min(CASE WHEN event_type = 'A01_ADMIT' THEN event_ts END) AS admitted_at,
+                 min(CASE WHEN event_type = 'A02_TRANSFER' THEN event_ts END) AS first_transfer,
+                 max(CASE WHEN event_type = 'A02_TRANSFER' THEN event_ts END) AS last_transfer,
+                 min(CASE WHEN event_type = 'A03_DISCHARGE' THEN event_ts END) AS discharged_at
+          FROM {table_name}
+          WHERE startswith(patient_id, 'P{expected_run_id}-')
+          GROUP BY patient_id, encounter_id
+        )
+        SELECT count(*) AS total,
+               count_if(admits <> 1 OR discharges > 1 OR discharge_with_bed > 0
+                        OR first_transfer < admitted_at
+                        OR discharged_at < admitted_at
+                        OR last_transfer > discharged_at) AS invalid
+        FROM encounters
+    """).first()
+    total, invalid = counts["total"], counts["invalid"]
+    print(f"Run {expected_run_id}: ADT lifecycle encounters={total}, invalid={invalid}")
+    if total != expected_patients or invalid:
+        return [f"ADT lifecycle failed: expected {expected_patients} valid encounters, got {total} with {invalid} violations"]
+    return []
+
+
 if expected_new_patients is not None:
     # Check the real generator manifest, not only that a patient_id prefix exists:
     # a run may ingest all triage rows while losing its ADT/vitals or complaints.
@@ -381,6 +410,9 @@ if expected_new_patients is not None:
     errors.extend(verify_new_patient_inserts(
         expected_run_id, expected_new_patients, insert_assets
     ))
+    silver_adt_table = table(silver_schema, "adt") if layout == "split" else table(schema, "silver_adt")
+    if spark.catalog.tableExists(silver_adt_table):
+        errors.extend(validate_replay_adt(silver_adt_table, expected_run_id, expected_new_patients))
 
 # COMMAND ----------
 

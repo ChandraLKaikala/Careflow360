@@ -274,6 +274,32 @@ class GeneratorOutputTests(unittest.TestCase):
             execute_code(GENERATOR, FakeSpark(), FakeDbutils(settings, fs))
         self.assertFalse(any("/events/" in path for path in fs.files))
 
+    def test_committed_staging_cleanup_requires_all_published_digests(self):
+        class CrashAfterCommit(FakeFs):
+            def rm(self, path, recursive=False):
+                if any("/manifests/" in key for key in self.files) and not getattr(self, "crashed", False):
+                    self.crashed = True
+                    raise IOError("cleanup interruption")
+                return super().rm(path, recursive)
+
+        fs = CrashAfterCommit()
+        settings = self.settings("staging-proof")
+        with self.assertRaisesRegex(IOError, "cleanup interruption"):
+            execute_code(GENERATOR, FakeSpark(), FakeDbutils(settings, fs))
+        staged = {name: content for name, content in fs.files.items() if "/_staging/" in name}
+        self.assertTrue(staged)
+        published = next(name for name in fs.files if "/events/" in name)
+        original = fs.files[published]
+        fs.files[published] = original + "damaged"
+        with self.assertRaisesRegex(ValueError, "Committed batch digest differs"):
+            execute_code(GENERATOR, FakeSpark(), FakeDbutils(settings, fs))
+        self.assertEqual({name: fs.files[name] for name in staged}, staged)
+        fs.files[published] = original
+        restored = FakeDbutils(settings, fs)
+        execute_code(GENERATOR, FakeSpark(), restored)
+        self.assertFalse(any(name in fs.files for name in staged))
+        self.assertEqual(restored.jobs.taskValues.values["run_id"], "staging-proof")
+
     def test_partial_run_files_cannot_be_overwritten(self):
         fs = FakeFs()
         base = "/Volumes/workspace/careflow360/landing/events/triage"

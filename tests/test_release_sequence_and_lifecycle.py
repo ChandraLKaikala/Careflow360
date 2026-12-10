@@ -460,11 +460,22 @@ class LoadOpenBedsRankingTests(unittest.TestCase):
         conn = sqlite3.connect(":memory:")
         conn.execute(
             "CREATE TABLE adt (patient_id TEXT, encounter_id TEXT, bed_id TEXT,"
-            " event_type TEXT, event_ts TEXT, event_id TEXT)"
+            " event_type TEXT, event_ts TEXT, event_id TEXT, department TEXT,"
+            " _ingest_ts TEXT, _source_file TEXT)"
         )
-        conn.executemany("INSERT INTO adt VALUES (?,?,?,?,?,?)",
-                         [(*event, str(i)) for i, event in enumerate(events)])
-        sql = self.sql(table_name="adt").replace("TIMESTAMP '", "'")
+        rows = [(*event, str(i), "Demo", event[-1], "a") for i, event in enumerate(events)]
+        # A repeated ID across encounters follows the original earlier source.
+        # A future discharge also cannot replace its valid open admission.
+        rows.extend([
+            ("P9", "E9", "ED-099", "A01_ADMIT", recent, "0", "Demo", recent, "z"),
+            ("P1", "E1", None, "A03_DISCHARGE", "2030-12-01T00:00:00Z", "future", "Demo", recent, "z"),
+        ])
+        conn.executemany("INSERT INTO adt VALUES (?,?,?,?,?,?,?,?,?)", rows)
+        conn.create_function("plus_five", 1, lambda value: (
+            datetime.fromisoformat(value.replace("Z", "+00:00")) + timedelta(minutes=5)
+        ).isoformat().replace("+00:00", "Z"))
+        sql = (self.sql(table_name="adt").replace("TIMESTAMP '", "'")
+               .replace("_ingest_ts + INTERVAL 5 MINUTES", "plus_five(_ingest_ts)"))
         rows = conn.execute(sql).fetchall()
         self.assertEqual({row[0] for row in rows}, {"ED-001", "ICU-002", "MED-002", "ED-005"})
 

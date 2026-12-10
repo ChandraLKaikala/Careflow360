@@ -140,6 +140,26 @@ def open_beds_sql(table_name, cutoff):
     over a transfer or admission when timestamps tie.
     """
     return f"""
+        WITH eligible AS (
+            SELECT patient_id, encounter_id, event_id, bed_id, event_type, event_ts,
+                   department, _ingest_ts, _source_file
+            FROM {table_name}
+            WHERE event_ts IS NOT NULL AND _ingest_ts IS NOT NULL
+              AND event_ts <= _ingest_ts + INTERVAL 5 MINUTES
+              AND event_type IN ('A01_ADMIT', 'A02_TRANSFER', 'A03_DISCHARGE')
+        ), active_ids AS (
+            SELECT DISTINCT event_id FROM eligible
+            WHERE event_ts >= TIMESTAMP '{cutoff}'
+        ), canonical AS (
+            SELECT * FROM (
+                SELECT eligible.*, ROW_NUMBER() OVER (
+                    PARTITION BY event_id
+                    ORDER BY _ingest_ts, _source_file, event_ts, patient_id, encounter_id,
+                             event_type, department, bed_id
+                ) AS identity_rank
+                FROM eligible JOIN active_ids USING(event_id)
+            ) WHERE identity_rank = 1
+        )
         SELECT DISTINCT bed_id AS bed FROM (
             SELECT patient_id, encounter_id, bed_id, event_type, event_ts,
                    ROW_NUMBER() OVER (
@@ -153,9 +173,8 @@ def open_beds_sql(table_name, cutoff):
                                 END DESC,
                                 event_id DESC
                    ) AS rn
-            FROM {table_name}
+            FROM canonical
             WHERE event_ts >= TIMESTAMP '{cutoff}'
-              AND event_type IN ('A01_ADMIT', 'A02_TRANSFER', 'A03_DISCHARGE')
         ) WHERE rn = 1
           AND event_type != 'A03_DISCHARGE'
           AND bed_id IS NOT NULL
@@ -516,7 +535,7 @@ def read_manifest(path):
     return manifest
 
 
-def publish_batches(manifest, resume):
+def manifest_inventory(manifest):
     if manifest.get("format_version") != 1:
         raise ValueError(f"Unsupported prepared manifest version for run {run_id}")
     batch_count = manifest.get("num_batches")
@@ -535,6 +554,11 @@ def publish_batches(manifest, resume):
                        for digest in entries.values())):
             raise ValueError(f"Invalid prepared batch names or digests for run {run_id}")
 
+    return expected, batches
+
+
+def publish_batches(manifest, resume):
+    expected, batches = manifest_inventory(manifest)
     # First inspect all streams. A damaged recovery must fail before publishing
     # any additional files. The exact pattern avoids treating a longer run ID
     # with this ID as a prefix as part of the same run.
@@ -561,12 +585,37 @@ def is_run_batch(name):
     return bool(re.fullmatch(rf"batch_{re.escape(run_id)}_[0-9]{{4}}[.]json", name))
 
 
+def clean_committed_staging(manifest):
+    # A crash after manifest commit can leave staged duplicates. Remove only
+    # this run's prepared directory once the entire landing inventory agrees.
+    dbutils.fs.mkdirs(staging_dir)
+    if f"{run_id}/" not in list_names(staging_dir):
+        return
+    if prepared_name not in list_names(staging_root):
+        print(f"Staging for committed run {run_id} was preserved: no prepared marker")
+        return
+    expected, batches = manifest_inventory(manifest)
+    if read_manifest(f"{staging_root}/{prepared_name}") != manifest:
+        raise ValueError(f"Prepared and committed manifests disagree for run {run_id}")
+    for stream in STREAMS:
+        directory = f"{events_root}/{stream}"
+        if {name for name in list_names(directory) if is_run_batch(name)} != expected:
+            raise ValueError(f"Committed {stream} inventory differs for run {run_id}")
+        for name, digest in batches[stream].items():
+            payload = dbutils.fs.head(f"{directory}/{name}", MAX_BATCH_BYTES)
+            if hashlib.sha256(payload.encode("utf-8")).hexdigest() != digest:
+                raise ValueError(f"Committed batch digest differs for run {run_id}: {stream}/{name}")
+    if not dbutils.fs.rm(staging_root, True):
+        print(f"Verified committed staging could not be deleted for run {run_id}")
+
+
 def replay():
     committed = list_names(manifest_dir)
     if f"{run_id}.json" in committed:
         # The immutable marker commits the event files. A task-value failure
         # after commit can be repaired without generating or publishing again.
         manifest = read_manifest(f"{manifest_dir}/{run_id}.json")
+        clean_committed_staging(manifest)
         return manifest
 
     dbutils.fs.mkdirs(staging_dir)

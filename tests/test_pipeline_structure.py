@@ -69,7 +69,7 @@ class CellAndPipelineTests(unittest.TestCase):
                     self.assertEqual(source, "silver_adt")
                     self.assertEqual(keyword(call, "stored_as_scd_type"), "2")
                     sequence_by = next(item.value for item in call.keywords if item.arg == "sequence_by")
-                    self.assertEqual(ast.unparse(sequence_by), "F.col('event_ts')")
+                    self.assertEqual(ast.unparse(sequence_by), "adt_sequence()")
                     excluded = next(item.value for item in call.keywords if item.arg == "except_column_list")
                     self.assertNotIn("_event_seq", ast.literal_eval(excluded))
         self.assertEqual(len(declared), 15)

@@ -30,6 +30,8 @@ from pyspark import pipelines as dp
 from pyspark.sql import functions as F
 from pyspark.sql.window import Window
 
+PLAUSIBLE_EVENT_TIME = "event_ts IS NOT NULL AND _ingest_ts IS NOT NULL AND event_ts <= _ingest_ts + INTERVAL 5 MINUTES"
+
 
 def latest_per_patient(table_name, selected=None, partition_cols=("patient_id",)):
     """Latest record by patient or encounter, with event_id as a stable tiebreaker.
@@ -37,7 +39,7 @@ def latest_per_patient(table_name, selected=None, partition_cols=("patient_id",)
     The current encounter's vitals and complaints must never be borrowed from
     a different encounter of the same returning patient.
     """
-    df = spark.read.table(table_name)
+    df = spark.read.table(table_name).where(PLAUSIBLE_EVENT_TIME)
     w = Window.partitionBy(*partition_cols).orderBy(
         F.col("event_ts").desc(), F.col("event_id").desc()
     )
@@ -58,9 +60,16 @@ def reconcile_latest_adt():
         F.col("event_ts").desc(), event_priority.desc(), F.col("event_id").desc(),
         F.col("_ingest_ts"), F.col("_source_file"),
     )
+    identity_window = Window.partitionBy("event_id").orderBy(
+        "_ingest_ts", "_source_file", "event_ts", "patient_id", "encounter_id",
+        "event_type", "department", "bed_id",
+    )
     return (
         spark.read.table("bronze_adt")
+        .where(PLAUSIBLE_EVENT_TIME)
         .where(F.col("event_type").isin("A01_ADMIT", "A02_TRANSFER", "A03_DISCHARGE"))
+        .withColumn("_identity_rank", F.row_number().over(identity_window))
+        .where(F.col("_identity_rank") == 1)
         .withColumn("_rn", F.row_number().over(location_window))
         .where("_rn = 1")
         .select(
@@ -151,7 +160,7 @@ def gold_hospital_command_center():
 
 @dp.materialized_view(name="gold_department_hourly", comment="Hourly ADT event counts by department for patient-flow analytics.")
 def gold_department_hourly():
-    a = spark.read.table("silver_adt")
+    a = spark.read.table("silver_adt").where(PLAUSIBLE_EVENT_TIME)
     return (
         a.withColumn("event_hour", F.date_trunc("hour", "event_ts"))
         .groupBy("event_hour", "department", "event_type")
@@ -193,7 +202,7 @@ def gold_live_alerts():
 
 @dp.materialized_view(name="gold_triage_training", comment="Curated feature table for the portfolio ED triage ML experiment.")
 def gold_triage_training():
-    t = spark.read.table("silver_triage")
+    t = spark.read.table("silver_triage").where(PLAUSIBLE_EVENT_TIME)
     return t.select(
         "patient_id", "encounter_id", "arrival_mode", "arrival_hour", "arrival_day", "age", "sex",
         "systolic_bp", "diastolic_bp", "heart_rate", "respiratory_rate", "temperature_c", "spo2",

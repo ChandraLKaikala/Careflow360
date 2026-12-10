@@ -134,7 +134,7 @@ Portfolio/demo project. All data is synthetic.
 
 - **Schedule defined in GitHub:** Daily at 2:00 AM UTC
 - **Existing Databricks job ID:** `484367296292508` runs the seven tasks declared in `resources/03_jobs.yml`.
-- **Maintenance:** the seventh task checks 12 owned Delta tables weekly, compacts tables with 32 or more files, and gates `VACUUM RETAIN 168 HOURS` on Lakeflow update continuity. See the [replay and maintenance runbook](docs/REPLAY_RECOVERY.md).
+- **Maintenance:** the seventh task checks 13 owned Delta tables weekly, compacts tables with 32 or more files, and gates `VACUUM RETAIN 168 HOURS` on verified Lakeflow flows, landing backlog and consumer recovery. See the [replay and maintenance runbook](docs/REPLAY_RECOVERY.md).
 - **New patient count per scheduled run:** a random 50–150 patients (`num_patients: "random"`; the generator notebook resolves it within its unchanged 50–2000 guard and publishes the actual count through the run manifest and job task values)
 - **Unique keys:** `P<job_run_id>-<patient_number>` for every new batch, preventing reuse of legacy patient IDs
 - **Ingestion:** append-only JSON landing files; Bronze and Silver retain events; Patient 360 materialized view gains a row for every unseen patient ID
