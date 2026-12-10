@@ -31,6 +31,8 @@ Use the [read-only quality SQL](../sql/inspect_stream_quality.sql) for quarantin
 
 Bronze uses an explicit schema and allows up to 50 files per Auto Loader microbatch. The scheduled generator checks the full visible landing inventory against Bronze source paths and committed checkpoint entries before publishing. Pending plus planned files may total at most 50 per stream. Repairs count already published pending files only once. Keep the generator and pipeline serialized and use the bounded scheduled job for releases. Existing files above the cap need investigation before an update. A direct managed-pipeline refresh can process multiple microbatches and bypasses the generator's admission check. Preserve discovered files until checkpoint state and the manifest reconcile.
 
+Interactive generation limits intentional inter-batch sleeping to 300 seconds across populated batches, in addition to the existing patient and file caps. An excessive total wait is rejected before resource creation or landing writes. The scheduled no-delay configuration is unchanged.
+
 ## State compatibility and bounded-state pilot
 
 The existing job uses the legacy event-ID state operator and timestamp-only AUTO CDC sequence. Stateless timestamp filtering leaves the stored operator and SCD2 schema compatible. Before changing state layout, preserve the landing volume and the per-run manifests. Validate any new source field or type against a fresh checkpoint and compare source schemas, key coverage, rejects and SCD2 intervals. Unrecognized JSON fields do not change the declared Bronze schema.
