@@ -119,3 +119,5 @@ A retry restoring an existing registration must match the originating training r
 Encounter journey arrays expose the most recent 100 events in chronological order and include the total event count and a truncation flag. Admission/discharge times, transfer counts and completed length of stay still use the full encounter history. The underlying ADT data is unchanged.
 
 The prospective evaluation excludes duplicated forecast keys, unavailable or out-of-range occupancy values, and alternative/persistence pairs that disagree on the actual observation or capacity. Its support counts reflect eligible matched pairs, not raw joined rows; investigate excluded rows before interpreting performance.
+
+The independent revised-vital sensitivity benchmark pairs each latest generated vital event with its original intake prediction by patient and encounter, not array position. It reports unmatched intake support and rejects ambiguous keys. It still provides no independent later-vital outcome accuracy.
