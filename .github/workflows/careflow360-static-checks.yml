@@ -19,10 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.11"
       - name: Install deterministic test dependencies
@@ -37,6 +37,7 @@ jobs:
     needs: static-validation
     if: >-
       github.ref == 'refs/heads/main' &&
+      vars.DATABRICKS_DEPLOY_LOCKED != 'true' &&
       (github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && vars.DATABRICKS_DEPLOY_ENABLED == 'true'))
     runs-on: ubuntu-latest
@@ -63,40 +64,21 @@ jobs:
         run: |
           : "${DATABRICKS_HOST:?Set the DATABRICKS_HOST secret in the databricks-free environment}"
           : "${DATABRICKS_TOKEN:?Set the DATABRICKS_TOKEN secret in the databricks-free environment}"
-          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-          if [[ "$GITHUB_SHA" != "$main_sha" ]]; then
-            echo "This run has been superseded by $main_sha."
-            exit 0
-          fi
-          plan_path="$RUNNER_TEMP/databricks-bundle-plan.json"
-          databricks bundle validate -t "$BUNDLE_TARGET"
-          databricks bundle plan -t "$BUNDLE_TARGET" -o json > "$plan_path"
-          python - "$plan_path" <<'PYTHON'
-          import json
-          import sys
-
-          with open(sys.argv[1], encoding="utf-8") as plan_file:
-              plan = json.load(plan_file)
-          if plan.get("plan_version") != 2:
-              sys.exit("Unexpected Databricks deployment plan version.")
-          existing = {
-              "resources.jobs.careflow360_job",
-              "resources.pipelines.hospital_pipeline",
-              "resources.schemas.bronze_schema",
-              "resources.schemas.silver_schema",
-              "resources.schemas.gold_schema",
-              "resources.schemas.pipeline_schema",
-              "resources.volumes.landing_volume",
-              "resources.experiments.triage_experiment",
+          check_main_head() {
+            main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+            if [[ "$GITHUB_SHA" != "$main_sha" ]]; then
+              echo "This run has been superseded by $main_sha."
+              exit 1
+            fi
           }
-          for resource, entry in sorted((plan.get("plan") or {}).items()):
-              action = entry.get("action", "")
-              if action not in {"", "skip", "create", "update", "update_id", "resize"}:
-                  sys.exit(f"Review required for {action} on {resource}.")
-              if action == "create" and resource in existing:
-                  sys.exit(f"Existing workspace resource needs adoption before deployment: {resource}")
-              if action and action != "skip":
-                  print(f"{action} {resource}")
-          PYTHON
+          check_main_head
+          config_path="$RUNNER_TEMP/databricks-bundle-config.json"
+          plan_path="$RUNNER_TEMP/databricks-bundle-plan.json"
+          summary_path="$RUNNER_TEMP/databricks-bundle-summary.json"
+          databricks bundle validate -t "$BUNDLE_TARGET" -o json > "$config_path"
+          databricks bundle plan -t "$BUNDLE_TARGET" -o json > "$plan_path"
+          python .github/databricks_release_check.py plan "$config_path" "$plan_path"
+          check_main_head
           databricks bundle deploy -t "$BUNDLE_TARGET" --plan "$plan_path"
-          databricks bundle summary -t "$BUNDLE_TARGET"
+          databricks bundle summary -t "$BUNDLE_TARGET" -o json > "$summary_path"
+          python .github/databricks_release_check.py smoke "$summary_path" "$config_path"

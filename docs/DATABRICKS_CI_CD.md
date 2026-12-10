@@ -30,13 +30,22 @@ The existing job and pipeline are bound to `ci`. Run **CareFlow360 repository ch
 
 ## Plan and recovery
 
-New resource keys in `resources/*.yml` can be created automatically. CI stops
-if a known existing resource would be created again, or if the plan would
-delete or replace a resource. Keep resource keys stable. To inspect a stopped
-deployment, use `databricks bundle plan` with the same target and identity. To
-roll back a YAML or notebook change, revert its Git commit on `main` and
-inspect the resulting plan. To keep CI changes from affecting the workspace
-during maintenance, disable the repository deployment variable.
+CI checks Free Edition compute settings before applying the saved plan. It stops if an existing workspace ID changes or the
+plan contains an unexpected action. New resource keys can be created. After
+deployment, read-only smoke checks confirm the existing bundle bindings and
+the live job schedules and pipeline settings. The Databricks job keeps
+its existing schedule and triggers the pipeline.
+
+Set the repository Actions variable `DATABRICKS_DEPLOY_LOCKED=true` to block
+both manual dispatch deployments and automatic push deployments. Repository
+validation still runs. Cancel any deployment workflow already queued or
+running and check its Databricks state before resuming deployments. Clear the
+lock to allow deployment again. Keep `DATABRICKS_DEPLOY_ENABLED=true` only
+when pushes to `main` should deploy automatically.
+
+To inspect a blocked deployment, run `databricks bundle plan` with the same
+target and identity. To roll back a source or configuration change, revert
+the Git commit on `main` and inspect the resulting plan.
 
 The bundle deploys source files to its own workspace root. Databricks Git
 folders are independent checkouts. A jobs/pipelines deployment does not pull

@@ -25,7 +25,8 @@ Review the diff and CI. The repository keeps a single canonical source tree (`sr
 
 The **Deploy Databricks jobs and pipelines** GitHub Actions job uses the
 `ci` target. Run the workflow manually from `main`, or opt in to deploy on
-pushes with the repository variable `DATABRICKS_DEPLOY_ENABLED=true`.
+pushes with the repository variable `DATABRICKS_DEPLOY_ENABLED=true`. Set
+`DATABRICKS_DEPLOY_LOCKED=true` to block both Actions deployment triggers.
 Configure both `DATABRICKS_HOST` and `DATABRICKS_TOKEN` as secrets in the
 `databricks-free` GitHub environment. Use the Databricks identity that owns the existing
 bundle state, since the bundle root path includes the authenticated user.
