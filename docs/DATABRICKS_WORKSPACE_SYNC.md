@@ -54,7 +54,7 @@ job. Use Step 2 for the currently managed job.
 
 After pulling the latest GitHub `main` into your Databricks Git folder, open
 [`src/notebooks/08_upgrade_existing_daily_job.py`](../src/notebooks/08_upgrade_existing_daily_job.py)
-**inside that Git folder** and run all its cells.
+**inside that Git folder** and run all its cells. See the [cohort validation and manual upgrade safeguards](COHORT_VALIDATION_UPGRADE_SAFETY.md).
 
 1. First leave the widgets at **`apply_changes=false`** and
    **`verify_with_new_run=false`**. This is a read-only dry run: it checks
