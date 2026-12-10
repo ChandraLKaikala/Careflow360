@@ -61,6 +61,17 @@ report={"shadow_model":full_model_name,"version":str(approved_version),"ready":v
 dbutils.notebook.exit(json.dumps(report))
 '''
 
+def validation_folder(value):
+    if not isinstance(value, str) or any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ValueError("Invalid validation workspace folder")
+    if any(part in ("", ".", "..") for part in value.split("/")[1:]):
+        raise ValueError("Use a canonical validation workspace folder")
+    folder = PurePosixPath(value)
+    if folder.parts[:3] != ("/", "Workspace", "Users") or len(folder.parts) < 6:
+        raise ValueError("Use a validation subfolder under the owning Workspace user directory.")
+    return folder
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace-folder", required=True)
@@ -70,9 +81,7 @@ def main():
     cutoff = datetime.fromisoformat(args.cutoff.replace("Z", "+00:00"))
     if cutoff.tzinfo is None or cutoff >= datetime.now(timezone.utc):
         raise ValueError("Use a historical timezone-aware cutoff.")
-    folder = PurePosixPath(args.workspace_folder)
-    if folder.parts[:3] != ("/", "Workspace", "Users") or ".." in folder.parts or len(folder.parts)<6:
-        raise ValueError("Use a validation subfolder under the owning Workspace user directory.")
+    folder = validation_folder(args.workspace_folder)
     key = uuid.uuid4().hex[:12]
     name = "triage_training_validation_" + key
     experiment = str(folder / ("training_" + key))
@@ -85,6 +94,8 @@ def main():
     target = 'full_model_name = f"{catalog}.{schema}.{model_name}"'
     if source.count(marker) != 1 or source.count(target) != 1:
         raise RuntimeError("Review the training/scoring boundary before running this check.")
+    if source.index(target) >= source.index(marker):
+        raise RuntimeError("Training model guard must precede scoring boundary.")
     source = source.split(marker)[0].replace(target,target+
         f"\nassert full_model_name == {'workspace.careflow360_gold.' + name!r}"+
         f"\nassert experiment_path == {experiment!r}") + TEMPORAL_CHECK
@@ -100,8 +111,8 @@ def main():
     with TemporaryDirectory() as directory:
         source_path = Path(directory)/"check.py"
         request_path = Path(directory)/"job.json"
-        source_path.write_text(source)
-        request_path.write_text(json.dumps(payload))
+        source_path.write_text(source, encoding="utf-8")
+        request_path.write_text(json.dumps(payload, allow_nan=False), encoding="utf-8")
         subprocess.run([args.cli,"workspace","mkdirs",str(folder)],check=True,timeout=60)
         subprocess.run([args.cli,"workspace","import",notebook,"--format","SOURCE","--language","PYTHON",
                         "--file",str(source_path)],check=True,timeout=60)
