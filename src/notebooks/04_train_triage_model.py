@@ -207,6 +207,32 @@ def candidate_wins_same_holdout(candidate_metrics, champion_metrics):
     )
 
 
+def resume_training_decision(champion_version, context):
+    previous = client.search_runs(
+        [experiment.experiment_id],
+        f"tags.careflow_release_key = '{context['careflow_release_key']}' AND tags.careflow_registered_model = '{full_model_name}'",
+        order_by=["attributes.start_time DESC"], max_results=1,
+    )
+    if previous:
+        last = previous[0]
+        decision = last.data.tags.get("release_decision")
+        if decision in {"promoted", "retained_champion_baseline", "retained_champion_holdout"}:
+            if champion_version is None:
+                raise RuntimeError("Completed release exists but the expected Champion alias is missing")
+            return champion_version
+        if last.data.tags.get("verification_artifact") == "complete":
+            # Restore the original verified cohort, even if new inputs have arrived.
+            replay = mlflow.artifacts.load_dict(f"runs:/{last.info.run_id}/release_verification.json")
+            original = {key: value for key,value in last.data.tags.items() if key.startswith("careflow_")}
+            with mlflow.start_run(run_id=last.info.run_id):
+                return release_candidate_or_keep_incumbent(
+                    champion_version,last.info.run_id,pd.DataFrame(replay["rows"],columns=features),
+                    replay["predictions"],original,replay["probabilities"],replay["classes"])
+        # A previous worker never finished fitting. A controlled retry may fit again;
+        # the single-concurrency bound job excludes concurrent scheduled attempts.
+    return None
+
+
 def train_candidate(champion_version):
     candidates = (
         df.orderBy(F.xxhash64("patient_id", "encounter_id"), "patient_id", "encounter_id")
@@ -252,33 +278,15 @@ def train_candidate(champion_version):
 
 
     context = training_release_manifest(pdf, pipeline, mode, attempt_time)
+    context["careflow_registered_model"] = full_model_name
     context["careflow_feature_schema"] = ",".join(features)
     context["careflow_training_cutoff"] = attempt_time.isoformat()
     context["careflow_train_cohort"] = hashlib.sha256("|".join(sorted(train_groups)).encode()).hexdigest()
     context["careflow_test_cohort"] = hashlib.sha256("|".join(sorted(test_groups)).encode()).hexdigest()
     context["careflow_model_code_revision"] = model_code_revision
-    previous = client.search_runs(
-        [experiment.experiment_id],
-        f"tags.careflow_release_key = '{context['careflow_release_key']}'",
-        order_by=["attributes.start_time DESC"], max_results=1,
-    )
-    if previous:
-        last = previous[0]
-        decision = last.data.tags.get("release_decision")
-        if decision in {"promoted", "retained_champion_baseline", "retained_champion_holdout"}:
-            if champion_version is None:
-                raise RuntimeError("Completed release exists but the expected Champion alias is missing")
-            return champion_version
-        if last.data.tags.get("verification_artifact") == "complete":
-            # Restore the original verified cohort, even if new inputs have arrived.
-            replay = mlflow.artifacts.load_dict(f"runs:/{last.info.run_id}/release_verification.json")
-            original = {key: value for key,value in last.data.tags.items() if key.startswith("careflow_")}
-            with mlflow.start_run(run_id=last.info.run_id):
-                return release_candidate_or_keep_incumbent(
-                    champion_version,last.info.run_id,pd.DataFrame(replay["rows"],columns=features),
-                    replay["predictions"],original,replay["probabilities"],replay["classes"])
-        # A previous worker never finished fitting. A controlled retry may fit again;
-        # the single-concurrency bound job excludes concurrent scheduled attempts.
+    resumed = resume_training_decision(champion_version, context)
+    if resumed is not None:
+        return resumed
     with mlflow.start_run(run_name="careflow360-random-forest", tags=context) as run:
         pipeline.fit(X_train, y_train)
         pred = pipeline.predict(X_test)
@@ -372,7 +380,7 @@ def training_release_manifest(sample, pipeline, mode, attempt_time):
     # participate in the digest to identify a different training contract.
     source = sample.to_json(orient="split", double_precision=15)
     params = repr(sorted(pipeline.named_steps["model"].get_params().items()))
-    manifest_id = hashlib.sha256(f"careflow-triage-v1\n{source}\n{params}".encode()).hexdigest()
+    manifest_id = hashlib.sha256(f"careflow-triage-v3\n{model_code_revision}\n{source}\n{params}".encode()).hexdigest()
     week = attempt_time.date() - timedelta(days=(attempt_time.weekday() + 1) % 7)
     release_key = f"weekly-{week.isoformat()}" if mode == "weekly" else f"manual-{manifest_id}"
     return {"careflow_release_key": release_key, "careflow_training_manifest": manifest_id,

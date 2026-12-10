@@ -224,6 +224,6 @@ spark.sql(f"""MERGE INTO {errors} t USING (
  SELECT f.*,a.occupied_beds AS actual_beds,a.capacity,abs(f.forecast_beds-a.occupied_beds) AS absolute_error,
    try_divide(a.occupied_beds,a.capacity)>=0.8 AS high_occupancy
  FROM {forecasts} f JOIN {observed} a ON a.department=f.department AND a.snapshot_day=f.target_day
- WHERE f.target_day=current_date()
+ WHERE f.target_day<=current_date()
 ) s ON t.origin_day=s.origin_day AND t.department=s.department AND t.method=s.method
 WHEN NOT MATCHED THEN INSERT *""")
