@@ -65,16 +65,26 @@ features = numeric + categorical
 pdf = (
     spark.table(source)
     .dropna(subset=["patient_id", "encounter_id", "triage_acuity"])
-    .orderBy(F.xxhash64("patient_id", "encounter_id"))
+    .orderBy(F.xxhash64("patient_id", "encounter_id"), "patient_id", "encounter_id")
     .limit(max_local_rows)
-    .select("patient_id", "triage_acuity", *features)
+    .select("patient_id", "encounter_id", "triage_acuity", *features)
     .toPandas()
 )
 if len(pdf) < 150 or pdf["patient_id"].nunique() < 30:
     raise ValueError("Need >=150 training rows and >=30 distinct patient IDs")
 
+def validate_comparison_cohort(frame):
+    keys = ["patient_id", "encounter_id"]
+    if frame[keys].isna().any().any() or frame.duplicated(keys).any():
+        raise ValueError("Comparison cohort contains duplicate or missing encounter keys")
+    labels = pd.to_numeric(frame["triage_acuity"], errors="coerce")
+    if labels.isna().any() or not labels.isin([1, 2, 3, 4, 5]).all():
+        raise ValueError("Comparison cohort contains invalid synthetic acuity labels")
+    return labels.astype(int)
+
+
 X = pdf[features]
-y = pdf["triage_acuity"].astype(int)
+y = validate_comparison_cohort(pdf)
 groups = pdf["patient_id"]
 if y.nunique() < 2:
     raise ValueError("Need at least two acuity classes")
