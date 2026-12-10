@@ -145,3 +145,5 @@ Operational Gold requires populated event, patient and encounter keys and includ
 ### Model-version feature quality
 
 The [feature-quality report](../sql/evaluate_triage_feature_quality_by_version.sql) compares the recent seven days and the preceding 21 days within each scoring version. It separates missing or NaN values from out-of-range values. Only valid values contribute to means. Both cohorts need 50 valid observations for within-version review. Zero-support rates stay null.
+
+The [categorical input report](../sql/monitor_triage_categorical_drift.sql) covers arrival mode, arrival weekday and sex separately for each model version and training run. It counts missing values and categories seen in just one window. The report compares the most recent seven days with the preceding 21 within the same model lineage and reports a share change only when both windows contain at least 50 observations. A missing window gives a NULL share. Synthetic population and generator changes can shift these distributions.
