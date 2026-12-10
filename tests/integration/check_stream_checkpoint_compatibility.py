@@ -11,16 +11,18 @@ def main():
     root_dir = Path(__file__).resolve().parents[2]
     spark=SparkSession.builder.master("local[1]").appName("careflow-transition").config("spark.ui.enabled","false").config("spark.sql.shuffle.partitions","1").config("spark.sql.session.timeZone","UTC").getOrCreate()
     spark.sparkContext.setLogLevel("ERROR")
-    schema="event_id STRING, event_ts TIMESTAMP, _ingest_ts TIMESTAMP"
+    schema="event_id STRING, patient_id STRING, encounter_id STRING, event_ts TIMESTAMP, _ingest_ts TIMESTAMP"
     contract="event_ts IS NOT NULL AND _ingest_ts IS NOT NULL AND event_ts <= _ingest_ts + INTERVAL 5 MINUTES"
     silver=ast.parse((root_dir / "src/pipelines/02_silver.py").read_text())
     scope={"F":F,"PLAUSIBLE_EVENT_TIME":contract,"BRONZE_SOURCE_SCHEMA":""}
     names={"deduplicated_event_stream","adt_sequence"}
-    nodes=[item for item in silver.body if isinstance(item,ast.FunctionDef) and item.name in names]
+    nodes=[item for item in silver.body if (isinstance(item,ast.FunctionDef) and item.name in names)
+           or (isinstance(item,ast.Assign) and ast.unparse(item.targets[0]) == "VALID_EVENT_KEYS")]
     exec(compile(ast.Module(body=nodes,type_ignores=[]),"careflow_silver","exec"),scope)
 
     def timed(eid,hour,ingest_hour=None):
-        return {"event_id":eid,"event_ts":hour,"_ingest_ts":ingest_hour or hour}
+        return {"event_id":eid,"patient_id":"patient","encounter_id":"encounter",
+                "event_ts":hour,"_ingest_ts":ingest_hour or hour}
 
     def write(folder,num,records):
         with (folder/f"{num}.json").open("w") as f:
@@ -49,6 +51,8 @@ def main():
             write(incoming,2,[
                 timed("future","2031-01-01T00:00:00Z","2026-12-10T12:30:00Z"),
                 timed("original","2026-12-10T12:00:00Z","2026-12-10T12:30:00Z"),
+                dict(timed("blank_encounter","2026-12-10T12:00:00Z"), encounter_id=" "),
+                dict(timed("missing_patient","2026-12-10T12:00:00Z"), patient_id=None),
             ])
             run(scope["deduplicated_event_stream"]("bronze_fixture"))
             write(incoming,3,[timed("valid_late","2026-12-10T11:00:00Z","2026-12-11T15:00:00Z")])
