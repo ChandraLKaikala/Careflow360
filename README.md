@@ -21,7 +21,7 @@ CareFlow360 is a **synthetic hospital operations analytics platform** built on D
 │  Bronze Schema   │  Silver Schema   │  Gold Schema              │
 │  (Raw)           │  (Cleansed)      │  (Analytics)              │
 │                  │                  │                           │
-│  4 views         │  6 views         │  7 views + 3 tables       │
+│  4 views         │  7 views         │  7 views + 3 tables       │
 │  - triage        │  - triage        │  - patient_360            │
 │  - vitals        │  - triage_quar.  │  - hospital_command_ctr    │
 │  - adt           │  - vitals        │  - department_hourly       │
@@ -33,7 +33,7 @@ CareFlow360 is a **synthetic hospital operations analytics platform** built on D
 │                  │                  │  - policy_chunks (T)      │
 │                  │                  │  - complaint_categs. (T)  │
 ├──────────────────┴──────────────────┴───────────────────────────┤
-│  Schema: 15 SDP datasets + 3 notebook-managed physical tables   │
+│  Schema: 16 SDP datasets + 3 notebook-managed physical tables   │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -49,8 +49,8 @@ and it must use only synthetic/public data, never patient PHI.
 
 ### 1. SDP Pipeline (Spark Declarative Pipelines)
 - **Bronze layer** (`01_bronze.py`): Auto-ingests schema-enforced JSON from the landing volume
-- **Silver layer** (`02_silver.py`): Cleanses, deduplicates, computes derived columns (shock_index, pulse_pressure), quarantines bad records
-- **Gold layer** (`03_gold.py`): Aggregates patient 360, command center KPIs, hourly department flow, live alerts, training features. The separate views notebook (`03_create_views.py`) exposes 19 presentation views, including `triage_model_quality` (historical agreement) and `triage_predictions_current` (current-encounter predictions)
+- **Silver layer** (`02_silver.py`): Cleanses, deduplicates, computes derived columns (shock_index, pulse_pressure), quarantines bad triage records, and exposes every applicable Silver rejection reason with retained source identity across all four Bronze streams. Pre-Bronze expectation drops remain visible through Lakeflow metrics.
+- **Gold layer** (`03_gold.py`): Aggregates patient 360, command center KPIs, hourly department flow, live alerts, training features. The separate views notebook (`03_create_views.py`) exposes 20 presentation views, including `triage_model_quality` (historical agreement) and `triage_predictions_current` (current-encounter predictions)
 
 ### 2. ML Model — Triage Acuity Predictor
 - **Algorithm**: scikit-learn RandomForestClassifier (96 trees, depth 12, at most 2 CPU workers)
@@ -60,7 +60,7 @@ and it must use only synthetic/public data, never patient PHI.
 - **Target**: Synthetic acuity classes 1–5. No accuracy percentage is assumed: inspect the current MLflow run's measured held-out metrics.
 - **Registration**: Unity Catalog model under the configured Gold schema, typically `workspace.careflow360_gold.triage_acuity_model` with `Champion` alias
 - **Batch scoring**: the daily task loads the exact approved Unity Catalog version. New intake predictions record model version, MLflow source run, Databricks scoring job run and scoring time. A bounded separate history captures identifiable vital events, including eligible late Bronze events. The [revision sensitivity query](sql/evaluate_vital_revision_sensitivity.sql) compares each event’s class and confidence with the same-model intake prediction. Retraining runs Sundays UTC or on bootstrap and uses a retry-safe release manifest. See the [model and analytics runbook](docs/MODEL_OPERATIONS.md).
-- **Optional model comparison**: [`09_compare_free_edition_models.py`](src/notebooks/09_compare_free_edition_models.py) benchmarks majority-class, Logistic Regression, Random Forest, Extra Trees, and histogram gradient boosting on distinct train/validation/test **patient groups**. It is a manual CPU-only experiment (2,000 rows by default), **does not register or promote models**, and is **not run by the daily job**. Compare validation macro-F1, held-out test macro-F1, and fit time before considering a model replacement. A larger model is not inherently better on synthetic tabular data.
+- **Optional model comparison**: [`09_compare_free_edition_models.py`](src/notebooks/09_compare_free_edition_models.py) benchmarks majority-class, Logistic Regression, Random Forest, Extra Trees, and histogram gradient boosting on distinct train/validation/test **patient groups**. It additionally compares an uncalibrated forest with its sigmoid-calibrated counterpart, using a separate calibration subset of training patients, and logs aggregate probability reliability and bounded permutation explanations. It is a manual CPU-only experiment (2,000 rows by default), **does not register or promote models**, and is **not run by the daily job**. Compare validation macro-F1, held-out test macro-F1, probability metrics, and fit time before considering a model replacement. A larger model is not inherently better on synthetic tabular data.
 
 ### 3. Analytics and optional AI (`07_ai_functions.py`)
 - **Default, Free Edition-safe:** standard Spark SQL KPI queries, a clearly labeled moving-average baseline and aggregate complaint-keyword groups; no foundation-model endpoint required.

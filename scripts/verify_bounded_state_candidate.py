@@ -8,6 +8,8 @@ import argparse
 import json
 import re
 import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
 from time import monotonic, sleep
 
 
@@ -15,6 +17,7 @@ STREAMS = ("adt", "triage", "vitals", "chief_complaints")
 OUTPUTS = (
     *(f"silver_{stream}" for stream in STREAMS),
     "silver_triage_quarantine",
+    "silver_event_rejections",
     "gold_patient_360",
     "gold_hospital_command_center",
     "gold_department_hourly",
@@ -24,7 +27,7 @@ OUTPUTS = (
 
 
 def identifier(value):
-    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value):
         raise argparse.ArgumentTypeError(f"Invalid catalog or schema identifier: {value!r}")
     return value
 
@@ -109,6 +112,67 @@ def checked_counts(values, names):
     return result
 
 
+def validate_receipt(receipt, *, now=None):
+    """Require complete, recent, successful evidence before preparing a cutover."""
+    if (not isinstance(receipt, dict) or type(receipt.get("format_version")) is not int
+            or receipt["format_version"] != 1):
+        raise ValueError("Unsupported bounded-state verification receipt")
+    now = now or datetime.now(timezone.utc)
+    try:
+        observed = datetime.fromisoformat(receipt["verified_at"])
+        age = (now - observed).total_seconds()
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("Missing or invalid verification timestamp") from None
+    if not 0 <= age <= 3600:
+        raise ValueError("Verification receipt must be from the last hour")
+    for key in ("catalog", "live_schema", "live_silver_schema", "candidate_schema"):
+        identifier(receipt.get(key, ""))
+    if (not receipt["candidate_schema"].endswith("_state_v2")
+            or receipt["candidate_schema"] == receipt["live_schema"]):
+        raise ValueError("Verification receipt is not for an isolated candidate")
+    for key in ("candidate_pipeline_id", "candidate_update_id"):
+        if not isinstance(receipt.get(key), str) or not re.fullmatch(
+                r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", receipt[key]):
+            raise ValueError("Invalid pipeline or update identity in verification receipt")
+    versions = receipt.get("source_versions")
+    if (not isinstance(versions, dict) or set(versions) != set(STREAMS)
+            or any(type(value) is not int or value < 0 for value in versions.values())):
+        raise ValueError("Incomplete Bronze version evidence")
+    event_ids = receipt.get("event_ids")
+    if not isinstance(event_ids, dict) or set(event_ids) != set(STREAMS):
+        raise ValueError("Incomplete event identity evidence")
+    for row in event_ids.values():
+        if (not isinstance(row, dict) or set(row) != {"repeated", "conflicting"}
+                or any(type(v) is not int or v < 0 for v in row.values())
+                or row["conflicting"] != 0):
+            raise ValueError("Conflicting or invalid event identity evidence")
+    outputs = receipt.get("outputs")
+    if not isinstance(outputs, dict) or set(outputs) != {*OUTPUTS, "normalized_cdc"}:
+        raise ValueError("Incomplete Silver or Gold parity evidence")
+    for row in outputs.values():
+        if (not isinstance(row, dict) or set(row) != {"live", "candidate", "live_only", "candidate_only"}
+                or any(type(v) is not int or v < 0 for v in row.values())
+                or row["live"] != row["candidate"] or row["live_only"] or row["candidate_only"]):
+            raise ValueError("A published output does not have verified parity")
+    if outputs["silver_triage"]["live"] == 0 or outputs["gold_patient_360"]["live"] == 0:
+        raise ValueError("Empty historical inputs cannot certify this state migration")
+    return receipt
+
+
+def validate_repeat(first, second, *, now=None):
+    """Two separate updates must match the same retained Bronze snapshots."""
+    validate_receipt(first, now=now)
+    validate_receipt(second, now=now)
+    identities = ("catalog", "live_schema", "live_silver_schema", "candidate_schema",
+                  "candidate_pipeline_id", "source_versions", "event_ids", "outputs")
+    if any(first[key] != second[key] for key in identities):
+        raise ValueError("Repeat verification changed sources, candidate identity, or results")
+    if first["candidate_update_id"] == second["candidate_update_id"]:
+        raise ValueError("Repeat verification requires two distinct completed incremental updates")
+    if datetime.fromisoformat(first["verified_at"]) >= datetime.fromisoformat(second["verified_at"]):
+        raise ValueError("Repeat verification receipts are not in chronological order")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", default="databricks")
@@ -118,6 +182,9 @@ def main():
     parser.add_argument("--live-silver-schema", type=identifier, default="careflow360_silver")
     parser.add_argument("--candidate-schema", type=identifier, required=True)
     parser.add_argument("--candidate-pipeline-id", required=True)
+    parser.add_argument("--output", type=Path, help="Write a verification receipt to a new JSON file")
+    parser.add_argument("--previous-verification", type=Path,
+                        help="Compare against the receipt from the first incremental update")
     args = parser.parse_args()
     if not args.candidate_schema.endswith("_state_v2") or args.candidate_schema == args.live_schema:
         parser.error("Use a distinct isolated candidate schema ending in _state_v2")
@@ -215,14 +282,31 @@ def main():
     )
     if before != source_versions() or update_id != completed_update_id():
         raise RuntimeError("Source versions or candidate update changed during verification")
-    print(json.dumps({
+    receipt = {
+        "format_version": 1,
+        "verified_at": datetime.now(timezone.utc).isoformat(),
+        "catalog": args.catalog,
+        "live_schema": args.live_schema,
+        "live_silver_schema": args.live_silver_schema,
+        "candidate_schema": args.candidate_schema,
+        "candidate_pipeline_id": args.candidate_pipeline_id,
         "source_versions": before,
         "candidate_update_id": update_id,
         "event_ids": event_ids,
         "outputs": readings,
-    }, indent=2))
+        "repeat_verified": False,
+    }
     output_differs = any(row["live_only"] or row["candidate_only"] for row in readings.values())
     conflicting_ids = any(row["conflicting"] for row in event_ids.values())
+    if args.previous_verification:
+        previous = json.loads(args.previous_verification.read_text())
+        validate_repeat(previous, receipt)
+        receipt["repeat_verified"] = True
+    serialized = json.dumps(receipt, indent=2) + "\n"
+    if args.output:
+        with args.output.open("x", encoding="utf-8") as output:
+            output.write(serialized)
+    print(serialized)
     return int(output_differs or conflicting_ids)
 
 

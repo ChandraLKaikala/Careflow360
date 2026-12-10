@@ -6,6 +6,12 @@ Versioned the live hospital operations Genie configuration, aligned its joins wi
 
 ## [Unreleased]
 
+- Add source-linked Silver rejection evidence for all four retained Bronze streams, preserving multiple reasons per rejected row without exposing complaint text in the shared rejection view.
+
+- Require complete, recent parity receipts from two distinct isolated incremental updates before preparing a bounded-state consumer switch. Capture view IDs, owners, grants, original definitions and inverse ALTER VIEW statements without mutating live consumers. Persistent candidate scheduling, live cutover and rollback acceptance remain separate deployment work.
+
+- Add an optional patient-disjoint sigmoid calibration experiment with a matched raw forest, five-class probability metrics and bounded validation permutation explanations. This manual comparison changes no production model alias.
+
 - Add a same-model sensitivity report for event-keyed vital revisions and record the first production run with complete intake and revision job-run provenance.
 
 - Compare the full isolated bounded-state Silver and Gold graph with production outputs and test a rejected checkpoint migration without changing the original checkpoint.

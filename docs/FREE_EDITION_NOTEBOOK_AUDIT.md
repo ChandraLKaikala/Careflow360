@@ -18,7 +18,7 @@ The November 1 review covered nine canonical Python notebooks (about 1,773 sourc
 | 06_validate.py | 5 | Required-table presence, patient uniqueness, prediction bounds, per-run stream manifest, exact Bronze/Silver/Gold insert counts and KPI freshness. Swapped full-table counts for bounded LIMIT 1 existence probes. Requires one KPI row and rejects future-dated snapshots; finite age setting. |
 | 07_ai_functions.py | 7 | SQL aggregates and explicitly non-AI moving-average baseline; removed an unnecessary global sort before a temp view. No paid foundation-model endpoint required. |
 | 08_upgrade_existing_daily_job.py | 3 | Guarded, dry-run-by-default upgrade to the existing job/pipeline IDs. Not executed by GitHub. Do not apply until the workspace's code paths, schedules and existing state are checked. |
-| 09_compare_free_edition_models.py | 5 | Manual CPU-only experiment; patient-disjoint train, validation and test. Added Extra Trees, checked degenerate held-out labels, logged majority baseline *and* selected model test results. No automatic registration/promotion; not part of daily job. |
+| 09_compare_free_edition_models.py | 5 | Manual CPU-only experiment; patient-disjoint train, validation and test, with an inner disjoint fit/calibration split and explicit insufficient-support handling. Logs matched raw/sigmoid probability metrics, selected-model test evidence and bounded validation permutation explanations. No automatic registration/promotion; not part of daily job. |
 
 ## Pipeline and job findings
 

@@ -1,15 +1,24 @@
 # Deploy to Databricks Free Edition from GitHub
 
-`databricks.yml` defines bundle targets and includes the resource YAML in
-`resources/`. Job tasks and Lakeflow source paths are versioned with their
-notebooks. GitHub Actions runs the repository tests on pull requests and on
-`main`. With deployment enabled, a successful `main` run validates the bundle,
-plans the changes, and applies that exact plan. The deployment uses serverless
-compute and does not start a job or pipeline run.
+## Current release entry point — December 10, 2026
+
+Repository pushes and pull requests validate source. Manual repository workflows
+only inspect schedules (`operation=status`) or preview a plan (`operation=plan`).
+Deploy definitions through **Coordinated portfolio release** in the Retail
+repository, supplying the target repository's current full main SHA after its
+validation passes. Core deployment and optional Retail App results are separate.
+See [coordinated releases, rollout, budgets, and acceptance evidence](PORTFOLIO_RELEASES.md)
+for the current procedure. No live execution of this new release path is claimed.
+
+
+`databricks.yml` defines the bundle targets and versioned resources. The original
+repository-local deployment route has been superseded by the shared coordinator.
 
 ## Deployment status
 
-The existing job and pipeline are bound to `ci`. Run **CareFlow360 repository checks** manually on `main` to deploy on demand. Automatic deployment on pushes to `main` requires the repository opt-in below. If the workflow is blocked, follow the [reviewed manual deployment from main](DATABRICKS_WORKSPACE_SYNC.md#step-2--deploy-the-existing-bundle-from-github-main).
+The existing job and pipeline remain bound to `ci`. Use the shared coordinator
+with `project=careflow`; local `status` and `plan` are read-only. The older manual
+workspace-sync guide remains a recovery reference, outside the coordinator mutex.
 
 ## One-time setup
 
@@ -24,9 +33,10 @@ The existing job and pipeline are bound to `ci`. Run **CareFlow360 repository ch
    to `main`. Set the GitHub environment secrets `DATABRICKS_HOST` to the
    workspace URL and `DATABRICKS_TOKEN` to a Databricks personal access token
    for the deployment identity.
-4. Run the repository checks workflow manually on `main` to verify deployment.
-   To opt in to deployments on future pushes, set the repository Actions
-   variable `DATABRICKS_DEPLOY_ENABLED` to `true`.
+4. Configure the Retail coordinator's `databricks-free` environment with the
+   same deployment identity, then follow the coordinated rollout guide. The Retail repository-level
+   variable `PORTFOLIO_DEPLOY_ENABLED=true` enables coordinator mutations. Existing
+   `DATABRICKS_DEPLOY_ENABLED` variables no longer enable push deployment.
 
 ## Free Edition and release checks
 
@@ -60,12 +70,12 @@ time.
 
 ## Job runtime limits
 
-The bundle caps each run at 50 minutes and keeps the existing one-run
-concurrency and queue. CareFlow360 allows 30 minutes for Lakeflow, 25 minutes for model training
-and scoring, 15 minutes for maintenance, and 10 minutes for each other task.
-When Databricks reports a timeout, inspect the failed task and its recovery
-state before resuming. The deployment smoke check verifies the live job and
-task deadlines and timeout retry settings.
+The job deadline now covers the configured critical retry path plus at least ten
+minutes of orchestration allowance. Explicit retry policies and disabled notebook
+auto-optimization prevent unbudgeted serverless retries. See the exact per-project
+budgets and limits in [the shared release contract](PORTFOLIO_RELEASES.md#timeout-and-retry-budgets).
+Task timeout and retry settings are checked against live readback; finite deadlines
+can still be reached under queue or compute delays.
 
 ## App dependency updates
 
@@ -99,9 +109,7 @@ Review effective workspace roles and grants separately.
 ## Read the scheduled run status
 
 On `main`, run the workflow with `operation=status` to inspect scheduled
-job history with read-only Jobs API requests and skips the release test suite. The workflow
-uses a separate
-concurrency group and remains available while deployments are locked. It
+job history with read-only Jobs API requests and skips the release test suite. The read-only status path remains available while deployments are locked. It
 checks the latest supported daily slot in the schedule’s configured time zone,
 allows two hours for delay, and reports a bounded window of up to 25 runs over
 eight days. The report keeps manual successes distinct from periodic runs and
@@ -117,8 +125,8 @@ Run the workflow on `main` with **operation** set to `plan` for an
 authenticated preview. The workflow checks the workspace URL, makes a
 read-only Jobs API request, and prints the allowed resource actions. HTTP
 errors are reported by status code. The response body and temporary plan
-files stay off the workflow log. Select `deploy` to generate a fresh plan,
-check the same restrictions, apply it, and verify the live bindings.
+files stay off the workflow log. Use the shared coordinator to deploy a fresh
+reviewed plan for the exact validated source commit and verify the live bindings.
 
 | Change | How to verify |
 | --- | --- |
@@ -134,12 +142,11 @@ deployment, read-only smoke checks confirm the existing bundle bindings and
 the live job schedules and pipeline settings. The Databricks job keeps
 its existing schedule and triggers the pipeline.
 
-Set the repository Actions variable `DATABRICKS_DEPLOY_LOCKED=true` to block
-both manual dispatch deployments and automatic push deployments. Repository
-validation still runs. Cancel any deployment workflow already queued or
-running and check its Databricks state before resuming deployments. Clear the
-lock to allow deployment again. Keep `DATABRICKS_DEPLOY_ENABLED=true` only
-when pushes to `main` should deploy automatically.
+Set the Retail repository Actions variable `DATABRICKS_DEPLOY_LOCKED=true` to
+block new coordinated mutations. Source validation and read-only status remain
+available. A lock cannot stop an in-flight process; wait for or investigate an
+interrupted release before resuming. Repository-local locks only gate local
+previews. Push-triggered deployment has been removed.
 
 To inspect a blocked deployment, run `databricks bundle plan` with the same
 target and identity. To roll back a source or configuration change, revert

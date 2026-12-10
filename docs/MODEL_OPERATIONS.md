@@ -138,6 +138,16 @@ The independent revised-vital sensitivity benchmark pairs each latest generated 
 
 The independent synthetic benchmark checks five-class probability shape, class identity, finite values, normalization and agreement with predicted classes before reporting uncertainty or exercising isolated registry promotion. A malformed output fails the benchmark instead of producing misleading probability evidence. This does not modify the production Champion or establish clinical calibration.
 
+## Optional calibration and feature explanations
+
+Notebook [09_compare_free_edition_models.py](../src/notebooks/09_compare_free_edition_models.py) now includes a bounded sigmoid-calibration experiment. It keeps its existing patient-disjoint training, validation and test cohorts, then splits the training patients again into base-model fit and calibration groups. Neither validation nor test labels participate in those fits. Every synthetic class must have at least five rows in both inner groups; otherwise the calibration pair is explicitly recorded as `INSUFFICIENT_CLASS_SUPPORT` and the existing model comparison proceeds. This support threshold enables a demo experiment, not a claim of statistical reliability.
+
+The raw and calibrated members share the exact same fitted forest. Compare their validation multiclass Brier score, log loss and ten-bin expected calibration error in `patient_disjoint_calibration.json`. Lower probability errors are preferable, but calibration is not assumed to improve them. All metrics validate class identity, normalized finite probabilities and agreement with predicted labels. Brier calculations use the fixed five-class label space even when a model lacks a class. The selected comparison model still uses validation macro-F1, and its untouched test probability evidence is recorded separately in `chosen_test_probability_metrics.json`.
+
+`validation_permutation_importance.json` reports the selected model's marginal macro-F1 decrease after shuffling each original feature, with three repeats, a 128-row sample cap and one worker. Negative importances are retained. Correlated inputs can share or obscure this importance; it describes model reliance on the validation cohort, not causality, the direction of an effect, or a clinical explanation. Artifacts contain aggregate scores and feature names, without patient identifiers or record-level predictions.
+
+This manual CPU experiment stays outside the scheduled job and performs no registration or Champion promotion. Production probabilities retain their existing uncalibrated interpretation. A proposed calibrated production model still requires separate release gates and runtime acceptance. See scikit-learn's [disjoint calibration guidance](https://scikit-learn.org/stable/modules/calibration.html) and [permutation importance guidance](https://scikit-learn.org/stable/modules/permutation_importance.html).
+
 Operational Gold requires populated event, patient and encounter keys and includes events only after their event timestamp. Training history retains the five-minute ingestion tolerance.
 
 ### Model-version feature quality
