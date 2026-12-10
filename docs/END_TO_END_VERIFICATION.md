@@ -160,3 +160,7 @@ The original run ingested its synthetic batch and persisted 51 new intake predic
 | Existing Hospital Operations dashboard | Nine dataset aggregate queries succeeded. The existing dashboard was republished at 05:58:14 UTC using the same SQL warehouse and credential-sharing setting. |
 
 This run exercised daily inference with the existing Champion. The controlled offline alias tests exercised exact-artifact prediction verification and rejection. A new promotion and forecast accuracy were outside this runtime check.
+
+## Historical scoring migration baseline
+
+On December 10, 2026, before the historical intake fix, a read-only comparison found 4,685 distinct eligible Silver encounters and 2,585 stored encounter predictions. The previously current-only drain omitted 2,100 eligible historical encounters. The regression fixture exercises two encounters for a returning patient under a one-row budget. The first remains eligible after the current view switches to the second. See [model operations](MODEL_OPERATIONS.md) for the measured independent cohort results.

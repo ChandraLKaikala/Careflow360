@@ -18,9 +18,10 @@ import mlflow.sklearn
 import pandas as pd
 from mlflow.exceptions import MlflowException
 from mlflow.models import infer_signature
+from sklearn.base import clone
 from sklearn.compose import ColumnTransformer
 from sklearn.dummy import DummyClassifier
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import RandomForestClassifier, ExtraTreesClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, f1_score
 from sklearn.pipeline import Pipeline
@@ -207,6 +208,11 @@ def evaluate(pinned_version, model_source=None, validation_id=None, experiment_p
         "class_support": {int(label): int(rows) for label, rows in labels.value_counts().items()},
     }
 
+    alternative = Pipeline([("preprocessor",clone(candidate.named_steps["preprocessor"])),
+                            ("model",ExtraTreesClassifier(n_estimators=96,max_depth=12,
+                                      min_samples_leaf=2,random_state=42,n_jobs=2))])
+    alternative.fit(X_train,y_train)
+    report["extra_trees_same_independent_cohort"]=metrics(labels,alternative.predict(X))
     if pinned_version:
         model = "workspace.careflow360_gold.triage_acuity_model"
         remote = mlflow.MlflowClient(tracking_uri="databricks", registry_uri="databricks-uc")

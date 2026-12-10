@@ -186,6 +186,30 @@ class ApprovedModelScoringTests(unittest.TestCase):
 
 
 class WeeklyReleaseManifestTests(unittest.TestCase):
+    def test_completed_rejection_short_circuits_and_registry_retry_resumes_original_cohort(self):
+        from unittest.mock import Mock, MagicMock
+        client, tracking, release = Mock(), MagicMock(), Mock()
+        champion = types.SimpleNamespace(version="19")
+        last = types.SimpleNamespace(info=types.SimpleNamespace(run_id="original"),
+            data=types.SimpleNamespace(tags={"release_decision":"retained_champion_holdout"}))
+        client.search_runs.return_value=[last]
+        env={"client":client,"experiment":types.SimpleNamespace(experiment_id="1"),
+             "full_model_name":"cat.gold.demo","mlflow":tracking,"features":["f"],"pd":pd,
+             "release_candidate_or_keep_incumbent":release}
+        resume=nodes_from_source(ML_PATH,{"resume_training_decision"},env)["resume_training_decision"]
+        latest={"careflow_release_key":"weekly-2026-12-13"}
+        self.assertIs(resume(champion,latest),champion)
+        release.assert_not_called()
+        last.data.tags={"verification_artifact":"complete","careflow_training_manifest":"prior"}
+        tracking.artifacts.load_dict.return_value={"rows":[{"f":2}],"predictions":[1],
+                                                   "probabilities":[[.8,.2]],"classes":[1,2]}
+        self.assertIs(resume(champion,latest),release.return_value)
+        args=release.call_args.args
+        self.assertEqual(args[1],"original")
+        self.assertEqual(args[2].to_dict("records"),[{"f":2}])
+        self.assertEqual(args[4]["careflow_training_manifest"],"prior")
+        tracking.start_run.assert_called_once_with(run_id="original")
+
     def test_repair_reuses_existing_verified_candidate(self):
         from unittest.mock import Mock
 
@@ -237,7 +261,8 @@ class WeeklyReleaseManifestTests(unittest.TestCase):
             "client": registry, "mlflow": tracking, "full_model_name": "cat.gold.demo",
             "MlflowException": FakeMlflowException,
         })
-        with self.assertRaisesRegex(RuntimeError, "unexpected readiness"):
+        from unittest.mock import patch
+        with patch("time.sleep"), self.assertRaisesRegex(RuntimeError, "unexpected readiness"):
             methods["register_verified_candidate"]("retry", [0], [0], pending.tags)
         registry.set_registered_model_alias.assert_not_called()
         tracking.register_model.assert_not_called()
