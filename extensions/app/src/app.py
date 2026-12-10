@@ -51,7 +51,7 @@ queries = build_queries(settings, lookback_days=LOOKBACK_DAYS, row_limit=ROW_LIM
 
 def bounded_result(cursor, limit):
     columns = [column[0] for column in (cursor.description or [])]
-    if not columns or len(columns) != len(set(columns)):
+    if not columns or any(not isinstance(c, str) or not c.strip() for c in columns) or len(columns) != len(set(columns)):
         raise RuntimeError("Unexpected dashboard result schema")
     rows = cursor.fetchmany(limit + 1)
     if len(rows) > limit or any(len(row) != len(columns) for row in rows):
@@ -97,6 +97,13 @@ def count_label(value: object) -> str:
     except (TypeError, ValueError, OverflowError):
         return "Unavailable"
     return f"{number:,}" if number >= 0 else "Unavailable"
+
+
+def valid_chart_counts(values):
+    """Unknown, negative or fractional event counts cannot become chart zeros."""
+    numeric = pd.to_numeric(values, errors="coerce")
+    invalid = numeric.isna() | (numeric < 0) | (numeric % 1 != 0)
+    return numeric.mask(invalid)
 
 
 top_left, top_right = st.columns([4, 1])
@@ -148,8 +155,11 @@ if census is not None:
         st.info("No currently admitted patients in the synthetic dataset.")
     else:
         census = census.copy()
-        census["patients"] = pd.to_numeric(census["patients"], errors="coerce").fillna(0)
-        st.bar_chart(census.set_index("department")["patients"])
+        census["patients"] = valid_chart_counts(census["patients"])
+        if census["patients"].isna().any():
+            st.warning("Department counts contain unavailable values; chart withheld.")
+        else:
+            st.bar_chart(census.set_index("department")["patients"])
 
 left, right = st.columns(2)
 with left:
@@ -164,16 +174,16 @@ with left:
             alerts["event_hour"] = pd.to_datetime(
                 alerts["event_hour"], errors="coerce", utc=True
             )
-            alerts["alert_records"] = pd.to_numeric(
-                alerts["alert_records"], errors="coerce"
-            ).fillna(0)
+            alerts["alert_records"] = valid_chart_counts(alerts["alert_records"])
             hourly = (
                 alerts.dropna(subset=["event_hour"])
                 .groupby("event_hour")["alert_records"]
                 .sum()
                 .sort_index()
             )
-            if not hourly.empty:
+            if alerts["alert_records"].isna().any() or alerts["event_hour"].isna().any():
+                st.warning("Alert groups contain unavailable counts or timestamps; chart withheld.")
+            elif not hourly.empty:
                 st.line_chart(hourly)
             with st.expander("View aggregated alert records"):
                 st.dataframe(alerts, use_container_width=True, hide_index=True)
@@ -190,7 +200,7 @@ with right:
             flow["event_hour"] = pd.to_datetime(
                 flow["event_hour"], errors="coerce", utc=True
             )
-            flow["events"] = pd.to_numeric(flow["events"], errors="coerce").fillna(0)
+            flow["events"] = valid_chart_counts(flow["events"])
             hourly_flow = flow.dropna(subset=["event_hour"]).pivot_table(
                 index="event_hour",
                 columns="event_type",
@@ -198,7 +208,9 @@ with right:
                 aggfunc="sum",
                 fill_value=0,
             ).sort_index()
-            if not hourly_flow.empty:
+            if flow["events"].isna().any() or flow["event_hour"].isna().any():
+                st.warning("Flow groups contain unavailable counts or timestamps; chart withheld.")
+            elif not hourly_flow.empty:
                 st.bar_chart(hourly_flow)
             with st.expander("View aggregated flow records"):
                 st.dataframe(flow, use_container_width=True, hide_index=True)

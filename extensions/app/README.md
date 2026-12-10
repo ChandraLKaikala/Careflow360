@@ -40,6 +40,7 @@ are validated before use in SQL. No access token is embedded in source code.
 
 - SQL results are aggregate-only and explicitly limited. Missing or invalid KPI
   counts display **Unavailable**. A measured zero displays **0**.
+- Charts are withheld when returned counts or timestamps are invalid; unknown counts are not converted to observed zeros.
 - Alert and ADT flow queries read the last **7 days** of event timestamps,
   returning at most **100 hourly groups** per section. Charts represent the
   returned groups, not necessarily every event in that window.

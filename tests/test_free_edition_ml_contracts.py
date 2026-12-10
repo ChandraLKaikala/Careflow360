@@ -72,7 +72,7 @@ class FreeEditionMlTests(unittest.TestCase):
         self.assertIn('"split_patient_holdout"', helper)
     def test_streamlit_optional_app_does_not_require_arrow(self):
         source = (ROOT / "extensions/app/src/app.py").read_text()
-        self.assertIn("cursor.fetchall()", source)
+        self.assertIn("cursor.fetchmany(limit + 1)", source)
         self.assertIn("pd.DataFrame.from_records(", source)
         self.assertNotIn("fetchall_arrow(", source)
         self.assertNotIn("SELECT patient_id", source)
