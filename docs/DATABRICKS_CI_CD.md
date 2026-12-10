@@ -164,3 +164,5 @@ bundle deployment, reconcile its state ownership before binding it here. The
 first deployment switches job notebook paths to the uploaded bundle source
 and retains the daily 02:00 UTC schedule. Review the first run before
 archiving any standalone notebooks.
+
+The workflow access check requires the currently reviewed first-party action families as well as full commit pins, and inspects all expression strings for secret-context references, including case variations and indirect expressions. Any new action family requires an explicit reviewed allowlist change. Only the protected release step may receive the two expected Databricks secret expressions.
