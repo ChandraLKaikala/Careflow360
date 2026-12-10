@@ -269,6 +269,21 @@ class WeeklyReleaseManifestTests(unittest.TestCase):
 
 
 class RegistryReleaseFallbackTests(unittest.TestCase):
+    def test_fallback_requires_valid_probability_simplex_and_label_order(self):
+        from unittest.mock import Mock
+        model=Mock()
+        model.feature_names_in_=["f"]
+        model.classes_=[1,2]
+        model.predict.return_value=[1]
+        check=nodes_from_source(ML_PATH,{"verify_incumbent_inference"},{})["verify_incumbent_inference"]
+        frame=pd.DataFrame({"f":[1]})
+        for invalid in ([[.6,.6]], [[float("nan"),.1]], [[.4,.6]], [[1.1,-.1]], [[1.0]]):
+            model.predict_proba.return_value=invalid
+            with self.subTest(invalid=invalid),self.assertRaisesRegex(RuntimeError,"probability"):
+                check(model,frame)
+        model.predict_proba.return_value=[[.6,.4]]
+        check(model,frame)
+
     def test_fallback_requires_exact_incumbent_to_remain_ready(self):
         winner = types.SimpleNamespace(version="19", run_id="approved", status="READY")
         prepared = {"observed": winner}
@@ -277,12 +292,12 @@ class RegistryReleaseFallbackTests(unittest.TestCase):
         def fail_registration(*_args):
             raise FakeMlflowException("artifact verification unavailable")
 
-        release = nodes_from_source(ML_PATH, {"release_candidate_or_keep_incumbent"}, {
+        release = nodes_from_source(ML_PATH, {"release_candidate_or_keep_incumbent","verify_incumbent_inference"}, {
             "MlflowException": FakeMlflowException,
             "register_verified_candidate": fail_registration,
             "dbutils": types.SimpleNamespace(jobs=types.SimpleNamespace(taskValues=types.SimpleNamespace(set=lambda **kw:None))),
             "find_champion_version": lambda *_: prepared["observed"],
-            "mlflow": types.SimpleNamespace(set_tag=tags.__setitem__,sklearn=types.SimpleNamespace(load_model=lambda _: types.SimpleNamespace(feature_names_in_=["f"],predict=lambda frame: [1]))),
+            "mlflow": types.SimpleNamespace(set_tag=tags.__setitem__,sklearn=types.SimpleNamespace(load_model=lambda _: types.SimpleNamespace(feature_names_in_=["f"],classes_=[1,2],predict=lambda frame: [1],predict_proba=lambda frame:[[.9,.1]]))),
             "client": object(),
             "full_model_name": "catalog.schema.model",
         })["release_candidate_or_keep_incumbent"]
