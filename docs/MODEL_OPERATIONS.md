@@ -44,6 +44,8 @@ The isolated synthetic reference and cohort had 1,400 and 600 heart-rate reading
 
 The [read-only persistence backtest](../sql/evaluate_occupancy_forecast.sql) reconstructs daily 02:00 UTC as-of census. It applies the 48-hour active-location window, counts distinct occupied beds, and scores each forecast against the next day's reconstructed census. It excludes pairs with no ADT activity in either input interval and uses deterministic event ordering for timestamp ties. The October 2–December 9, 2026 slice supplied 30 adjacent pairs and 180 department-day comparisons. The baseline produced MAE 3.14 beds, RMSE 7.30 beds, and signed forecast-minus-observed bias +1.10 beds. These are backtest results on synthetic history.
 
+The availability-aware backtest admits only triage and ADT that arrived before each 02:00 UTC census. ADT timestamps also pass the production plausibility check. The figures above are historical event-time reconstruction results. Rerun the query for availability-aware metrics. The census is a retrospective proxy for what was available at each origin.
+
 
 For each alternative forecast, the corresponding persistence comparison uses the same eligible dates.
 
@@ -119,6 +121,3 @@ A retry restoring an existing registration must match the originating training r
 Encounter journey arrays expose the most recent 100 events in chronological order and include the total event count and a truncation flag. Admission/discharge times, transfer counts and completed length of stay still use the full encounter history. The underlying ADT data is unchanged.
 
 The prospective evaluation excludes duplicated forecast keys, unavailable or out-of-range occupancy values, and alternative/persistence pairs that disagree on the actual observation or capacity. Its support counts reflect eligible matched pairs, not raw joined rows; investigate excluded rows before interpreting performance.
-
-### Retrospective availability cutoff
-The occupancy backtest now excludes triage and ADT events ingested at or after each reconstructed 02:00 UTC census and excludes implausible future-dated ADT events. Observed day selection also requires timely ingestion. Earlier reported metrics used event-time reconstruction and are not directly comparable; rerun the bounded read-only query for new results. This remains a retrospective proxy, not proof of actual production forecast emission.
