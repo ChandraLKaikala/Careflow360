@@ -6,6 +6,8 @@ Versioned the live hospital operations Genie configuration, aligned its joins wi
 
 ## [Unreleased]
 
+- Add a same-model sensitivity report for event-keyed vital revisions and record the first production run with complete intake and revision job-run provenance.
+
 - Use the model notebook content digest for training manifests so unrelated Git commits preserve model identity.
 
 - Record the Databricks scoring job run on new intake and revised-vital predictions. Document the workspace restriction on reading pending model artifacts.
