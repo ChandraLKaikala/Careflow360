@@ -441,10 +441,11 @@ class PolicyOutputTests(unittest.TestCase):
         execute_code(POLICY, spark, dbutils)
         frame = spark.frame
         self.assertEqual(frame.saved_table, "workspace.careflow360_gold.policy_chunks")
-        # The table is created empty with errorifexists (never overwrite or
-        # drop-recreate), then the initial rows are appended after CDF is
-        # enabled on the empty table.
-        self.assertEqual(frame.write.modes, ["errorifexists", "append"])
+        # SQL creates the empty CDF table before appending the initial rows.
+        self.assertEqual(frame.write.modes, ["append"])
+        self.assertTrue(any("CREATE TABLE workspace.careflow360_gold.policy_chunks" in query
+                            and "TBLPROPERTIES (delta.enableChangeDataFeed = true)" in query
+                            for query in spark.statements))
         self.assertEqual(frame.write.options["format"], "delta")
         self.assertGreaterEqual(frame.count(), 6)
         self.assertEqual(len(frame.rows), len({r[0] for r in frame.rows}))

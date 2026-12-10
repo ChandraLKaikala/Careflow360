@@ -56,10 +56,13 @@ def upsert_policy_chunks(spark, target_name, incoming):
         # Create the table EMPTY and enable CDF BEFORE any data lands, so
         # the initial insert itself is captured in the change feed (enabling
         # CDF after the first insert would silently omit those rows).
-        incoming.limit(0).write.format("delta").mode("errorifexists").saveAsTable(target_name)
-        spark.sql(
-            f"ALTER TABLE {target_name} SET TBLPROPERTIES (delta.enableChangeDataFeed = true)"
-        )
+        spark.sql(f"""
+            CREATE TABLE {target_name} (
+                chunk_id STRING, document_id STRING, title STRING,
+                text STRING, source STRING
+            ) USING DELTA
+            TBLPROPERTIES (delta.enableChangeDataFeed = true)
+        """)
         incoming.write.format("delta").mode("append").saveAsTable(target_name)
         return "created"
     target = spark.table(target_name)

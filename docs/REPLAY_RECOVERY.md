@@ -11,6 +11,10 @@ The scheduled CareFlow360 job allows one active run. Use **Repair run** on the o
 
 A checksum or inventory error requires investigation. Preserve the staged and published files and check what Lakeflow has already consumed. If later data has advanced the event-time watermark, compare all four Bronze and Silver run counts and review late-event metrics before deciding how to recover. The job's final validation compares all layer counts with the manifest. The mutable latest-manifest file is for browsing.
 
+## Static policy chunks
+
+The first run creates the Delta table through SQL with Change Data Feed enabled, then appends the synthetic policy chunks. Repairs preserve the table identity and merge source rows that changed.
+
 ## Delta maintenance
 
 The final job task inspects the 12 owned Delta tables on Sunday UTC by default. Set `maintenance_day_utc` to a weekday from 0 (Monday) through 6 (Sunday) on an equivalent controlled run if a different window is needed. It reads file counts with `DESCRIBE DETAIL` and compacts tables with at least 32 files.
