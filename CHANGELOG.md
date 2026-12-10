@@ -6,6 +6,8 @@ Versioned the live hospital operations Genie configuration, aligned its joins wi
 
 ## [Unreleased]
 
+- Stop model bootstrap on ambiguous registry validation errors mentioning Champion.
+
 - Require distinct valid department-day observations for occupancy forecast baselines and guard forecast capture across UTC midnight.
 - Evaluate the two prospective occupancy alternatives only on a predeclared, completed UTC window with matching persistence observations.
 
@@ -20,6 +22,8 @@ Versioned the live hospital operations Genie configuration, aligned its joins wi
 - Record the Databricks scoring job run on new intake and revised-vital predictions. Document the workspace restriction on reading pending model artifacts.
 
 - Match maintenance receipts to full configured landing paths so foreign receipts cannot clear a backlog and distinct nested filenames remain independently verifiable.
+
+- Add an explicit recovery-only path for a single committed replay’s abandoned staging directory.
 
 - Protect all nine checkpoint-owned streams against a Lakeflow full refresh. Document the separate scheduled file budget and the isolated migration procedure.
 

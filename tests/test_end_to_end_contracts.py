@@ -329,6 +329,61 @@ class GeneratorOutputTests(unittest.TestCase):
         self.assertFalse(any(name in fs.files for name in staged))
         self.assertEqual(restored.jobs.taskValues.values["run_id"], "staging-proof")
 
+    def test_cleanup_only_prunes_one_verified_run_and_skips_publication(self):
+        class InterruptedCleanupFs(FakeFs):
+            preserve_staging = True
+
+            def rm(self, path, recursive=False):
+                if self.preserve_staging and any("/manifests/" in name for name in self.files):
+                    raise IOError("cleanup interruption")
+                return super().rm(path, recursive)
+
+        class NoSqlWrites(FakeSpark):
+            def sql(self, statement):
+                if statement != "SELECT current_catalog() AS c":
+                    raise AssertionError(f"Unexpected SQL in cleanup-only mode: {statement}")
+                return super().sql(statement)
+
+        fs = InterruptedCleanupFs()
+        root = "/Volumes/workspace/careflow360/landing"
+        fs.mkdirs(root)
+        settings = self.settings("orphan")
+        with self.assertRaisesRegex(IOError, "cleanup interruption"):
+            execute_code(GENERATOR, FakeSpark(), FakeDbutils(settings, fs))
+        fs.preserve_staging = False
+        orphan = f"{root}/_staging/orphan/"
+        unrelated = f"{root}/_staging/unrelated"
+        fs.mkdirs(unrelated)
+        fs.put(f"{unrelated}/prepared.json", "untouched")
+        cleanup = FakeDbutils({**settings, "cleanup_committed_staging_only": "true"}, fs)
+        before = dict(fs.files)
+        staged = {name for name in before if name.startswith(orphan)}
+        self.assertTrue(staged)
+        committed = f"{root}/manifests/orphan.json"
+        evidence = fs.files.pop(committed)
+        with self.assertRaises(KeyError):
+            execute_code(GENERATOR, NoSqlWrites(), cleanup)
+        fs.files[committed] = evidence
+        landing = next(name for name in before if "/events/" in name)
+        fs.files[landing] += "damaged"
+        with self.assertRaisesRegex(ValueError, "Committed batch digest differs"):
+            execute_code(GENERATOR, NoSqlWrites(), cleanup)
+        self.assertTrue(staged <= fs.files.keys())
+        fs.files[landing] = before[landing]
+        unknown = orphan + "notes.txt"
+        fs.put(unknown, "unrecognized")
+        with self.assertRaisesRegex(ValueError, "Unrecognized staged entries"):
+            execute_code(GENERATOR, NoSqlWrites(), cleanup)
+        self.assertEqual(fs.files[unknown], "unrecognized")
+        del fs.files[unknown]
+        for _ in range(2):
+            execute_code(GENERATOR, NoSqlWrites(), cleanup)
+            self.assertEqual(fs.files, {name: data for name, data in before.items() if name not in staged})
+            self.assertEqual(cleanup.jobs.taskValues.values, {})
+        with self.assertRaisesRegex(ValueError, "explicit existing run_id"):
+            execute_code(GENERATOR, NoSqlWrites(), FakeDbutils(
+                {"cleanup_committed_staging_only": "true"}, fs))
+
     def test_pending_files_block_publication_before_staging(self):
         fs = FakeFs()
         settings = {**self.settings("guarded", batches="2"), "max_files_per_stream_update": "2"}
