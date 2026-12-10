@@ -396,7 +396,8 @@ class ViewOutputTests(unittest.TestCase):
                   "silver_schema": "careflow360_silver",
                   "gold_schema": "careflow360_gold"}
         execute_code(VIEWS, spark, FakeDbutils(values))
-        statements = [x for x in spark.statements if "CREATE OR REPLACE VIEW" in x]
+        statements = [x for x in spark.statements
+                      if x.lstrip().startswith(("CREATE OR REPLACE VIEW ", "CREATE VIEW ", "ALTER VIEW "))]
         self.assertEqual(len(statements), 19)
         self.assertEqual(len(set(statements)), 19)
         self.assertTrue(any("careflow360_gold.triage_model_quality" in sql
@@ -421,6 +422,19 @@ class ViewOutputTests(unittest.TestCase):
         self.assertTrue(any("careflow360_silver.patient_location_history" in sql
                             for sql in statements))
 
+    def test_existing_location_history_view_is_altered_in_place(self):
+        view = "workspace.careflow360_silver.patient_location_history"
+        catalog = FakeSparkCatalog()
+        catalog.existing.add(view)
+        spark = FakeSpark(catalog)
+        execute_code(VIEWS, spark, FakeDbutils({}))
+        statements = [statement for statement in spark.statements if view in statement]
+        self.assertEqual(len(statements), 1)
+        self.assertTrue(statements[0].startswith(f"ALTER VIEW {view} AS"))
+        self.assertIn("FROM workspace.careflow360.silver_adt", statements[0])
+        self.assertIn("lead(event_ts)", statements[0])
+        self.assertIn("WHEN 'A03_DISCHARGE' THEN 3", statements[0])
+
     def test_first_install_defers_prediction_dependent_views(self):
         # Fresh install: the ML task has not written triage_predictions yet,
         # so the prediction-dependent views must be deferred, not fail the
@@ -434,7 +448,8 @@ class ViewOutputTests(unittest.TestCase):
         # Must not raise: the prediction-dependent views are deferred instead
         # of failing the whole views task on a fresh install.
         execute_code(VIEWS, spark, FakeDbutils(values))
-        statements = [x for x in spark.statements if "CREATE OR REPLACE VIEW" in x]
+        statements = [x for x in spark.statements
+                      if x.lstrip().startswith(("CREATE OR REPLACE VIEW ", "CREATE VIEW ", "ALTER VIEW "))]
         self.assertEqual(len(statements), 17)
         self.assertFalse(any("triage_model_quality" in sql for sql in statements))
         self.assertFalse(any("triage_predictions_current" in sql for sql in statements))
