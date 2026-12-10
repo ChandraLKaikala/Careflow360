@@ -16,7 +16,9 @@ class QueryBounds(unittest.TestCase):
             calls.append((args, kwargs))
             if len(calls) == 1:
                 return {"statement_id": ID, "status": {"state": "PENDING"}}
-            return {"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["1"]]}}
+            return {"status": {"state": "SUCCEEDED"}, "statement_id": ID,
+                    "manifest": {"total_row_count": 1, "total_chunk_count": 1, "truncated": False},
+                    "result": {"data_array": [["1"]]}}
         self.assertEqual(MODULE.read_query(cli, "fixture", "SELECT 1", clock=lambda: 0, pause=lambda _: None), [["1"]])
         self.assertEqual(len(calls), 2)
 
@@ -78,6 +80,27 @@ class QueryBounds(unittest.TestCase):
             MODULE.read_query(lambda *a, **k: {"status": {"state": "SUCCEEDED"}}, "fixture", "SELECT 1")
         with self.assertRaisesRegex(RuntimeError, "identity"):
             MODULE.read_query(lambda *a, **k: {"statement_id": "../../wrong", "status": {"state": "RUNNING"}}, "fixture", "SELECT 1")
+
+    def test_incomplete_result_and_changed_statement_fail_closed(self):
+        base = {"total_row_count": 1, "total_chunk_count": 1, "truncated": False}
+        for manifest, result in ((None, {"data_array": [["1"]]}),
+                ({**base, "total_row_count": 2}, {"data_array": [["1"]]}),
+                ({**base, "truncated": True}, {"data_array": [["1"]]}),
+                ({**base, "total_chunk_count": 2}, {"data_array": [["1"]]}),
+                (base, {"data_array": [["1"]], "next_chunk_internal_link": "/next"})):
+            with self.subTest(manifest=manifest, result=result):
+                response = {"status": {"state": "SUCCEEDED"}, "manifest": manifest, "result": result}
+                with self.assertRaisesRegex(RuntimeError, "Incomplete migration"):
+                    MODULE.read_query(lambda *a, **k: response, "fixture", "SELECT 1")
+        calls = []
+        def cli(*args, **kwargs):
+            calls.append(args)
+            if len(calls) == 1:
+                return {"statement_id": ID, "status": {"state": "RUNNING"}}
+            return {"statement_id": "b" * 32, "status": {"state": "SUCCEEDED"}}
+        with self.assertRaisesRegex(RuntimeError, "identity changed"):
+            MODULE.read_query(cli, "fixture", "SELECT 1", clock=lambda: 0, pause=lambda _: None)
+        self.assertTrue(calls[-1][-1].endswith(f"/{ID}/cancel"))
 
 if __name__ == "__main__":
     unittest.main()

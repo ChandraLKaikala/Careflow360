@@ -42,6 +42,8 @@ def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, ti
         "statement": statement,
         "wait_timeout": "15s",
         "on_wait_timeout": "CONTINUE",
+        "disposition": "INLINE",
+        "format": "JSON_ARRAY",
     })
     statement_id = response.get("statement_id") if isinstance(response, dict) else None
     usable_id = isinstance(statement_id, str) and re.fullmatch(r"[0-9a-f-]{32,36}", statement_id)
@@ -54,6 +56,8 @@ def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, ti
             reported_state = status.get("state") if isinstance(status, dict) else None
             if not isinstance(reported_state, str) or reported_state not in known:
                 raise RuntimeError("Invalid verification statement status")
+            if response.get("statement_id", statement_id) != statement_id:
+                raise RuntimeError("Verification statement identity changed")
             state = reported_state
             if state in terminal:
                 break
@@ -67,10 +71,20 @@ def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, ti
             response = cli("api", "get", f"{endpoint}/{statement_id}")
         if state != "SUCCEEDED":
             raise RuntimeError("Read-only verification statement did not succeed")
-        result = response.get("result", {}).get("data_array")
-        if not isinstance(result, list):
+        result = response.get("result")
+        rows = result.get("data_array") if isinstance(result, dict) else None
+        if not isinstance(rows, list) or any(not isinstance(row, list) for row in rows):
             raise RuntimeError("Missing inline verification rows")
-        return result
+        manifest = response.get("manifest")
+        if (not isinstance(manifest, dict) or manifest.get("truncated") is not False
+                or type(manifest.get("total_row_count")) is not int
+                or manifest["total_row_count"] != len(rows)
+                or type(manifest.get("total_chunk_count")) is not int
+                or manifest["total_chunk_count"] != 1
+                or result.get("next_chunk_index") is not None
+                or result.get("next_chunk_internal_link") is not None):
+            raise RuntimeError("Incomplete migration verification result")
+        return rows
     except Exception:
         if usable_id and state not in terminal:
             try:
