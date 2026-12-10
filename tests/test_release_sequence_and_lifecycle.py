@@ -162,6 +162,12 @@ class ApprovedModelScoringTests(unittest.TestCase):
         registry.set_registered_model_alias.assert_called_once_with("cat.gold.demo", "Champion", "12")
         mlflow.sklearn.load_model.assert_called_with("models:/cat.gold.demo/12")
 
+    def test_serverless_bootstrap_uses_non_replacing_delta_ctas(self):
+        source = ML_PATH.read_text()
+        self.assertNotIn('mode("errorifexists")', source)
+        self.assertIn("CREATE TABLE {history_table} USING DELTA AS SELECT", source)
+        self.assertIn("CREATE TABLE {target_name} USING DELTA AS SELECT", source)
+
     def test_rejected_candidate_never_scores_new_patients(self):
         source = ML_PATH.read_text(encoding="utf-8")
         # When the candidate loses, the approved pipeline is the LOADED

@@ -382,7 +382,8 @@ from delta.tables import DeltaTable
 
 def insert_new_patient_predictions(spark, target_name, source):
     if not spark.catalog.tableExists(target_name):
-        (source.write.format("delta").mode("errorifexists").saveAsTable(target_name))
+        source.createOrReplaceTempView("careflow_new_intake_predictions")
+        spark.sql(f"CREATE TABLE {target_name} USING DELTA AS SELECT * FROM careflow_new_intake_predictions")
         return "created"
     target = spark.table(target_name)
     target_columns = set(target.columns)
@@ -478,7 +479,8 @@ if not revision_batch.empty:
         (DeltaTable.forName(spark, history_table).alias("t").merge(updates.alias("s"), equality)
          .whenNotMatchedInsertAll().execute())
     else:
-        updates.write.format("delta").mode("errorifexists").saveAsTable(history_table)
+        updates.createOrReplaceTempView("careflow_new_vital_revisions")
+        spark.sql(f"CREATE TABLE {history_table} USING DELTA AS SELECT * FROM careflow_new_vital_revisions")
 
 # Compare recent synthetic intake with the preceding three weeks, retaining
 # each window's sample size. Legacy rows have unknown score times and lineage.
