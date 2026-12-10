@@ -73,6 +73,9 @@ resources:
               model_name: ${var.model_name}
               # Stable bounded sample; avoid growing pandas memory without limit.
               max_local_rows: "4000"
+              max_scoring_batches: "2"
+              replay_run_id: "{{tasks.generate_sample_events.values.run_id}}"
+              job_started_at: "{{job.start_time.iso_datetime}}"
 
         - task_key: validate_project
           depends_on:
@@ -93,6 +96,7 @@ resources:
               # If the pipeline deduplicates the run's random 50-150 new IDs,
               # the final task FAILS rather than reporting a successful refresh.
               expected_run_id: "{{tasks.generate_sample_events.values.run_id}}"
+              allow_intake_backlog: "{{tasks.train_triage_model.values.intake_backlog}}"
               expected_new_patients: "{{tasks.generate_sample_events.values.num_patients}}"
 
         - task_key: maintenance

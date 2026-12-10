@@ -1,12 +1,21 @@
 # Databricks notebook source
+# /// script
+# dependencies = ["mlflow-skinny[databricks]==3.18.1", "databricks-sdk==0.174.0"]
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # MLflow triage model
 # MAGIC Portfolio-only multiclass model trained on synthetic/public data. This is **not** a clinically validated model.
 
 # COMMAND ----------
 
+import hashlib
+import os
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+
+os.environ["MLFLOW_USE_DATABRICKS_SDK_MODEL_ARTIFACTS_REPO_FOR_UC"] = "true"
 import mlflow
 import mlflow.sklearn
 import pandas as pd
@@ -39,7 +48,19 @@ catalog = widget("catalog", spark.sql("SELECT current_catalog() AS c").first()["
 schema = widget("schema", "careflow360_gold")
 experiment_path = widget("experiment_path", f"/Workspace/Users/{spark.sql('SELECT current_user() AS u').first()['u']}/careflow360/triage_experiment")
 model_name = widget("model_name", "triage_acuity_model")
-for label, identifier in (("catalog", catalog), ("schema", schema), ("model_name", model_name)):
+pipeline_schema = widget("pipeline_schema", schema.removesuffix("_gold"))
+replay_run_id = widget("replay_run_id", "").strip()
+job_started_at = widget("job_started_at", "").strip()
+attempt_time = (
+    datetime.fromisoformat(job_started_at.replace("Z", "+00:00")).astimezone(timezone.utc)
+    if job_started_at else datetime.now(timezone.utc)
+)
+if replay_run_id and not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", replay_run_id):
+    raise ValueError("Invalid replay_run_id")
+max_scoring_batches = int(widget("max_scoring_batches", "2"))
+if not 1 <= max_scoring_batches <= 8:
+    raise ValueError("max_scoring_batches must be between 1 and 8")
+for label, identifier in (("catalog", catalog), ("schema", schema), ("pipeline_schema", pipeline_schema), ("model_name", model_name)):
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", identifier):
         raise ValueError(f"Unsafe {label} identifier: {identifier!r}")
 
@@ -176,7 +197,7 @@ def candidate_wins_same_holdout(candidate_metrics, champion_metrics):
 
 def train_candidate(champion_version):
     candidates = (
-        df.orderBy(F.xxhash64("patient_id", "encounter_id"))
+        df.orderBy(F.xxhash64("patient_id", "encounter_id"), "patient_id", "encounter_id")
         .limit(max_local_rows + 1)
         .toPandas()
     )
@@ -253,6 +274,10 @@ def train_candidate(champion_version):
             "release_gate": "majority_baseline_then_same_holdout_champion_comparison",
         })
         mlflow.log_metrics(metrics)
+        context = training_release_manifest(pdf, pipeline, mode, attempt_time)
+        mlflow.log_dict(context, "training_release_manifest.json")
+        mlflow.log_dict(training_feature_reference(X_train), "training_feature_reference.json")
+        mlflow.set_tags(context)
         if not beats_majority_baseline(metrics):
             if champion_version is None:
                 raise RuntimeError("Bootstrap candidate failed the majority baseline")
@@ -273,14 +298,72 @@ def train_candidate(champion_version):
         )
         run_id = run.info.run_id
 
-        return release_candidate_or_keep_incumbent(champion_version, run_id, X_test, pred)
+        return release_candidate_or_keep_incumbent(champion_version, run_id, X_test, pred, context)
 
 
-def register_verified_candidate(run_id, X_test, pred):
-    registered = mlflow.register_model(f"runs:/{run_id}/model", full_model_name)
+def training_release_manifest(sample, pipeline, mode, attempt_time):
+    # Only the digest and release metadata leave this notebook. Model settings
+    # participate in the digest to identify a different training contract.
+    source = sample.to_json(orient="split", double_precision=15)
+    params = repr(sorted(pipeline.named_steps["model"].get_params().items()))
+    manifest_id = hashlib.sha256(f"careflow-triage-v1\n{source}\n{params}".encode()).hexdigest()
+    week = attempt_time.date() - timedelta(days=(attempt_time.weekday() + 1) % 7)
+    release_key = f"weekly-{week.isoformat()}" if mode == "weekly" else f"manual-{manifest_id}"
+    return {"careflow_release_key": release_key, "careflow_training_manifest": manifest_id,
+            "careflow_release_mode": mode, "careflow_training_rows": str(len(sample))}
+
+
+def training_feature_reference(training):
+    summary = {}
+    for feature in numeric:
+        observed = training[feature].dropna()
+        summary[feature] = {
+            "n": int(len(observed)),
+            "mean": float(observed.mean()) if len(observed) else None,
+            "sample_sd": float(observed.std()) if len(observed) > 1 else None,
+        }
+    return summary
+
+
+def find_registered_release(release_context):
+    matches = []
+    page_token = None
+    while True:
+        try:
+            versions = client.search_model_versions(f"name = '{full_model_name}'", page_token=page_token)
+        except MlflowException as error:
+            if page_token or error.error_code not in {"RESOURCE_DOES_NOT_EXIST", "RESOURCE_NOT_FOUND"}:
+                raise
+            return None
+        # Unity Catalog searches omit tags from the result. Read exact-version
+        # metadata to reconcile READY and pending uploads safely.
+        for item in versions:
+            exact = client.get_model_version(full_model_name, item.version)
+            if exact.tags.get("careflow_release_key") == release_context["careflow_release_key"]:
+                matches.append(exact)
+        page_token = getattr(versions, "token", None)
+        if not page_token:
+            break
+    if len(matches) > 1:
+        raise RuntimeError("Multiple registered candidates share this release key")
+    if matches and matches[0].tags.get("careflow_training_manifest") != release_context["careflow_training_manifest"]:
+        raise RuntimeError("This release already has a different training manifest")
+    return matches[0] if matches else None
+
+
+def register_verified_candidate(run_id, X_test, pred, release_context=None):
+    registered = find_registered_release(release_context) if release_context else None
+    if registered is None:
+        kwargs = {"tags": release_context} if release_context else {}
+        registered = mlflow.register_model(f"runs:/{run_id}/model", full_model_name, **kwargs)
+        expected_run_id = run_id
+    else:
+        expected_run_id = registered.run_id
+        if not expected_run_id:
+            raise RuntimeError("Existing release is missing its originating run")
     # Read back the exact Unity Catalog artifact before changing the alias.
     exact = client.get_model_version(full_model_name, registered.version)
-    if exact.status != "READY" or exact.run_id != run_id:
+    if exact.status != "READY" or exact.run_id != expected_run_id:
         raise RuntimeError("Registered artifact has unexpected readiness or run lineage")
     verified = mlflow.sklearn.load_model(f"models:/{full_model_name}/{registered.version}")
     if list(verified.predict(X_test)) != list(pred):
@@ -288,8 +371,10 @@ def register_verified_candidate(run_id, X_test, pred):
     client.set_registered_model_alias(full_model_name, "Champion", registered.version)
     return exact
 
-def release_candidate_or_keep_incumbent(champion_version, run_id, X_test, predictions):
+def release_candidate_or_keep_incumbent(champion_version, run_id, X_test, predictions, release_context=None):
     try:
+        if release_context:
+            return register_verified_candidate(run_id, X_test, predictions, release_context)
         return register_verified_candidate(run_id, X_test, predictions)
     except (MlflowException, RuntimeError) as error:
         if champion_version is None:
@@ -311,7 +396,7 @@ if mode not in {"weekly", "force", "inference"}:
     raise ValueError("training_mode must be weekly, force or inference")
 if champion_version is None and mode == "inference":
     raise RuntimeError("Inference requires an existing Champion")
-if champion_version is None or mode == "force" or (mode == "weekly" and datetime.now(timezone.utc).weekday() == 6):
+if champion_version is None or mode == "force" or (mode == "weekly" and attempt_time.weekday() == 6):
     champion_version = train_candidate(champion_version)
 approved_version = str(champion_version.version)
 approved_run_id = champion_version.run_id
@@ -337,57 +422,42 @@ def ensure_current_patient_coverage(scored, pair_count):
         raise RuntimeError("Scoring rows contain duplicate current patient encounters")
 
 
-current_keys = (
-    spark.table(current_patient_table)
-    .select("patient_id", "encounter_id")
-    .dropDuplicates()
-)
-# Only unseen (patient_id, encounter_id) pairs need a prediction: the table
-# is append-only, and a RETURNING patient's current encounter is new even
-# though the patient was already scored for an earlier encounter. Do not
-# bring 600, 20,000, or more already-scored encounters back to pandas.
+encounter_keys = ["patient_id", "encounter_id"]
+current_keys = spark.table(current_patient_table).select(*encounter_keys, "triage_ts")
+def select_intake_keys(pending, replay_id, batch_size):
+    priority = (
+        F.col("patient_id").startswith(f"P{replay_id}-").desc()
+        if replay_id else F.lit(False)
+    )
+    return pending.orderBy(priority, F.col("triage_ts").asc_nulls_last(), *encounter_keys).limit(batch_size)
+
+
 if spark.catalog.tableExists(prediction_table):
     existing_columns = set(spark.table(prediction_table).columns)
     lineage = {"model_version": "STRING", "model_run_id": "STRING", "scored_at": "TIMESTAMP"}
     additions = [f"{k} {v}" for k, v in lineage.items() if k not in existing_columns]
     if additions:
         spark.sql(f"ALTER TABLE {prediction_table} ADD COLUMNS ({', '.join(additions)})")
-    existing_pairs = (
-        spark.table(prediction_table).select("patient_id", "encounter_id").dropDuplicates()
+
+
+def remaining_intake_keys():
+    if spark.catalog.tableExists(prediction_table):
+        return current_keys.join(
+            spark.table(prediction_table).select(*encounter_keys),
+            encounter_keys, "left_anti",
+        )
+    return current_keys
+
+
+def lineage_predictions(pdf):
+    pdf["predicted_triage_acuity"] = approved_pipeline.predict(pdf[features]).astype(int)
+    return (
+        spark.createDataFrame(pdf)
+        .withColumn("model_version", F.lit(approved_version))
+        .withColumn("model_run_id", F.lit(approved_run_id))
+        .withColumn("scored_at", F.current_timestamp())
     )
-    new_keys = current_keys.join(
-        existing_pairs, ["patient_id", "encounter_id"], "left_anti"
-    )
-else:
-    new_keys = current_keys
-new_encounter_count = new_keys.count()
-print(f"Previously unscored current encounters: {new_encounter_count}")
-if new_encounter_count > max_local_rows:
-    raise RuntimeError(
-        f"{new_encounter_count} unscored current encounters exceed max_local_rows="
-        f"{max_local_rows}; score in smaller batches instead of unbounded collection."
-    )
-if new_encounter_count:
-    # Join by both patient and encounter, so legacy historical encounters
-    # are never mistaken for the patient's current episode.
-    score_src = df.join(new_keys, ["patient_id", "encounter_id"], "inner")
-    score_pdf = (
-        score_src.select("patient_id", "encounter_id", *features)
-        .limit(max_local_rows + 1).toPandas()
-    )
-    ensure_current_patient_coverage(score_pdf, new_encounter_count)
-    # Score with the APPROVED model version selected by the release gate
-    # above (the incumbent Champion when the candidate was rejected), never
-    # with a rejected or unevaluated candidate pipeline.
-    score_pdf["predicted_triage_acuity"] = (
-        approved_pipeline.predict(score_pdf[features]).astype(int)
-    )
-    score_sdf = (spark.createDataFrame(score_pdf)
-                 .withColumn("model_version", F.lit(approved_version))
-                 .withColumn("model_run_id", F.lit(approved_run_id))
-                 .withColumn("scored_at", F.current_timestamp()))
-else:
-    print("Idempotent scoring: no previously unseen patients; existing predictions preserved.")
+
 
 # The deployed triage_predictions Delta table may have appendOnly enabled.
 # Never overwrite or delete existing predictions. Insert-only MERGE at
@@ -424,12 +494,26 @@ def insert_new_patient_predictions(spark, target_name, source):
     return "insert_only_merge"
 
 
-if new_encounter_count:
-    write_mode = insert_new_patient_predictions(spark, prediction_table, score_sdf)
-    print(f"Prediction table {prediction_table}: {write_mode}; new encounters={new_encounter_count}")
-else:
-    print(f"Prediction table {prediction_table}: unchanged (no unseen current encounters)")
-print("Existing predictions are preserved; only previously unseen patient encounters are inserted.")
+intake_scored = 0
+for batch_index in range(max_scoring_batches):
+    selected = select_intake_keys(remaining_intake_keys(), replay_run_id, max_local_rows).select(*encounter_keys)
+    new_encounter_count = selected.count()
+    if new_encounter_count:
+        score_src = df.join(selected, encounter_keys, "inner")
+        score_pdf = score_src.select(*encounter_keys, *features).limit(max_local_rows + 1).toPandas()
+        ensure_current_patient_coverage(score_pdf, new_encounter_count)
+        write_mode = insert_new_patient_predictions(spark, prediction_table, lineage_predictions(score_pdf))
+        intake_scored += new_encounter_count
+        print(f"Intake batch {batch_index + 1}: {write_mode}; encounters={new_encounter_count}")
+    if new_encounter_count < max_local_rows:
+        break
+
+remaining = remaining_intake_keys()
+if replay_run_id and remaining.where(F.col("patient_id").startswith(f"P{replay_run_id}-")).limit(1).count():
+    raise RuntimeError("The scheduled replay cohort still has unscored current encounters")
+has_backlog = not remaining.limit(1).isEmpty()
+print(f"Intake predictions written: {intake_scored}; older backlog remains: {has_backlog}")
+dbutils.jobs.taskValues.set(key="intake_backlog", value=str(has_backlog).lower())
 
 # First-install completion: 03_create_views defers the prediction-dependent
 # views while triage_predictions does not exist yet (fresh install). Now that
@@ -465,38 +549,76 @@ spark.sql(
     """
 )
 print(f"Model analytics views refreshed in {catalog}.{schema}")
-# Track the latest observed vital revision independently of the immutable intake
-# prediction. Keep one row per observed (patient, encounter, vital timestamp).
-# Older revisions missed between daily runs are not reconstructed.
+# Score every identifiable vital revision, including late events that remain
+# in Bronze. Legacy timestamp-only predictions keep their original lineage.
 history_table = f"{catalog}.{schema}.triage_vital_prediction_history"
-observations = spark.table(current_patient_table).where(F.col("latest_vital_ts").isNotNull())
-revision_keys = ["patient_id", "encounter_id", "latest_vital_ts"]
-if spark.catalog.tableExists(history_table):
-    observations = observations.join(spark.table(history_table).select(*revision_keys), revision_keys, "left_anti")
-observations = observations.select(*revision_keys, *[
-    "latest_heart_rate", "latest_spo2", "latest_systolic_bp", "latest_diastolic_bp", "latest_temperature_c"
-]).join(df, ["patient_id", "encounter_id"])
-for feature in ["heart_rate", "spo2", "systolic_bp", "diastolic_bp", "temperature_c"]:
-    observations = observations.withColumn(feature, F.coalesce(F.col("latest_" + feature), F.col(feature)))
-observations = observations.withColumn("shock_index", F.try_divide(F.col("heart_rate"), F.col("systolic_bp")))
-revision_batch = (observations.select(*revision_keys, *features)
-                  .orderBy("latest_vital_ts", "patient_id", "encounter_id")
-                  .limit(max_local_rows).toPandas())
-if not revision_batch.empty:
-    if revision_batch.duplicated(revision_keys).any():
-        raise RuntimeError("Duplicate vital revisions in scoring input")
-    revision_batch["predicted_triage_acuity"] = approved_pipeline.predict(revision_batch[features]).astype(int)
-    updates = (spark.createDataFrame(revision_batch)
-               .withColumn("model_version", F.lit(approved_version))
-               .withColumn("model_run_id", F.lit(approved_run_id))
-               .withColumn("scored_at", F.current_timestamp()))
+revision_keys = [*encounter_keys, "vital_event_id"]
+if spark.catalog.tableExists(history_table) and "vital_event_id" not in spark.table(history_table).columns:
+    spark.sql(f"ALTER TABLE {history_table} ADD COLUMNS (vital_event_id STRING)")
+
+measurement_features = [
+    "heart_rate", "spo2", "systolic_bp", "diastolic_bp", "temperature_c", "respiratory_rate",
+]
+from pyspark.sql.window import Window
+
+vital_order = Window.partitionBy("patient_id", "encounter_id", "event_id").orderBy(
+    F.col("_ingest_ts"), F.col("_source_file"), F.col("event_ts"),
+)
+intake_order = Window.partitionBy(*encounter_keys).orderBy("event_ts", "event_id")
+revision_intake = (
+    spark.table(f"{catalog}.{pipeline_schema}.silver_triage")
+    .withColumn("_rank", F.row_number().over(intake_order))
+    .where(F.col("_rank") == 1)
+    .select(*encounter_keys, *features)
+)
+vital_events = (
+    spark.table(f"{catalog}.{pipeline_schema}.bronze_vitals")
+    .withColumn("_ordinal", F.row_number().over(vital_order))
+    .where(F.col("_ordinal") == 1)
+    .select(*encounter_keys, F.col("event_id").alias("vital_event_id"),
+            F.col("event_ts").alias("latest_vital_ts"), "_ingest_ts",
+            *[F.col(feature).alias(f"vital_{feature}") for feature in measurement_features])
+    .join(revision_intake, encounter_keys, "inner")
+)
+for feature in measurement_features:
+    vital_events = vital_events.withColumn(feature, F.coalesce(F.col(f"vital_{feature}"), F.col(feature)))
+vital_events = vital_events.withColumn("shock_index", F.try_divide(F.col("heart_rate"), F.col("systolic_bp")))
+
+
+def remaining_vital_revisions():
     if spark.catalog.tableExists(history_table):
-        equality = " AND ".join(f"t.{k} = s.{k}" for k in revision_keys)
+        return vital_events.join(
+            spark.table(history_table).select(*revision_keys), revision_keys, "left_anti",
+        )
+    return vital_events
+
+
+revision_scored = 0
+for batch_index in range(max_scoring_batches):
+    batch = (
+        remaining_vital_revisions()
+        .orderBy(F.col("_ingest_ts").asc_nulls_last(), "latest_vital_ts", *revision_keys)
+        .limit(max_local_rows)
+        .select(*revision_keys, "latest_vital_ts", *features)
+        .toPandas()
+    )
+    if batch.empty:
+        break
+    if batch.duplicated(revision_keys).any():
+        raise RuntimeError("Duplicate vital-event keys in scoring input")
+    updates = lineage_predictions(batch)
+    if spark.catalog.tableExists(history_table):
+        equality = " AND ".join(f"t.{key} = s.{key}" for key in revision_keys)
         (DeltaTable.forName(spark, history_table).alias("t").merge(updates.alias("s"), equality)
          .whenNotMatchedInsertAll().execute())
     else:
         updates.createOrReplaceTempView("careflow_new_vital_revisions")
         spark.sql(f"CREATE TABLE {history_table} USING DELTA AS SELECT * FROM careflow_new_vital_revisions")
+    revision_scored += len(batch)
+    if len(batch) < max_local_rows:
+        break
+print(f"Vital revisions written: {revision_scored}; eligible backlog remains: "
+      f"{not remaining_vital_revisions().limit(1).isEmpty()}")
 
 # Compare recent synthetic intake with the preceding three weeks, retaining
 # each window's sample size. Legacy rows have unknown score times and lineage.

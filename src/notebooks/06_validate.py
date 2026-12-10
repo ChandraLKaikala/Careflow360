@@ -38,6 +38,7 @@ layout = widget("layout", "auto").lower()
 max_snapshot_age_hours = float(widget("max_snapshot_age_hours", "36"))
 expected_run_id = widget("expected_run_id", "").strip()
 expected_new_patients_raw = widget("expected_new_patients", "").strip()
+allow_intake_backlog = widget("allow_intake_backlog", "false") == "true"
 # Both values must arrive together. Missing upstream task values must fail,
 # not quietly disable the insert checks.
 if bool(expected_run_id) != bool(expected_new_patients_raw):
@@ -223,7 +224,10 @@ if spark.catalog.tableExists(prediction) and spark.catalog.tableExists(patient):
         )
         .limit(1).count()
     )
-    if uncovered:
+    if uncovered and allow_intake_backlog and expected_run_id:
+        # The separate manifest checks below still require the scheduled cohort.
+        print("Prediction coverage: the model task reported an older backlog after bounded scoring")
+    elif uncovered:
         errors.append(
             "Prediction coverage gap: current Patient 360 encounters without their own stored prediction"
         )

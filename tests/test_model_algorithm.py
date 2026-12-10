@@ -88,11 +88,11 @@ class ModelOutputContractTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "no current patient"):
             guard(current.iloc[:0], 0)
         source = (ROOT / "src/notebooks/04_train_triage_model.py").read_text()
-        self.assertIn('df.join(new_keys, ["patient_id", "encounter_id"], "inner")', source)
-        self.assertIn('["patient_id", "encounter_id"], "left_anti"', source)
+        self.assertIn('df.join(selected, encounter_keys, "inner")', source)
+        self.assertIn('encounter_keys, "left_anti"', source)
         self.assertIn('spark.table(current_patient_table)', source)
         self.assertIn('ensure_current_patient_coverage(score_pdf, new_encounter_count)', source)
-        self.assertIn("approved_pipeline.predict(score_pdf[features])", source)
+        self.assertIn("approved_pipeline.predict(pdf[features])", source)
 
     def test_synthetic_model_features_train_and_predict(self):
         fs = FakeFs()

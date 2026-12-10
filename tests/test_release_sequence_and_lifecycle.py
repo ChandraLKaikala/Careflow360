@@ -173,8 +173,8 @@ class ApprovedModelScoringTests(unittest.TestCase):
         # When the candidate loses, the approved pipeline is the LOADED
         # incumbent Champion, and new patients are scored with it only.
         self.assertIn("approved_pipeline = mlflow.sklearn.load_model(", source)
-        self.assertIn("approved_pipeline.predict(score_pdf[features])", source)
-        self.assertNotIn("= pipeline.predict(score_pdf[features])", source)
+        self.assertIn("approved_pipeline.predict(pdf[features])", source)
+        self.assertNotIn("= pipeline.predict(pdf[features])", source)
         # The alias moves only AFTER the same-holdout comparison succeeded.
         decision = source.index("candidate_wins_same_holdout(candidate_metrics, champion_metrics)")
         alias_set = source.index(
@@ -182,6 +182,48 @@ class ApprovedModelScoringTests(unittest.TestCase):
         )
         self.assertGreater(alias_set, decision,
                           "alias must be set only after the release decision")
+
+
+class WeeklyReleaseManifestTests(unittest.TestCase):
+    def test_repair_reuses_existing_verified_candidate(self):
+        from unittest.mock import Mock
+
+        trained = types.SimpleNamespace(version="12", status="READY", run_id="original",
+            tags={"careflow_release_key": "weekly-2026-12-13", "careflow_training_manifest": "sha"})
+        registry, tracking = Mock(), Mock()
+        registry.search_model_versions.return_value = [trained]
+        registry.get_model_version.return_value = trained
+        tracking.sklearn.load_model.return_value.predict.return_value = [2]
+        methods = nodes_from_source(ML_PATH, {"find_registered_release", "register_verified_candidate"}, {
+            "client": registry, "mlflow": tracking, "full_model_name": "cat.gold.demo",
+            "MlflowException": FakeMlflowException,
+        })
+        release = methods["register_verified_candidate"]
+        self.assertIs(release("repaired", [0], [2], trained.tags.copy()), trained)
+        tracking.register_model.assert_not_called()
+        registry.set_registered_model_alias.assert_called_once_with("cat.gold.demo", "Champion", "12")
+
+        context = {**trained.tags, "careflow_training_manifest": "different"}
+        with self.assertRaisesRegex(RuntimeError, "different training manifest"):
+            release("repaired", [0], [2], context)
+        tracking.register_model.assert_not_called()
+
+    def test_pending_candidate_cannot_move_alias_or_create_another_version(self):
+        from unittest.mock import Mock
+
+        pending = types.SimpleNamespace(version="13", status="PENDING_REGISTRATION", run_id="original",
+            tags={"careflow_release_key": "weekly-2026-12-13", "careflow_training_manifest": "sha"})
+        registry, tracking = Mock(), Mock()
+        registry.search_model_versions.return_value = [pending]
+        registry.get_model_version.return_value = pending
+        methods = nodes_from_source(ML_PATH, {"find_registered_release", "register_verified_candidate"}, {
+            "client": registry, "mlflow": tracking, "full_model_name": "cat.gold.demo",
+            "MlflowException": FakeMlflowException,
+        })
+        with self.assertRaisesRegex(RuntimeError, "unexpected readiness"):
+            methods["register_verified_candidate"]("retry", [0], [0], pending.tags)
+        registry.set_registered_model_alias.assert_not_called()
+        tracking.register_model.assert_not_called()
 
 
 class RegistryReleaseFallbackTests(unittest.TestCase):
