@@ -130,29 +130,31 @@ def input_backlog():
     for stream in ("adt", "triage", "vitals", "chief_complaints"):
         bronze_table = f"{PIPELINE}.bronze_{stream}"
         landing = f"/Volumes/{catalog}/{pipeline_schema}/{landing_volume}/events/{stream}/"
-        path_pattern = f"^.*?/events/{stream}/(.+)$"
+        path_pattern = f"^(?:(?:dbfs|file):/*)?{landing}(.+)$"
         counts = spark.sql(f"""
-            WITH state AS (
-              SELECT regexp_extract(path, '[^/]+$', 0) AS filename,
-                     MIN(regexp_extract(path, '{path_pattern}', 1)) AS relative_path,
-                     COUNT(*) AS receipt_count,
+            WITH parsed_state AS (
+              SELECT regexp_extract(path, '{path_pattern}', 1) AS relative_path,
+                     commit_time, ingestion_state
+              FROM cloud_files_state(TABLE({bronze_table}))
+            ), state AS (
+              SELECT relative_path, COUNT(*) AS receipt_count,
                      COUNT_IF(commit_time IS NULL OR
                        ingestion_state IS NULL OR ingestion_state <> 'INGESTED') AS unsettled
-              FROM cloud_files_state(TABLE({bronze_table}))
-              GROUP BY regexp_extract(path, '[^/]+$', 0)
+              FROM parsed_state
+              WHERE relative_path <> ''
+              GROUP BY relative_path
             ), files AS (
-              SELECT regexp_extract(path, '[^/]+$', 0) AS filename,
-                     MIN(regexp_extract(path, '{path_pattern}', 1)) AS relative_path,
+              SELECT regexp_extract(path, '{path_pattern}', 1) AS relative_path,
                      COUNT(*) AS file_count
               FROM read_files('{landing}', format => 'binaryFile')
               WHERE endswith(path, '.json')
-              GROUP BY regexp_extract(path, '[^/]+$', 0)
+              GROUP BY regexp_extract(path, '{path_pattern}', 1)
             )
             SELECT COALESCE(SUM(files.file_count), 0) AS files,
-                   COUNT_IF(files.file_count <> 1 OR state.filename IS NULL
-                            OR state.receipt_count <> 1 OR state.unsettled <> 0
-                            OR files.relative_path = '' OR files.relative_path <> state.relative_path) AS pending
-            FROM files LEFT JOIN state USING(filename)
+                   COALESCE(SUM(CASE WHEN files.file_count <> 1 OR state.relative_path IS NULL
+                                    OR state.receipt_count <> 1 OR state.unsettled <> 0
+                                    OR files.relative_path = '' THEN files.file_count ELSE 0 END), 0) AS pending
+            FROM files LEFT JOIN state USING(relative_path)
         """).first()
         if (counts is None or counts["files"] is None or counts["files"] <= 0
                 or type(counts["files"]) is not int or type(counts["pending"]) is not int

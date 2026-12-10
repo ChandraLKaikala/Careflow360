@@ -5,6 +5,7 @@
 Versioned the live hospital operations Genie configuration, aligned its joins with the encounter keys used for model scoring, and updated the benchmark SQL to use the deployed Gold schema.
 
 ## [Unreleased]
+- Match maintenance receipts to full configured landing paths so foreign receipts cannot clear a backlog and distinct nested filenames remain independently verifiable.
 - Evaluate the two prospective occupancy alternatives only on a predeclared, completed UTC window with matching persistence observations.
 
 - Record the evaluated Champion in the MLflow training run and recheck its identity before a retried promotion can change the alias.
