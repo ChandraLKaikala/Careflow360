@@ -198,7 +198,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
             self.assertIn("state.receipt_count <> 1", statement)
             self.assertIn("state.unsettled <> 0", statement)
             self.assertIn("files.relative_path = ''", statement)
-            self.assertIn("files.relative_path <> state.relative_path", statement)
+            self.assertIn("LEFT JOIN state USING(relative_path)", statement)
         self.assertTrue(any("boundary.timestamp <= current_timestamp()" in stmt for stmt in statements))
         for progress in (None, {**healthy, "state": "FAILED"},
                          {**healthy, "latest_age_hours": 36},
