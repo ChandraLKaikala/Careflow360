@@ -164,3 +164,5 @@ bundle deployment, reconcile its state ownership before binding it here. The
 first deployment switches job notebook paths to the uploaded bundle source
 and retains the daily 02:00 UTC schedule. Review the first run before
 archiving any standalone notebooks.
+
+The protected project's single-writer contract is now checked both in the resolved bundle and in read-only live job settings after deployment. An omitted, invalid or greater-than-one `max_concurrent_runs` fails verification; a serialized writer is required for the existing recovery and publication protocols.
