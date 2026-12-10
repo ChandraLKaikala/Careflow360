@@ -211,7 +211,7 @@ class StrictReleaseJsonTests(unittest.TestCase):
             path.write_text('{"plan":{"action":"skip"}}', encoding="utf-8")
             self.assertEqual(load_release_json(path), {"plan": {"action": "skip"}})
             for raw in (b'{"action":"delete","action":"skip"}', b'{"x":NaN}',
-                        b'{"x":Infinity}', b'[]', b'\xff', b'{"missing":'):
+                        b'{"x":Infinity}', b'{"x":1e999}', b'[]', b'\xff', b'{"missing":'):
                 path.write_bytes(raw)
                 with self.subTest(raw=raw), self.assertRaisesRegex(SystemExit, "release JSON evidence"):
                     load_release_json(path)
@@ -237,6 +237,7 @@ class LiveJobExecutionContractTests(unittest.TestCase):
         live["tasks"].reverse()
         live["tasks"][0]["run_if"] = "ALL_SUCCESS"
         live["tasks"][0]["retry_on_timeout"] = False
+        del live["tasks"][0]["max_retries"]  # Jobs API omits the default of zero.
         check_job_timeouts(live, self.settings, "jobs.example")
 
     def test_rejects_execution_contract_drift(self):

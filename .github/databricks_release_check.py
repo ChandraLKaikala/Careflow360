@@ -203,7 +203,7 @@ def check_job_timeouts(live, expected, resource):
         if (dependencies(observed) != dependencies(task)
                 or observed.get("run_if", "ALL_SUCCESS") != task.get("run_if", "ALL_SUCCESS")):
             sys.exit(f"Live task dependencies differ from the deployment target: {resource}/{key}")
-        if "max_retries" in task and observed.get("max_retries") != task["max_retries"]:
+        if observed.get("max_retries", 0) != task.get("max_retries", 0):
             sys.exit(f"Live task retry count differs from the deployment target: {resource}/{key}")
         if observed["timeout_seconds"] != task["timeout_seconds"]:
             sys.exit(f"Live task timeout differs from the deployment target: {resource}/{key}")
