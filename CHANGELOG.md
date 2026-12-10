@@ -31,6 +31,8 @@ Versioned the live hospital operations Genie configuration, aligned its joins wi
 
 - Recheck consumer metadata and direct grants before writing a reversible cutover preparation artifact.
 
+- Enforce generated ADT time and department transitions in scheduled cohort validation.
+
 - Protect all nine checkpoint-owned streams against a Lakeflow full refresh. Document the separate scheduled file budget and the isolated migration procedure.
 
 - Lock App dependencies and run generated Delta install, migration, and rollback checks in CI.

@@ -400,10 +400,12 @@ def verify_stream_event_identity(bronze_table, silver_table, run_id):
 def validate_replay_adt(table_name, expected_run_id, expected_patients):
     if not isinstance(table_name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*){2}", table_name):
         raise ValueError("Expected a three-part ADT table identifier")
+    # Only the manifest-scoped synthetic generator cohort follows this fixed lifecycle.
     counts = spark.sql(f"""
         WITH encounters AS (
           SELECT patient_id, encounter_id,
                  count_if(event_type = 'A01_ADMIT') AS admits,
+                 count_if(event_type = 'A02_TRANSFER') AS transfers,
                  count_if(event_type = 'A03_DISCHARGE') AS discharges,
                  count_if(event_type = 'A03_DISCHARGE' AND bed_id IS NOT NULL) AS discharge_with_bed,
                  count_if(event_type IS NULL OR event_type NOT IN ('A01_ADMIT','A02_TRANSFER','A03_DISCHARGE')) AS invalid_type,
@@ -411,17 +413,24 @@ def validate_replay_adt(table_name, expected_run_id, expected_patients):
                  min(CASE WHEN event_type = 'A01_ADMIT' THEN event_ts END) AS admitted_at,
                  min(CASE WHEN event_type = 'A02_TRANSFER' THEN event_ts END) AS first_transfer,
                  max(CASE WHEN event_type = 'A02_TRANSFER' THEN event_ts END) AS last_transfer,
-                 min(CASE WHEN event_type = 'A03_DISCHARGE' THEN event_ts END) AS discharged_at
+                 min(CASE WHEN event_type = 'A03_DISCHARGE' THEN event_ts END) AS discharged_at,
+                 count_if(department IS NULL OR trim(department) = '') AS invalid_department,
+                 max(CASE WHEN event_type = 'A01_ADMIT' THEN department END) AS admitted_department,
+                 max(CASE WHEN event_type = 'A02_TRANSFER' THEN department END) AS transfer_department,
+                 max(CASE WHEN event_type = 'A03_DISCHARGE' THEN department END) AS discharged_department
           FROM {table_name}
           WHERE startswith(patient_id, :prefix)
           GROUP BY patient_id, encounter_id
         )
         SELECT count(*) AS total,
-               count_if(admits <> 1 OR discharges > 1 OR discharge_with_bed > 0
+               count_if(admits <> 1 OR transfers > 1 OR discharges > 1 OR discharge_with_bed > 0
                         OR invalid_type > 0 OR invalid_identity > 0
-                        OR first_transfer < admitted_at
-                        OR discharged_at < admitted_at
-                        OR last_transfer > discharged_at) AS invalid
+                        OR invalid_department > 0 OR admitted_department <> 'Emergency'
+                        OR transfer_department = admitted_department
+                        OR (discharges = 1 AND discharged_department <> coalesce(transfer_department, admitted_department))
+                        OR first_transfer <= admitted_at
+                        OR discharged_at <= admitted_at
+                        OR last_transfer >= discharged_at) AS invalid
         FROM encounters
     """, args={"prefix": f"P{expected_run_id}-"}).first()
     if counts is None or any(type(counts[field]) is not int or counts[field] < 0 for field in ("total", "invalid")) or counts["invalid"] > counts["total"]:
