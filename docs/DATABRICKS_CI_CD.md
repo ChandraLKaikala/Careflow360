@@ -164,3 +164,5 @@ bundle deployment, reconcile its state ownership before binding it here. The
 first deployment switches job notebook paths to the uploaded bundle source
 and retains the daily 02:00 UTC schedule. Review the first run before
 archiving any standalone notebooks.
+
+The Free Edition source guard also covers literal dynamic access to classic Spark attributes, classic-module subimports, and explicit GPU transfers such as `model.cuda()` or `model.to('cuda')`. CPU transfers and ordinary attribute inspection remain allowed. Static checks cannot certify arbitrary runtime reflection.
