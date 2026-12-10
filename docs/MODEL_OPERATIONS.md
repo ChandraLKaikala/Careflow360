@@ -137,3 +137,5 @@ The prospective error report requires the next-day target, a valid department, s
 The independent revised-vital sensitivity benchmark pairs each latest generated vital event with its original intake prediction by patient and encounter, not array position. It reports unmatched intake support and rejects ambiguous keys. It still provides no independent later-vital outcome accuracy.
 
 The independent synthetic benchmark checks five-class probability shape, class identity, finite values, normalization and agreement with predicted classes before reporting uncertainty or exercising isolated registry promotion. A malformed output fails the benchmark instead of producing misleading probability evidence. This does not modify the production Champion or establish clinical calibration.
+
+Operational Gold requires populated event, patient and encounter keys and includes events only after their event timestamp. Training history retains the five-minute ingestion tolerance.

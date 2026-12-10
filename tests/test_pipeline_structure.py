@@ -113,6 +113,26 @@ class CellAndPipelineTests(unittest.TestCase):
             with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "fresh isolated v2"):
                 bronze_source({**isolated, key: value})
 
+    def test_operational_gold_uses_asof_and_nonempty_identity_filters(self):
+        source = (PIPELINES / "03_gold.py").read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        constants = [node for node in tree.body if isinstance(node, ast.Assign)
+                     and ast.unparse(node.targets[0]) in {
+                         "PLAUSIBLE_EVENT_TIME", "OPERATIONAL_EVENT_TIME", "OPERATIONAL_EVENT_KEYS"
+                     }]
+        scope = {}
+        exec(compile(ast.Module(body=constants, type_ignores=[]), "gold_asof", "exec"), scope)
+        self.assertIn("event_ts <= current_timestamp()", scope["OPERATIONAL_EVENT_TIME"])
+        for key in ("event_id", "patient_id", "encounter_id"):
+            self.assertIn(f"{key} IS NOT NULL AND length(trim({key})) > 0",
+                          scope["OPERATIONAL_EVENT_KEYS"])
+        functions = {node.name: ast.unparse(node) for node in tree.body
+                     if isinstance(node, ast.FunctionDef)}
+        for name in ("latest_per_patient", "reconcile_latest_adt", "gold_department_hourly"):
+            self.assertIn("where(OPERATIONAL_EVENT_TIME)", functions[name])
+            self.assertIn("where(OPERATIONAL_EVENT_KEYS)", functions[name])
+        self.assertIn("where(PLAUSIBLE_EVENT_TIME)", functions["gold_triage_training"])
+
     def test_all_materialized_gold_views_have_unique_names(self):
         path = PIPELINES / "03_gold.py"
         tree = ast.parse(path.read_text(encoding="utf-8"))
