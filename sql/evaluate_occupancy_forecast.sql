@@ -68,12 +68,18 @@ WITH settings AS (
        'same_weekday_last_week', double(weekday_forecast)
   ) AS method, predicted
   WHERE predicted IS NOT NULL
+), metrics AS (
+  SELECT method, coalesce(department, 'All departments') AS department,
+         count(DISTINCT origin_day) AS evaluated_forecast_days,
+         count(*) AS evaluated_department_days,
+         round(avg(abs(predicted - actual)), 2) AS mae_beds,
+         round(sqrt(avg(pow(predicted - actual, 2))), 2) AS rmse_beds,
+         round(avg(predicted - actual), 2) AS signed_bias_beds
+  FROM errors GROUP BY GROUPING SETS ((method, department), (method))
 )
-SELECT method, coalesce(department, 'All departments') AS department,
-       count(DISTINCT origin_day) AS evaluated_forecast_days,
-       count(*) AS evaluated_department_days,
-       round(avg(abs(predicted - actual)), 2) AS mae_beds,
-       round(sqrt(avg(pow(predicted - actual, 2))), 2) AS rmse_beds,
-       round(avg(predicted - actual), 2) AS signed_bias_beds
-FROM errors GROUP BY GROUPING SETS ((method, department), (method))
+SELECT * FROM metrics
+UNION ALL
+SELECT 'no_eligible_origins', 'All departments', 0, 0,
+       CAST(NULL AS DOUBLE), CAST(NULL AS DOUBLE), CAST(NULL AS DOUBLE)
+WHERE NOT EXISTS (SELECT 1 FROM metrics)
 ORDER BY method, department

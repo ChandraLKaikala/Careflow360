@@ -12,3 +12,8 @@ class OccupancyAvailabilityContract(unittest.TestCase):
         self.assertIn("a.event_ts <= a._ingest_ts + INTERVAL 5 MINUTES", report)
         observed_days = report.split("observed_days AS (", 1)[1].split("origins AS", 1)[0]
         self.assertIn("WHERE _ingest_ts <", observed_days)
+
+    def test_empty_support_has_a_named_status_and_no_error_estimates(self):
+        report = (Path(__file__).resolve().parents[1] / "sql/evaluate_occupancy_forecast.sql").read_text()
+        self.assertIn("SELECT 'no_eligible_origins', 'All departments', 0, 0,", report)
+        self.assertIn("WHERE NOT EXISTS (SELECT 1 FROM metrics)", report)
