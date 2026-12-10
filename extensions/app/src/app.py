@@ -77,7 +77,7 @@ def load_section(name: str, statement: str) -> pd.DataFrame | None:
 
 def count_label(value: object) -> str:
     """Keep missing/invalid counts distinct from a genuine observed zero."""
-    if value is None or isinstance(value, bool):
+    if value is None or pd.api.types.is_bool(value):
         return "Unavailable"
     try:
         if pd.isna(value):
