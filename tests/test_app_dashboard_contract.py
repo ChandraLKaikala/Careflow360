@@ -113,7 +113,8 @@ class AppDashboardContracts(unittest.TestCase):
         for statement in (queries.kpi, queries.census, queries.alerts, queries.flow):
             self.assertIn("LIMIT ", statement)
             self.assertNotIn("SELECT *", statement.upper())
-        self.assertIn("LIMIT 1", queries.kpi)
+        self.assertIn("LIMIT 2", queries.kpi)
+        self.assertIn("WHERE snapshot_ts = (SELECT MAX(snapshot_ts)", queries.kpi)
         self.assertIn("is_currently_admitted = TRUE", queries.census)
         self.assertIn("COUNT(*) AS patients", queries.census)
         self.assertIn("INTERVAL 7 DAYS", queries.alerts)
@@ -182,3 +183,23 @@ class ChartCountTests(unittest.TestCase):
         self.assertEqual(counts.iloc[:2].tolist(), [0, 2])
         self.assertTrue(counts.iloc[2:].isna().all())
         self.assertNotIn(".fillna(0)", source)
+
+class SnapshotEvidenceTests(unittest.TestCase):
+    def test_rejects_ambiguous_missing_and_future_kpi_snapshots(self):
+        import ast
+        import pandas as pd
+        source = HELPERS.with_name("app.py").read_text()
+        fn = next(n for n in ast.parse(source).body if getattr(n, "name", None) == "verified_snapshot")
+        scope = {"pd": pd}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<snapshot>", "exec"), scope)
+        verify = scope["verified_snapshot"]
+        now = pd.Timestamp("2026-12-10T10:00:00Z")
+        one = pd.DataFrame({"snapshot_ts": ["2026-12-10T09:59:00Z"], "active_patients": [0]})
+        row, stamp = verify(one, now)
+        self.assertEqual(row["active_patients"], 0)
+        self.assertLess(stamp, now)
+        for invalid in (pd.concat([one, one]), one.iloc[0:0],
+                        one.assign(snapshot_ts=None),
+                        one.assign(snapshot_ts="2026-12-10T10:01:00Z")):
+            with self.assertRaises(ValueError):
+                verify(invalid, now)

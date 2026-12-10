@@ -118,32 +118,40 @@ with top_right:
         query.clear()
         st.caption("Cached query results cleared.")
 
+def verified_snapshot(data, now):
+    """A current snapshot must be one unambiguous, nonfuture observation."""
+    if len(data) != 1:
+        raise ValueError("Expected one unambiguous operational snapshot.")
+    latest = data.iloc[0]
+    snapshot = pd.to_datetime(latest.get("snapshot_ts"), errors="coerce", utc=True)
+    if pd.isna(snapshot) or snapshot > now:
+        raise ValueError("Operational snapshot timestamp is missing, invalid or in the future.")
+    return latest, snapshot
+
+
 st.subheader("Current operational snapshot")
 kpi = load_section("Operational snapshot", queries.kpi)
 if kpi is not None and not kpi.empty:
-    latest = kpi.iloc[0]
-    metrics = (
-        ("active_patients", "Active patients"),
-        ("ed_patients", "ED patients"),
-        ("icu_patients", "ICU patients"),
-        ("operational_alert_patients", "Operational alert patients"),
-    )
-    for col, (field, label) in zip(st.columns(4), metrics):
-        with col:
-            st.metric(label, count_label(latest.get(field)))
-
-    snapshot = pd.to_datetime(latest.get("snapshot_ts"), errors="coerce", utc=True)
-    if pd.isna(snapshot):
-        st.warning("The KPI snapshot timestamp is missing or invalid.")
+    try:
+        latest, snapshot = verified_snapshot(kpi, pd.Timestamp.now(tz="UTC"))
+    except ValueError as error:
+        st.warning(str(error))
     else:
+        metrics = (
+            ("active_patients", "Active patients"),
+            ("ed_patients", "ED patients"),
+            ("icu_patients", "ICU patients"),
+            ("operational_alert_patients", "Operational alert patients"),
+        )
+        for col, (field, label) in zip(st.columns(4), metrics):
+            with col:
+                st.metric(label, count_label(latest.get(field)))
         age_hours = (pd.Timestamp.now(tz="UTC") - snapshot).total_seconds() / 3600
         st.caption(
             f"Snapshot updated: {snapshot:%Y-%m-%d %H:%M UTC} "
             f"({age_hours:.1f} hours ago)"
         )
-        if age_hours < -1:
-            st.warning("Snapshot timestamp is in the future. Verify workspace clocks.")
-        elif age_hours > 30:
+        if age_hours > 30:
             st.warning("KPI snapshot is over 30 hours old; values may be stale.")
 elif kpi is not None:
     st.info("No operational KPI snapshot has been created yet.")
