@@ -7,6 +7,10 @@ notebooks. GitHub Actions runs the repository tests on pull requests and on
 plans the changes, and applies that exact plan. The deployment uses serverless
 compute and does not start a job or pipeline run.
 
+## Deployment status
+
+The existing job and pipeline are bound to `ci`. In the December 2026 check, GitHub ran source validation and skipped the Databricks deployment step. The `databricks-free` GitHub environment was absent, and the connected account received HTTP 403 when configuring it. Use the [reviewed manual deployment from main](DATABRICKS_WORKSPACE_SYNC.md#step-2--deploy-the-existing-bundle-from-github-main) while repository administration resolves the environment setup.
+
 ## One-time setup
 
 1. Use Databricks CLI 1.30.0. Authenticate to the Free Edition workspace as the
@@ -39,9 +43,9 @@ folders are independent checkouts. A jobs/pipelines deployment does not pull
 changes into those folders.
 
 
-## Adopt the existing CareFlow360 deployment
+## Recover or adopt bundle ownership
 
-Use target `ci`. The scheduled job and Lakeflow pipeline keep their workspace
+The existing resources are already bound. Use these commands only for a confirmed ownership recovery or an adoption. Use target `ci`. The scheduled job and Lakeflow pipeline keep their workspace
 identities. Verify the live pipeline's catalog, schema, and reset/refresh
 settings before the first deployment. Use the same deployment identity for
 all commands.

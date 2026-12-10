@@ -1,6 +1,6 @@
 # Kaggle Data Integration
 
-The ZIP does **not** redistribute Kaggle datasets. This is intentional: dataset licenses differ, and the Triagegeist competition data terms prohibit redistribution outside Kaggle without permission.
+The core deployment generates synthetic data. The repository omits third-party Kaggle datasets. Check each dataset’s current license and access terms before downloading, using, or sharing it.
 
 ## Dataset 1 — Triagegeist
 
@@ -51,7 +51,7 @@ https://www.kaggle.com/dsv/12719441
 
 It contains fields such as patient number, heart rate, SpO2, systolic/diastolic BP, body temperature and fall detection.
 
-The Kaggle file is currently named `Synthetic_patient-HealthCare-Monitoring_dataset.csv`. Rename it to:
+The dataset file documented for this optional path was named `Synthetic_patient-HealthCare-Monitoring_dataset.csv`. Rename it to:
 
 ```text
 healthcare_monitoring.csv

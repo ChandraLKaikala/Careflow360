@@ -4,7 +4,7 @@
 
 ## Coverage and verification scope
 
-Reviewed all nine canonical Python notebooks (about 1,773 source lines and 40 Databricks source sections), the three Lakeflow pipeline files, the six-task DAB job and offline tests. The duplicate `CareFlow360_Databricks_Free_Edition/core/` mirror and the packaged `.ipynb` were removed from the repository on 2026-11-03; the live workspace folder keeps its own working copies. Existing automated checks verify Python/notebook/YAML syntax; unit tests exercise synthetic generation, joins, model fitting and Delta/source contracts. These tests **do not execute the real Databricks job or pipeline**.
+The November 1 review covered nine canonical Python notebooks (about 1,773 source lines and 40 Databricks source sections), the three Lakeflow pipeline files, the six-task DAB job and offline tests. The duplicate `CareFlow360_Databricks_Free_Edition/core/` mirror and the packaged `.ipynb` were removed from the repository on 2026-11-03. The current workspace runs source uploaded by the bound `ci` bundle. Existing automated checks verify Python/notebook/YAML syntax; unit tests exercise synthetic generation, joins, model fitting and Delta/source contracts. These tests **do not execute the real Databricks job or pipeline**.
 
 ## Notebook-by-notebook findings
 
@@ -25,7 +25,7 @@ Reviewed all nine canonical Python notebooks (about 1,773 source lines and 40 Da
 - **Bronze:** explicit JSON schemas and ingest metadata, with early null-ID drops. An event dropped by Bronze cannot later appear in the Silver quarantine table.
 - **Silver:** quality gates, watermark-based event-ID deduplication and AUTO CDC SCD2 location history. **Known remaining scalability issue:** event-ID-only dropDuplicates can keep state longer than intended even with an event-time watermark. dropDuplicatesWithinWatermark is a possible optimization, but changing an existing stateful operator may require checkpoint migration and a deliberate late-data policy. No unsafe state migration was performed in this GitHub-only audit.
 - **Gold:** patient-and-encounter-safe location, vitals and complaint joins; only current-admitted encounter alerts; aggregations and ML feature source. Check actual runtime query plans as history grows.
-- **Six-task DAB job:** max two task branches execute concurrently; six total tasks does **not** violate the Free Edition limit of five *concurrent* tasks. Keep the one existing triggered pipeline; do not create a duplicate through an unbound deployment.
+- **Scheduled job.** The current seven-task bound job runs at most two branches concurrently. Its final task maintains owned Delta tables after validation. See the [deployment runbook](DATABRICKS_WORKSPACE_SYNC.md).
 
 ## Why these ML models?
 
