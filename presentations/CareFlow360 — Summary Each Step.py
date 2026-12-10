@@ -262,7 +262,7 @@
 # MAGIC - **SDP Pipeline**: IDLE, all recent updates COMPLETED, serverless + photon
 # MAGIC - **Daily Job**: Active schedule (2 AM UTC), all 6 tasks passing
 # MAGIC - **Dashboards**: canonical Command Center (3 pages, 29 widgets, 18 datasets) + companion Operations Dashboard (14 widgets)
-# MAGIC - **Genie Space**: Production-ready, 8/8 benchmarks passed
+# MAGIC - **Genie Space**: Configured for synthetic operations questions
 # MAGIC - **ML Model**: Trained, UC-registered with Champion alias, predictions written
 # MAGIC - **DAB**: Fully deployed with all resources created
 # MAGIC - **Updated Nov 3, 2026**: random 50–150 patients per run, 1,000 patients live, 17 presentation views, plus new Gold assets (triage_model_quality, triage_predictions_current, chief_complaint_categories)
