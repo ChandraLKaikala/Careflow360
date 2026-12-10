@@ -110,7 +110,7 @@ def exercise_promotion(scope, client, name, log_model, candidate, baseline, X, p
     checked = scope["register_verified_candidate"](candidate_run, X, predictions, context,candidate.predict_proba(X),candidate.classes_)
     assert checked.run_id == candidate_run
     if context:
-        reused = scope["register_verified_candidate"]("retry-without-new-model", X, predictions, context)
+        reused = scope["register_verified_candidate"](candidate_run, X, predictions, context)
         assert reused.version == checked.version and reused.run_id == candidate_run
     assert client.get_model_version_by_alias(name, "Champion").version == checked.version
 

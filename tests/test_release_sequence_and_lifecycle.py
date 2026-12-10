@@ -225,7 +225,10 @@ class WeeklyReleaseManifestTests(unittest.TestCase):
             "MlflowException": FakeMlflowException,
         })
         release = methods["register_verified_candidate"]
-        self.assertIs(release("repaired", [0], [2], trained.tags.copy()), trained)
+        with self.assertRaisesRegex(RuntimeError, "different originating training run"):
+            release("unrelated", [0], [2], trained.tags.copy())
+        registry.set_registered_model_alias.assert_not_called()
+        self.assertIs(release("original", [0], [2], trained.tags.copy()), trained)
         tracking.register_model.assert_not_called()
         registry.set_registered_model_alias.assert_called_once_with("cat.gold.demo", "Champion", "12")
 
@@ -247,6 +250,9 @@ class WeeklyReleaseManifestTests(unittest.TestCase):
             {"mlflow":tracking,"client":registry,"full_model_name":"cat.g.m"})["register_verified_candidate"]
         with self.assertRaisesRegex(RuntimeError,"probability"):
             fn("r",[0],[1],probabilities=[[0.99,0.01]],classes=[1,2])
+        loaded.predict_proba.return_value = [0.99, 0.01]
+        with self.assertRaisesRegex(RuntimeError, "probability"):
+            fn("r", [0], [1], probabilities=[[0.99, 0.01]], classes=[1, 2])
         registry.set_registered_model_alias.assert_not_called()
 
     def test_pending_candidate_cannot_move_alias_or_create_another_version(self):
@@ -263,7 +269,7 @@ class WeeklyReleaseManifestTests(unittest.TestCase):
         })
         from unittest.mock import patch
         with patch("time.sleep"), self.assertRaisesRegex(RuntimeError, "unexpected readiness"):
-            methods["register_verified_candidate"]("retry", [0], [0], pending.tags)
+            methods["register_verified_candidate"]("original", [0], [0], pending.tags)
         registry.set_registered_model_alias.assert_not_called()
         tracking.register_model.assert_not_called()
 
