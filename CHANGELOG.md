@@ -6,6 +6,8 @@ Versioned the live hospital operations Genie configuration, aligned its joins wi
 
 ## [Unreleased]
 
+- Use the model notebook content digest for training manifests so unrelated Git commits preserve model identity.
+
 - Record the Databricks scoring job run on new intake and revised-vital predictions. Document the workspace restriction on reading pending model artifacts.
 
 - Protect all nine checkpoint-owned streams against a Lakeflow full refresh. Document the separate scheduled file budget and the isolated migration procedure.
