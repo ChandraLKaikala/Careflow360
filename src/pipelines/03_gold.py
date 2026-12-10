@@ -33,6 +33,12 @@ from pyspark.sql import functions as F
 from pyspark.sql.window import Window
 
 PLAUSIBLE_EVENT_TIME = "event_ts IS NOT NULL AND _ingest_ts IS NOT NULL AND event_ts <= _ingest_ts + INTERVAL 5 MINUTES"
+# An ingest-time tolerance is not permission to show future events as current.
+OPERATIONAL_EVENT_TIME = PLAUSIBLE_EVENT_TIME + " AND event_ts <= current_timestamp()"
+OPERATIONAL_EVENT_KEYS = " AND ".join(
+    f"{key} IS NOT NULL AND length(trim({key})) > 0"
+    for key in ("event_id", "patient_id", "encounter_id")
+)
 CATALOG = spark.conf.get("careflow.catalog", "workspace")
 SCHEMA = spark.conf.get("careflow.schema", "careflow360")
 STATE_PROFILE = spark.conf.get("careflow.streaming_state_profile", "legacy")
@@ -54,7 +60,7 @@ def latest_per_patient(table_name, selected=None, partition_cols=("patient_id",)
     The current encounter's vitals and complaints must never be borrowed from
     a different encounter of the same returning patient.
     """
-    df = spark.read.table(table_name).where(PLAUSIBLE_EVENT_TIME)
+    df = spark.read.table(table_name).where(OPERATIONAL_EVENT_TIME).where(OPERATIONAL_EVENT_KEYS)
     w = Window.partitionBy(*partition_cols).orderBy(
         F.col("event_ts").desc(), F.col("event_id").desc()
     )
@@ -81,7 +87,8 @@ def reconcile_latest_adt():
     )
     return (
         spark.read.table(BRONZE_ADT_SOURCE)
-        .where(PLAUSIBLE_EVENT_TIME)
+        .where(OPERATIONAL_EVENT_TIME)
+        .where(OPERATIONAL_EVENT_KEYS)
         .where(F.col("event_type").isin("A01_ADMIT", "A02_TRANSFER", "A03_DISCHARGE"))
         .withColumn("_identity_rank", F.row_number().over(identity_window))
         .where(F.col("_identity_rank") == 1)
@@ -175,7 +182,7 @@ def gold_hospital_command_center():
 
 @dp.materialized_view(name="gold_department_hourly", comment="Hourly ADT event counts by department for patient-flow analytics.")
 def gold_department_hourly():
-    a = spark.read.table("silver_adt").where(PLAUSIBLE_EVENT_TIME)
+    a = spark.read.table("silver_adt").where(OPERATIONAL_EVENT_TIME).where(OPERATIONAL_EVENT_KEYS)
     return (
         a.withColumn("event_hour", F.date_trunc("hour", "event_ts"))
         .groupBy("event_hour", "department", "event_type")

@@ -135,3 +135,5 @@ The optional isolated temporal-check launcher tags the original production train
 The prospective error report requires the next-day target, a valid department, stored absolute error matching forecast minus observed magnitude, and a high-occupancy flag consistent with the observed 80% capacity threshold. Inconsistent stored rows are excluded from matched metrics; investigate their source instead of interpreting them as measured accuracy.
 
 The independent revised-vital sensitivity benchmark pairs each latest generated vital event with its original intake prediction by patient and encounter, not array position. It reports unmatched intake support and rejects ambiguous keys. It still provides no independent later-vital outcome accuracy.
+
+Operational Gold uses only events at or before the current evaluation timestamp and requires nonblank event, patient and encounter identities. The five-minute ingest-time tolerance still applies to ingestion and training history; it does not permit a future transfer, vital or discharge to affect the current census, alert or hourly flow before its event time. No source data or checkpoint is modified by this view contract.
