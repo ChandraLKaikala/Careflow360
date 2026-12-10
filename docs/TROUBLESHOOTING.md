@@ -1,5 +1,7 @@
 # Troubleshooting
 
+For an interrupted generator run or a maintenance skip, see the [replay recovery runbook](REPLAY_RECOVERY.md).
+
 ## `catalog does not exist` or permission error
 
 Run:

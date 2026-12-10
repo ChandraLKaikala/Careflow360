@@ -124,9 +124,19 @@ class PolicyMergeContractTests(unittest.TestCase):
         }}
         class ExistingTable:
             columns = ["chunk_id", "document_id", "title", "text", "source"]
+            def select(self, *columns):
+                return Source(state.values())
         class Source:
             def __init__(self, rows):
                 self.rows = rows
+            def select(self, *columns):
+                return self
+            def exceptAll(self, other):
+                return Source([row for row in self.rows if row not in other.rows])
+            def limit(self, size):
+                return Source(list(self.rows)[:size])
+            def isEmpty(self):
+                return not self.rows
             def alias(self, name):
                 self.alias_name = name
                 return self
@@ -165,6 +175,7 @@ class PolicyMergeContractTests(unittest.TestCase):
         fake_spark = types.SimpleNamespace(
             catalog=types.SimpleNamespace(tableExists=lambda _: True),
             table=lambda _: ExistingTable(),
+            sql=lambda statement: types.SimpleNamespace(first=lambda: {"value": "true"}),
         )
         merge = function_from_notebook(
             POLICY, "upsert_policy_chunks", {},
@@ -180,7 +191,7 @@ class PolicyMergeContractTests(unittest.TestCase):
             self.assertEqual(len(state), 2)
             self.assertEqual(state["POL-001-C01"]["text"], "Revised.")
             snapshot = {k: dict(v) for k,v in state.items()}
-            self.assertEqual(merge(fake_spark, "workspace.careflow360_gold.policy_chunks", incoming), "merged")
+            self.assertEqual(merge(fake_spark, "workspace.careflow360_gold.policy_chunks", incoming), "unchanged")
             self.assertEqual(state, snapshot)
 
 

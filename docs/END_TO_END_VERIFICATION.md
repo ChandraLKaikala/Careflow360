@@ -26,7 +26,7 @@ Required test categories:
 1. Syntax: all Python scripts and individual Databricks Python cells parse; notebook JSON and YAML are valid.
 2. Source integrity: the single `src/` tree is the canonical source; the former root/package mirror check was retired when the duplicate Free Edition copy was removed (2026-11-03).
 3. Generator outputs: 2 append runs of 50 synthetic patients give 100 distinct triage/patient identifiers, matching chief-complaint counts, admissible acuities, expected ADT types, valid vitals, historical timestamps, and separate manifests.
-4. Generator safety: destructive reset is rejected; event files cannot be overwritten; duplicate run IDs and interrupted-run files cannot be replayed; a 1,200-patient/20-batch replay produces no future-dated ADT events.
+4. Generator safety. Reset fails, prepared replays publish missing files after checksum verification, and committed retries recover task values. A 1,200-patient, 20-batch replay produces no future-dated ADT events. See the [recovery runbook](REPLAY_RECOVERY.md).
 5. Presentation views: expected 19 views target the correct pipeline source names, with invalid Unity Catalog identifiers rejected.
 6. Gold pipeline graph: all table dependencies exist; exactly 15 declared datasets including CDC SCD Type 2.
 7. Policy documents: only fabricated synthetic policy chunks with unique IDs; first creation uses an explicit Delta write and subsequent refreshes MERGE only new/changed chunks, preserving the Delta table's identity and Change Data Feed history.

@@ -6,6 +6,8 @@ Versioned the live hospital operations Genie configuration, aligned its joins wi
 
 ## [Unreleased]
 
+- Recover prepared or committed replay runs with the original job run ID, skip unchanged policy writes, and gate weekly Delta maintenance on file count and Lakeflow update history.
+
 - Document the bound seven-task deployment, published Hospital Operations dashboard, aggregate verification queries, and manual deployment fallback. Add same-change documentation guidance.
 
 ## [2026-12-10] - Bound Deployment and Replay Reliability

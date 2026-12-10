@@ -11,6 +11,8 @@ import pathlib
 import posixpath
 import re
 import unittest
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import yaml
 
@@ -71,20 +73,13 @@ def load_make_plan():
 
 
 class MaintenanceSqlTests(unittest.TestCase):
-    def test_maintenance_sql_covers_12_tables_with_retain_168_hours(self):
+    def test_maintenance_sql_inspects_12_tables_without_mutations(self):
         text = SQL.read_text(encoding="utf-8")
-        optimize = statement_lines(text, "OPTIMIZE")
-        vacuum = statement_lines(text, "VACUUM")
-        self.assertEqual(len(optimize), 12, optimize)
-        self.assertEqual(len(vacuum), 12, vacuum)
-        for line in vacuum:
-            self.assertIn("RETAIN 168 HOURS", line, line)
-        self.assertNotIn("RETAIN 7 DAYS", text)
-        self.assertNotIn("7 DAYS", text)
-        tables = {line.split()[1].rstrip(";") for line in optimize}
-        self.assertEqual(tables, EXPECTED_TABLES)
-        vacuum_tables = {line.split()[1].rstrip(";") for line in vacuum}
-        self.assertEqual(vacuum_tables, EXPECTED_TABLES)
+        declared = statement_lines(text, "DESCRIBE DETAIL")
+        self.assertEqual(len(declared), 12, declared)
+        self.assertEqual({line.split()[2].rstrip(";") for line in declared}, EXPECTED_TABLES)
+        self.assertFalse(statement_lines(text, "OPTIMIZE"))
+        self.assertFalse(statement_lines(text, "VACUUM"))
 
     def test_maintenance_sql_documents_excluded_views(self):
         text = SQL.read_text(encoding="utf-8")
@@ -93,7 +88,7 @@ class MaintenanceSqlTests(unittest.TestCase):
         for view in EXCLUDED_MATERIALIZED_VIEWS:
             self.assertNotIn(view, set(
                 line.split()[1].rstrip(";")
-                for line in statement_lines(text, "OPTIMIZE")))
+                for line in statement_lines(text, "DESCRIBE DETAIL")))
 
 
 class MaintenanceNotebookTests(unittest.TestCase):
@@ -122,6 +117,52 @@ class MaintenanceNotebookTests(unittest.TestCase):
             line for line in NOTEBOOK.read_text(encoding="utf-8").splitlines()
             if not line.lstrip().startswith("# MAGIC"))
         ast.parse(code, filename=str(NOTEBOOK))
+
+
+class MaintenanceExecutionTests(unittest.TestCase):
+    def run_maintenance(self, progress, files, event_log_failure=False):
+        statements = []
+
+        def sql(statement):
+            statements.append(statement)
+            if "event_log(" in statement:
+                if event_log_failure:
+                    raise PermissionError("event log unavailable")
+                return SimpleNamespace(first=lambda: progress)
+            if statement.startswith("DESCRIBE DETAIL"):
+                return SimpleNamespace(first=lambda: {"format": "delta", "numFiles": files})
+            return SimpleNamespace(collect=lambda: [])
+
+        definitions = {"checkpoint_health", "permits_vacuum", "maintain_tables"}
+        tree = ast.parse(NOTEBOOK.read_text())
+        tree.body = [node for node in tree.body
+                     if isinstance(node, ast.FunctionDef) and node.name in definitions]
+        scope = {
+            "spark": SimpleNamespace(sql=sql, catalog=SimpleNamespace(tableExists=lambda _: True)),
+            "PIPELINE": "workspace.careflow360",
+            "TABLES": ["workspace.careflow360.bronze_adt"],
+            "print": lambda *_: None,
+        }
+        exec(compile(tree, str(NOTEBOOK), "exec"), scope)
+        scope["maintain_tables"]()
+        return statements
+
+    def test_vacuum_uses_health_and_optimize_uses_file_threshold(self):
+        now = datetime.now(timezone.utc)
+        healthy = {
+            "state": "COMPLETED", "latest_age_hours": 2, "latest_success": now,
+            "prior_success": now - timedelta(days=1),
+        }
+        table = "workspace.careflow360.bronze_adt"
+        self.assertEqual(self.run_maintenance(healthy, 32)[-2:],
+                         [f"OPTIMIZE {table}", f"VACUUM {table} RETAIN 168 HOURS"])
+        self.assertNotIn(f"OPTIMIZE {table}", self.run_maintenance(healthy, 31))
+        for progress in (None, {**healthy, "state": "FAILED"},
+                         {**healthy, "latest_age_hours": 36},
+                         {**healthy, "prior_success": now - timedelta(days=7)}):
+            self.assertNotIn(f"VACUUM {table} RETAIN 168 HOURS", self.run_maintenance(progress, 32))
+        self.assertEqual(self.run_maintenance(healthy, 32, event_log_failure=True)[-1],
+                         f"OPTIMIZE {table}")
 
 
 class MaintenanceJobTests(unittest.TestCase):

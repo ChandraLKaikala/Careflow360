@@ -73,7 +73,7 @@ Creates business-ready materialized views for dashboards and ML training, with o
 Creates UC schema `workspace.careflow360`, volume `landing`, and landing directories for each event type. Idempotent with `IF NOT EXISTS`.
 
 ## 01 · Generate Sample Data
-Generates run-scoped synthetic patient identifiers and append-only ADT, triage, vitals and complaint JSON events for Auto Loader. The scheduled source job config requests a random 50–150 new patients per execution (`num_patients=random`), not a repeated static cohort; the actual count is published through the run manifest and job task values. Each run has an independent manifest.
+Generates run-scoped synthetic patient identifiers and append-only ADT, triage, vitals and complaint JSON events for Auto Loader. The scheduled source job config requests a random 50–150 new patients per execution (`num_patients=random`), not a repeated static cohort; the actual count is published through the run manifest and job task values. Each run has an independent immutable manifest. Repairs resume verified staged batches or restore task values after a commit. See the [recovery runbook](REPLAY_RECOVERY.md).
 
 ## 02 · Kaggle Normalize (removed)
 Kaggle integration was removed from the project; the pipeline runs fully on synthetic data from `01_generate_sample_data`. This section is kept only to preserve historical numbering.
@@ -100,7 +100,7 @@ The executable notebook uses Free Edition-friendly SQL for KPI aggregates, compl
 
 ## 10 · Delta maintenance
 
-Runs after validation and applies OPTIMIZE and `VACUUM RETAIN 168 HOURS` to the 12 owned Delta tables. Lakeflow manages its materialized views.
+Runs after validation. Weekly table inspection determines which tables to compact. Lakeflow progress determines whether VACUUM can proceed. See the [recovery runbook](REPLAY_RECOVERY.md).
 
 ## Verification scope
 
