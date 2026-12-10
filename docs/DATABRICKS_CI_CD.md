@@ -164,3 +164,5 @@ bundle deployment, reconcile its state ownership before binding it here. The
 first deployment switches job notebook paths to the uploaded bundle source
 and retains the daily 02:00 UTC schedule. Review the first run before
 archiving any standalone notebooks.
+
+Read-only resource verification confirms the identity returned by the Jobs, Pipelines or Apps API, not merely the ID supplied to the CLI. Malformed JSON, duplicate JSON keys, mismatched IDs and absent configuration metadata fail closed without printing the raw response.
