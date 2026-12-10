@@ -258,8 +258,7 @@ if verify_now and not apply_changes:
     raise ValueError("Set apply_changes=true to enable verify_with_new_run")
 root = dbutils.widgets.get("notebook_root").rstrip("/")
 if not root:
-    current_path = dbutils.notebook.entry_point.getDbutils().notebook().getContext().notebookPath().get()
-    root = posixpath.dirname(current_path)
+    raise ValueError("Supply notebook_root explicitly; internal notebook context is not required.")
 if not root.startswith(("/Users/", "/Workspace/Users/", "/Shared/", "/Workspace/Shared/")):
     raise ValueError("notebook_root must be a Databricks Workspace Git folder path")
 
