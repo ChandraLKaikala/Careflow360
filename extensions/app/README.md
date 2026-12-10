@@ -52,6 +52,7 @@ presentation or unified `gold_` table names.
   It does **not** trigger or deploy the Databricks ingestion pipeline.
 - Sections fail independently with a safe message. Logs contain exception classes rather than raw backend errors. The client fetches at most 101 rows and rejects responses over the 100-row contract or with malformed column metadata.
 - Missing, future-dated or older-than-**30-hours** snapshots are flagged.
+- Recent activity excludes future alert timestamps and future hourly flow groups.
 
 ## Offline regression checks
 

@@ -117,6 +117,14 @@ class AppDashboardContracts(unittest.TestCase):
         self.assertIn("GROUP BY", queries.alerts)
         self.assertIn("GROUP BY", queries.flow)
 
+    def test_recent_activity_excludes_future_hours(self):
+        settings = AppSettings("existing", "workspace.careflow360_gold.hospital_command_center",
+                               "workspace.careflow360_gold.patient_360", "workspace.careflow360_gold.live_alerts",
+                               "workspace.careflow360_gold.department_hourly")
+        queries = build_queries(settings)
+        self.assertIn("AND event_ts <= CURRENT_TIMESTAMP()", queries.alerts)
+        self.assertIn("AND event_hour <= DATE_TRUNC('HOUR', CURRENT_TIMESTAMP())", queries.flow)
+
     def test_limit_parameters_reject_out_of_range_and_noninteger_values(self):
         settings = AppSettings.from_env(self.env)
         for bad in (0, 31, -1, True, "7", 1.5):

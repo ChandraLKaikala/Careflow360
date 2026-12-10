@@ -111,6 +111,7 @@ def build_queries(
                    SUM(CASE WHEN fall_detected THEN 1 ELSE 0 END) AS fall_records
             FROM {settings.alerts_table}
             WHERE event_ts >= CURRENT_TIMESTAMP() - INTERVAL {lookback_days} DAYS
+              AND event_ts <= CURRENT_TIMESTAMP()
             GROUP BY DATE_TRUNC('HOUR', event_ts), source
             ORDER BY event_hour DESC, source ASC
             LIMIT {row_limit}
@@ -118,7 +119,8 @@ def build_queries(
         flow=f"""
             SELECT event_hour, event_type, SUM(event_count) AS events
             FROM {settings.flow_table}
-            WHERE event_hour >= CURRENT_TIMESTAMP() - INTERVAL {lookback_days} DAYS
+            WHERE event_hour >= DATE_TRUNC('HOUR', CURRENT_TIMESTAMP() - INTERVAL {lookback_days} DAYS)
+              AND event_hour <= DATE_TRUNC('HOUR', CURRENT_TIMESTAMP())
             GROUP BY event_hour, event_type
             ORDER BY event_hour DESC, event_type ASC
             LIMIT {row_limit}
