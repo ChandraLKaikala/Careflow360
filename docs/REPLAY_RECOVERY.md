@@ -27,7 +27,7 @@ The ingestion contract admits event times at most five minutes ahead of the reco
 
 Use the [read-only quality SQL](../sql/inspect_stream_quality.sql) for quarantined timestamps, late arrivals, repeated IDs and Lakeflow rejection telemetry. Null telemetry means Lakeflow did not expose a measurement for that flow or update. Triage quarantine additionally lists rejected records by reason.
 
-Bronze uses an explicit schema and allows up to 50 files per Auto Loader microbatch. A Lakeflow triggered update can process multiple microbatches. Repair one prepared manifest at a time and verify its counts downstream. The existing managed update has no execution-wide input cap for files already discovered by Auto Loader. Preserve discovered files until checkpoint state and the manifest reconcile.
+Bronze uses an explicit schema and allows up to 50 files per Auto Loader microbatch. The scheduled generator checks the full visible landing inventory against Bronze source paths and committed checkpoint entries before publishing. Pending plus planned files may total at most 50 per stream. Repairs count already published pending files only once. Keep the generator and pipeline serialized and use the bounded scheduled job for releases. Existing files above the cap need investigation before an update. A direct managed-pipeline refresh can process multiple microbatches and bypasses the generator's admission check. Preserve discovered files until checkpoint state and the manifest reconcile.
 
 ## State compatibility and bounded-state pilot
 
@@ -48,3 +48,8 @@ For synthetic operations review, the [hospital flow query](../sql/inspect_synthe
 Run the [local checkpoint fixture](../tests/integration/check_stream_checkpoint_compatibility.py) with PySpark 3.5 or later. It restarts the legacy query at the same disposable checkpoint, verifies the bounded profile on a fresh checkpoint, and checks equal-time sequence precedence.
 
 The isolated managed pilot verified four deterministic SCD2 states on equal-time ADT events, then inserted an older transfer on a second incremental update. The five reconstructed intervals joined without gaps in sequence, and only the final discharge version remained open. Bronze retained the future and duplicate fixtures; Silver excluded the future event and suppressed the duplicate. The steady-state branch selection remained legacy on the existing pipeline. The warehouse also verified nine completed production streaming flows and found unsettled commit telemetry on 131 landing files in each stream. Those file states were insufficient to authorize VACUUM.
+
+
+### Full-history state migration rehearsal
+
+A fresh isolated v2 pipeline can set `careflow.bronze_source_schema` to the existing Bronze schema in the same catalog. The source is read-only and keeps original ingestion timestamps, unlike replaying raw files into a second Bronze. Delta initial snapshots are read in event-time order. Freeze production writes during a parity check, compare all Silver payloads and current SCD2 states, and re-run the isolated update to verify stable replay. Record checkpoint and output identities before comparing. Keep the existing pipeline ID, consumer table identities and checkpoint until parity and a rollback plan are verified. Changing a live checkpoint's deduplication operator or SCD2 endpoint type in place is unsafe.

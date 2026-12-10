@@ -300,6 +300,35 @@ class GeneratorOutputTests(unittest.TestCase):
         self.assertFalse(any(name in fs.files for name in staged))
         self.assertEqual(restored.jobs.taskValues.values["run_id"], "staging-proof")
 
+    def test_pending_files_block_publication_before_staging(self):
+        fs = FakeFs()
+        settings = {**self.settings("guarded", batches="2"), "max_files_per_stream_update": "2"}
+        source = "/Volumes/workspace/careflow360/landing/events/adt"
+        fs.mkdirs(source)
+        fs.put(f"{source}/waiting.json", "{}\n")
+        before = dict(fs.files)
+        with self.assertRaisesRegex(RuntimeError, r"adt: 1 pending \+ 2 planned > 2"):
+            execute_code(GENERATOR, FakeSpark(), FakeDbutils(settings, fs))
+        self.assertEqual(fs.files, before)
+
+    def test_recovery_counts_published_files_only_once_at_exact_cap(self):
+        class InterruptSecondMove(FakeFs):
+            moves = 0
+
+            def mv(self, source, destination):
+                self.moves += 1
+                if self.moves == 2:
+                    return False
+                return super().mv(source, destination)
+
+        fs = InterruptSecondMove()
+        settings = {**self.settings("limit-retry", batches="2"), "max_files_per_stream_update": "2"}
+        with self.assertRaisesRegex(IOError, "Could not publish"):
+            execute_code(GENERATOR, FakeSpark(), FakeDbutils(settings, fs))
+        task = FakeDbutils(settings, fs)
+        execute_code(GENERATOR, FakeSpark(), task)
+        self.assertEqual(task.jobs.taskValues.values["run_id"], "limit-retry")
+
     def test_partial_run_files_cannot_be_overwritten(self):
         fs = FakeFs()
         base = "/Volumes/workspace/careflow360/landing/events/triage"

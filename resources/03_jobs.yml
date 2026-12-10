@@ -27,6 +27,7 @@ resources:
               volume: ${resources.volumes.landing_volume.name}
               num_patients: "random"
               num_batches: "5"
+              max_files_per_stream_update: "50"
               # Stable within one job run, unique across scheduled runs.
               # A retry must not silently overwrite previously ingested events.
               run_id: "{{job.run_id}}"

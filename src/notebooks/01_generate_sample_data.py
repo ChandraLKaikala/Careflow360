@@ -59,6 +59,9 @@ if num_patients_setting.lower() == "random":
 else:
     num_patients = int(num_patients_setting)
 num_batches = int(widget("num_batches", "5"))
+max_files_per_stream_update = int(widget("max_files_per_stream_update", "50"))
+if not 1 <= max_files_per_stream_update <= 50:
+    raise ValueError("max_files_per_stream_update must be between 1 and 50")
 seconds_between_batches = float(widget("seconds_between_batches", "0"))
 reset_events = widget("reset_events", "false").lower() == "true"
 
@@ -609,6 +612,63 @@ def clean_committed_staging(manifest):
         print(f"Verified committed staging could not be deleted for run {run_id}")
 
 
+def pending_landing_files(stream):
+    folder = f"{events_root}/{stream}"
+    bronze = f"`{catalog}`.`{schema}`.`bronze_{stream}`"
+    if not spark.catalog.tableExists(f"{catalog}.{schema}.bronze_{stream}"):
+        directories = [folder]
+        pending = 0
+        while directories:
+            directory = directories.pop()
+            for entry in dbutils.fs.ls(directory):
+                if entry.name.endswith("/"):
+                    directories.append(f"{directory}/{entry.name.rstrip('/')}")
+                else:
+                    pending += 1
+                    if pending > max_files_per_stream_update:
+                        return pending
+        return pending
+    # Existing managed checkpoints may omit historical commit acknowledgements.
+    # An observed Bronze source path also proves that file was accepted.
+    marker = f".*/events/{stream}/(.+)$"
+    result = spark.sql(f"""
+        WITH visible AS (
+          SELECT regexp_extract(path, '{marker}', 1) AS relative_path
+          FROM read_files('{folder}/', format => 'binaryFile')
+        ), observed AS (
+          SELECT DISTINCT regexp_extract(_source_file, '{marker}', 1) AS relative_path
+          FROM {bronze}
+          WHERE _source_file IS NOT NULL
+        ), committed AS (
+          SELECT DISTINCT regexp_extract(path, '{marker}', 1) AS relative_path
+          FROM cloud_files_state(TABLE({bronze}))
+          WHERE commit_time IS NOT NULL
+        ), consumed AS (
+          SELECT relative_path FROM observed WHERE relative_path <> ''
+          UNION
+          SELECT relative_path FROM committed WHERE relative_path <> ''
+        )
+        SELECT count(*) AS pending FROM visible LEFT ANTI JOIN consumed USING(relative_path)
+    """).first()
+    return int(result["pending"])
+
+
+def enforce_update_budget(batches):
+    for stream in STREAMS:
+        folder = f"{events_root}/{stream}"
+        dbutils.fs.mkdirs(folder)
+        present = list_names(folder)
+        planned = len(batches[stream].keys() - present)
+        pending = pending_landing_files(stream)
+        if pending + planned > max_files_per_stream_update:
+            raise RuntimeError(
+                f"CareFlow file budget exceeded for {stream}: "
+                f"{pending} pending + {planned} planned > {max_files_per_stream_update}. "
+                "Inspect landing and checkpoint inventory before resuming."
+            )
+        print(f"CareFlow landing budget {stream}: pending={pending}, planned={planned}")
+
+
 def replay():
     committed = list_names(manifest_dir)
     if f"{run_id}.json" in committed:
@@ -616,6 +676,7 @@ def replay():
         # after commit can be repaired without generating or publishing again.
         manifest = read_manifest(f"{manifest_dir}/{run_id}.json")
         clean_committed_staging(manifest)
+        enforce_update_budget({stream: {} for stream in STREAMS})
         return manifest
 
     dbutils.fs.mkdirs(staging_dir)
@@ -633,7 +694,13 @@ def replay():
             raise ValueError(f"Partial run {run_id!r} has {stream} files without a prepared manifest")
     if resume:
         manifest = read_manifest(f"{staging_root}/{prepared_name}")
+        _, inventory = manifest_inventory(manifest)
+        enforce_update_budget(inventory)
     else:
+        per_batch = math.ceil(num_patients / num_batches)
+        names = {f"batch_{run_id}_{index:04d}.json": None
+                 for index in range(math.ceil(num_patients / per_batch))}
+        enforce_update_budget({stream: names for stream in STREAMS})
         # Staging without the immutable prepared marker was never published.
         dbutils.fs.rm(staging_root, True)
         dbutils.fs.mkdirs(staging_root)
