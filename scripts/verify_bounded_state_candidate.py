@@ -33,6 +33,45 @@ def column(name):
     return "`" + name.replace("`", "``") + "`"
 
 
+def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, timeout=60):
+    """Bound a read-only verification statement and cancel when polling fails."""
+    endpoint = "/api/2.0/sql/statements"
+    deadline = clock() + timeout
+    response = cli("api", "post", endpoint, payload={
+        "warehouse_id": warehouse_id,
+        "statement": statement,
+        "wait_timeout": "15s",
+        "on_wait_timeout": "CONTINUE",
+    })
+    statement_id = response.get("statement_id")
+    state = response.get("status", {}).get("state")
+    pending = {"PENDING", "RUNNING"}
+    try:
+        while state in pending:
+            if not isinstance(statement_id, str) or not re.fullmatch(r"[0-9a-f-]{32,36}", statement_id):
+                raise RuntimeError("Invalid verification statement identity")
+            if clock() >= deadline:
+                raise TimeoutError("Read-only verification statement exceeded its polling budget")
+            pause(min(2, max(0, deadline - clock())))
+            if clock() >= deadline:
+                raise TimeoutError("Read-only verification statement exceeded its polling budget")
+            response = cli("api", "get", f"{endpoint}/{statement_id}")
+            state = response.get("status", {}).get("state")
+        if state != "SUCCEEDED":
+            raise RuntimeError("Read-only verification statement did not succeed")
+        result = response.get("result", {}).get("data_array")
+        if not isinstance(result, list):
+            raise RuntimeError("Missing inline verification rows")
+        return result
+    except Exception:
+        if state in pending and isinstance(statement_id, str) and re.fullmatch(r"[0-9a-f-]{32,36}", statement_id):
+            try:
+                cli("api", "post", f"{endpoint}/{statement_id}/cancel", payload={})
+            except Exception:
+                pass  # Preserve the original failure; never launch a replacement query.
+        raise
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", default="databricks")
@@ -51,22 +90,15 @@ def main():
         options = {"input": json.dumps(payload)} if payload is not None else {}
         if payload is not None:
             invocation.extend(["--json", "@-"])
-        return json.loads(subprocess.check_output(invocation, text=True, **options))
+        try:
+            return json.loads(subprocess.run(
+                invocation, text=True, capture_output=True, check=True, timeout=45, **options
+            ).stdout)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            raise RuntimeError("Databricks CLI verification request failed") from None
 
     def query(statement):
-        endpoint = "/api/2.0/sql/statements"
-        response = cli("api", "post", endpoint, payload={
-            "warehouse_id": args.warehouse_id,
-            "statement": statement,
-            "wait_timeout": "15s",
-        })
-        deadline = monotonic() + 60
-        while response["status"]["state"] in {"PENDING", "RUNNING"} and monotonic() < deadline:
-            sleep(2)
-            response = cli("api", "get", f"{endpoint}/{response['statement_id']}")
-        if response["status"]["state"] != "SUCCEEDED":
-            raise RuntimeError(f"SQL statement {response['statement_id']} ended as {response['status']['state']}")
-        return response["result"]["data_array"]
+        return read_query(cli, args.warehouse_id, statement)
 
     live = f"{args.catalog}.{args.live_schema}"
     candidate = f"{args.catalog}.{args.candidate_schema}"
@@ -88,7 +120,7 @@ def main():
         return {stream: int(query(f"DESCRIBE HISTORY {live}.bronze_{stream} LIMIT 1")[0][0]) for stream in STREAMS}
 
     def columns(table):
-        return {col["name"]: col.get("type_text", col["type_name"]) for col in cli("tables", "get", table)["columns"]}
+        return {col["name"]: (col.get("type_text") or col["type_name"]) for col in cli("tables", "get", table)["columns"]}
 
     def counts(first, second):
         result, = query(f"""
