@@ -23,9 +23,8 @@ class MaintenanceLandingIdentity(unittest.TestCase):
             root_path = f"{LANDING}/adt/same.json"
             nested_path = f"{LANDING}/adt/nested/events/adt/same.json"
             foreign_path = f"/Volumes/foreign/sandbox/landing/events/adt/same.json"
-            db.executemany("INSERT INTO landing_fixture VALUES (?)", [(root_path,), (nested_path,)])
-            db.executemany("INSERT INTO receipts VALUES (?, 'committed', 'INGESTED')",
-                           [(f"file://{root_path}",), (foreign_path,)])
+            db.execute("INSERT INTO landing_fixture VALUES (?)", (root_path,))
+            db.execute("INSERT INTO receipts VALUES (?, 'committed', 'INGESTED')", (foreign_path,))
 
             def query(statement):
                 stream = re.search(r"bronze_(\w+)", statement).group(1)
@@ -44,6 +43,10 @@ class MaintenanceLandingIdentity(unittest.TestCase):
                 "landing_volume": "landing",
             })
             check = scope["input_backlog"]
+            self.assertEqual(check()["adt"], 1)
+            db.execute("INSERT INTO receipts VALUES (?, 'committed', 'INGESTED')", (f"file://{root_path}",))
+            self.assertEqual(check()["adt"], 0)
+            db.execute("INSERT INTO landing_fixture VALUES (?)", (nested_path,))
             self.assertEqual(check()["adt"], 1)
             db.execute("INSERT INTO receipts VALUES (?, 'committed', 'INGESTED')", (f"dbfs:{nested_path}",))
             self.assertEqual(check()["adt"], 0)
