@@ -7,10 +7,13 @@ WITH settings AS (
   SELECT a.* FROM workspace.careflow360.bronze_adt a CROSS JOIN settings s
   WHERE a.event_ts >= CAST(s.first_day AS TIMESTAMP) - INTERVAL 2 DAYS
     AND a.event_ts < CAST(s.end_day AS TIMESTAMP) + INTERVAL 2 HOURS
+    AND a._ingest_ts IS NOT NULL
+    AND a.event_ts <= a._ingest_ts + INTERVAL 5 MINUTES
     AND a.event_type IN ('A01_ADMIT', 'A02_TRANSFER', 'A03_DISCHARGE')
 ), observed_days AS (
   SELECT DISTINCT date_add(to_date(event_ts - INTERVAL 2 HOURS), 1) AS day
   FROM adt
+  WHERE _ingest_ts < CAST(date_add(to_date(event_ts - INTERVAL 2 HOURS), 1) AS TIMESTAMP) + INTERVAL 2 HOURS
 ), origins AS (
   SELECT d.day AS origin_day, date_add(d.day, 1) AS target_day
   FROM observed_days d JOIN observed_days next ON next.day = date_add(d.day, 1)
@@ -22,11 +25,13 @@ WITH settings AS (
 ), cohorts AS (
   SELECT s.day, s.as_of, t.patient_id, t.encounter_id
   FROM snapshots s JOIN workspace.careflow360_silver.triage t ON t.event_ts < s.as_of
+    AND t._ingest_ts < s.as_of
   QUALIFY row_number() OVER (PARTITION BY s.day, t.patient_id
                              ORDER BY t.event_ts DESC, t.event_id DESC) = 1
 ), latest_location AS (
   SELECT c.day, a.department, a.bed_id, a.event_type
   FROM cohorts c JOIN adt a ON a.patient_id = c.patient_id AND a.encounter_id = c.encounter_id
+    AND a._ingest_ts < c.as_of
     AND a.event_ts < c.as_of AND a.event_ts >= c.as_of - INTERVAL 48 HOURS
   QUALIFY row_number() OVER (PARTITION BY c.day, c.patient_id
     ORDER BY a.event_ts DESC, CASE a.event_type
@@ -63,12 +68,18 @@ WITH settings AS (
        'same_weekday_last_week', double(weekday_forecast)
   ) AS method, predicted
   WHERE predicted IS NOT NULL
+), metrics AS (
+  SELECT method, coalesce(department, 'All departments') AS department,
+         count(DISTINCT origin_day) AS evaluated_forecast_days,
+         count(*) AS evaluated_department_days,
+         round(avg(abs(predicted - actual)), 2) AS mae_beds,
+         round(sqrt(avg(pow(predicted - actual, 2))), 2) AS rmse_beds,
+         round(avg(predicted - actual), 2) AS signed_bias_beds
+  FROM errors GROUP BY GROUPING SETS ((method, department), (method))
 )
-SELECT method, coalesce(department, 'All departments') AS department,
-       count(DISTINCT origin_day) AS evaluated_forecast_days,
-       count(*) AS evaluated_department_days,
-       round(avg(abs(predicted - actual)), 2) AS mae_beds,
-       round(sqrt(avg(pow(predicted - actual, 2))), 2) AS rmse_beds,
-       round(avg(predicted - actual), 2) AS signed_bias_beds
-FROM errors GROUP BY GROUPING SETS ((method, department), (method))
+SELECT * FROM metrics
+UNION ALL
+SELECT 'no_eligible_origins', 'All departments', 0, 0,
+       CAST(NULL AS DOUBLE), CAST(NULL AS DOUBLE), CAST(NULL AS DOUBLE)
+WHERE NOT EXISTS (SELECT 1 FROM metrics)
 ORDER BY method, department
