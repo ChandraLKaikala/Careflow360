@@ -733,18 +733,26 @@ print(f"Vital revisions written: {revision_scored}; eligible revisions remaining
 numeric_stack = ",".join(f"'{name}', double({name})" for name in numeric)
 spark.sql(f"""
 CREATE OR REPLACE VIEW {catalog}.{schema}.triage_feature_monitor AS
-WITH features AS (
-  SELECT scored_at, model_version,
+WITH values_by_feature AS (
+  SELECT feature_snapshot_ts, model_version,
          stack({len(numeric)},{numeric_stack}) AS (feature,value)
-  FROM {prediction_table} WHERE scored_at >= current_timestamp() - INTERVAL 28 DAYS
+  FROM {prediction_table} WHERE feature_snapshot_ts >= current_timestamp() - INTERVAL 28 DAYS
+), limits(feature,low,high) AS (
+  VALUES ('age',0,120),('systolic_bp',20,300),('diastolic_bp',10,200),('heart_rate',20,250),
+    ('respiratory_rate',1,100),('temperature_c',25,45),('spo2',0,100),('gcs_total',3,15),
+    ('pain_score',0,10),('num_prior_visits',0,1000),('arrival_hour',0,23),('shock_index',0,10)
+), features AS (
+  SELECT v.feature,feature_snapshot_ts, value AS raw_value,
+         CASE WHEN NOT isnan(value) AND value BETWEEN low AND high THEN value END AS value
+  FROM values_by_feature v JOIN limits l ON v.feature=l.feature
 ), stats AS (
-  SELECT feature,count_if(value IS NULL OR isnan(value)) AS missing_or_nan,
-         count_if(value IS NOT NULL AND (value < 0 OR isnan(value))) AS invalid_or_negative,
-         count_if(scored_at >= current_timestamp()-INTERVAL 7 DAYS AND value IS NOT NULL) AS recent_n,
-         count_if(scored_at < current_timestamp()-INTERVAL 7 DAYS AND value IS NOT NULL) AS reference_n,
-         avg(value) FILTER (WHERE scored_at >= current_timestamp()-INTERVAL 7 DAYS) AS recent_mean,
-         avg(value) FILTER (WHERE scored_at < current_timestamp()-INTERVAL 7 DAYS) AS reference_mean,
-         stddev_samp(value) FILTER (WHERE scored_at < current_timestamp()-INTERVAL 7 DAYS) AS reference_sd
+  SELECT feature,count_if(raw_value IS NULL OR isnan(raw_value)) AS missing_or_nan,
+         count_if(raw_value IS NOT NULL AND NOT isnan(raw_value) AND value IS NULL) AS outside_demo_range,
+         count_if(feature_snapshot_ts >= current_timestamp()-INTERVAL 7 DAYS AND value IS NOT NULL) AS recent_n,
+         count_if(feature_snapshot_ts < current_timestamp()-INTERVAL 7 DAYS AND value IS NOT NULL) AS reference_n,
+         avg(value) FILTER (WHERE feature_snapshot_ts >= current_timestamp()-INTERVAL 7 DAYS) AS recent_mean,
+         avg(value) FILTER (WHERE feature_snapshot_ts < current_timestamp()-INTERVAL 7 DAYS) AS reference_mean,
+         stddev_samp(value) FILTER (WHERE feature_snapshot_ts < current_timestamp()-INTERVAL 7 DAYS) AS reference_sd
   FROM features GROUP BY feature
 )
 SELECT *,
@@ -770,12 +778,12 @@ GROUP BY p.model_version
 spark.sql(f"""
 CREATE OR REPLACE VIEW {catalog}.{schema}.triage_output_distribution AS
 WITH grouped AS (
- SELECT date(scored_at) AS score_date,model_version,arrival_mode,sex,predicted_triage_acuity,
+ SELECT date(feature_snapshot_ts) AS feature_date,model_version,arrival_mode,sex,predicted_triage_acuity,
         count(*) AS encounters, count_if(raw_max_probability IS NULL) AS unknown_confidence,
         avg(raw_max_probability) AS mean_uncalibrated_probability
- FROM {prediction_table} WHERE scored_at IS NOT NULL
+ FROM {prediction_table} WHERE feature_snapshot_ts IS NOT NULL
  GROUP BY ALL)
 SELECT *, try_divide(encounters,sum(encounters) OVER
- (PARTITION BY score_date,model_version,arrival_mode,sex)) AS predicted_class_share
+ (PARTITION BY feature_date,model_version,arrival_mode,sex)) AS predicted_class_share
 FROM grouped
 """)
