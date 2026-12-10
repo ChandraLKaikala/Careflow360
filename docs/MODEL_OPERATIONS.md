@@ -75,3 +75,11 @@ The [prospective occupancy report](../sql/evaluate_prospective_occupancy.sql) co
 ### Forecast error support
 
 Filtering the October 2–December 9 retrospective backtest to department days at or above 80% of configured synthetic bed capacity left one department-day. Persistence missed by 16 beds on that target; the weekday estimate missed by 43. No qualifying trailing-three-day comparison existed. One retrospective target cannot rank the methods for high occupancy. The next unused target, December 10, lacked an eligible preceding observed origin under the same backtest rule. Prospective observations and error rows will provide additional matched evidence.
+
+### Time-separated training and fallback verification
+
+[Databricks validation run 326634709232845](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/runs/326634709232845?o=7474657016054534) trained a separate synthetic model with a November 2 UTC cutoff. Both event time and ingestion time had to precede the cutoff. The training split contained 2,065 encounters. Internal holdout macro-F1 was 0.7372 across 835 encounters. The registered test model reached READY as version 1 from MLflow run `6124fbdc4b42416e893891553a6ff225`.
+
+The frozen model then scored 1,735 encounters from later, previously unseen patients through December 9. Macro-F1 was 0.720824, accuracy was 0.673775, multiclass Brier score was 0.402345 and ordinal mean absolute error was 0.344092. It correctly classified 170 of 533 synthetic class-4 encounters. These results measure retrospective generalization to later simulated encounters. Prospective occupancy evaluation still requires matched observations from future target dates.
+
+Retrying the completed training decision with fitting disabled recovered the recorded result. A deliberately incorrect probability vector exercised fallback to the verified incumbent in the isolated registry model. Production Champion remained version 19. To reproduce the bounded check, run [the manual validation script](../scripts/submit_temporal_training_check.py) against the synthetic workspace.

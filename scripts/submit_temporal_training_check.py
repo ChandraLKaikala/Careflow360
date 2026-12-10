@@ -1,0 +1,111 @@
+"""Submit a bounded manual check of CareFlow's real training and fallback code.
+
+Example: python scripts/submit_temporal_training_check.py --workspace-folder
+/Workspace/Users/your-account/.project-archive/careflow360-model-validation
+The job writes only its uniquely named test model, experiment and notebook.
+Requires the Databricks CLI authenticated to the synthetic CareFlow workspace.
+"""
+import argparse
+from datetime import datetime, timezone
+import json
+from pathlib import Path, PurePosixPath
+import subprocess
+from tempfile import TemporaryDirectory
+import uuid
+
+REPO = Path(__file__).resolve().parents[1]
+
+TEMPORAL_CHECK = '''
+# A true later-time evaluation on eligible patient IDs that were never available at training cutoff.
+cutoff = F.lit(attempt_time)
+before_ids = intake_facts.where((F.col("triage_ts") <= cutoff) & (F.col("_ingest_ts") <= cutoff)).select("patient_id").distinct()
+after = intake_facts.where((F.col("triage_ts") > cutoff) & (F.col("_ingest_ts") > cutoff)).join(before_ids, ["patient_id"], "left_anti")
+future = after.orderBy("triage_ts","patient_id","encounter_id").limit(4001).toPandas()
+assert 100 <= len(future) <= 4000
+assert (future.triage_ts.min().tz_localize("UTC") if future.triage_ts.min().tz is None else future.triage_ts.min()) > attempt_time
+holdout = future[features]
+labels = future.triage_acuity.astype(int)
+predicted = approved_pipeline.predict(holdout)
+probs = approved_pipeline.predict_proba(holdout)
+verify_incumbent_inference(approved_pipeline,holdout)
+# Retry the normal entry point after a lost acknowledgement, with fitting forbidden.
+from unittest.mock import patch
+original_runs = len(client.search_runs([experiment.experiment_id]))
+with patch.object(RandomForestClassifier,"fit",side_effect=AssertionError("retry attempted a second fit")):
+    restored = train_candidate(champion_version)
+assert restored.version == champion_version.version and restored.run_id == champion_version.run_id
+assert len(client.search_runs([experiment.experiment_id])) == original_runs
+release = client.get_run(champion_version.run_id)
+context={k:v for k,v in release.data.tags.items() if k.startswith("careflow_")}
+assert release.data.tags["release_decision"] == "promoted"
+# Trigger the candidate-mismatch path with a deliberately wrong expectation, reusing
+# only the registered shadow version. The original model, holdout and alias remain fixed.
+with mlflow.start_run(run_name="recover-injected-probability-mismatch") as injected:
+    incorrect=probs[:16].copy()
+    incorrect[0]=0.0
+    verified_fallback=release_candidate_or_keep_incumbent(champion_version,champion_version.run_id,
+        holdout.head(16),predicted[:16],context,incorrect,approved_pipeline.classes_)
+assert verified_fallback.version == champion_version.version and client.get_run(injected.info.run_id).data.tags["release_decision"]=="retained_champion_registry_unverified"
+assert len(list(client.search_model_versions(f"name = '{full_model_name}'"))) == 1
+report={"shadow_model":full_model_name,"version":str(approved_version),"ready":verified_fallback.status,
+"training_run":approved_run_id,"cutoff":attempt_time.isoformat(),"train_rows":int(release.data.metrics["train_rows"]),
+"internal_holdout_rows":int(release.data.metrics["test_rows"]), "internal_f1_macro":release.data.metrics["f1_macro"],
+"future_rows":len(future),"future_patients":int(future.patient_id.nunique()),
+"future_first":str(future.triage_ts.min()),"future_last":str(future.triage_ts.max()),
+"future_f1_macro":float(f1_score(labels,predicted,average="macro")),
+"future_accuracy":float(accuracy_score(labels,predicted)),"future_brier":float(np.mean(np.sum((probs-(np.asarray(labels)[:,None]==approved_pipeline.classes_[None,:]))**2,axis=1))),
+"future_ordinal_mae":float(np.mean(np.abs(predicted-np.asarray(labels)))),
+"class4_n":int((labels==4).sum()),"class4_correct":int(((predicted==4)&(np.asarray(labels)==4)).sum()),
+"retry_no_fit":True,"verified_fallback":True,"patient_overlap":0}
+dbutils.notebook.exit(json.dumps(report))
+'''
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workspace-folder", required=True)
+    parser.add_argument("--cutoff", default="2026-11-02T00:00:00Z")
+    parser.add_argument("--cli", default="databricks")
+    args = parser.parse_args()
+    cutoff = datetime.fromisoformat(args.cutoff.replace("Z", "+00:00"))
+    if cutoff.tzinfo is None or cutoff >= datetime.now(timezone.utc):
+        raise ValueError("Use a historical timezone-aware cutoff.")
+    folder = PurePosixPath(args.workspace_folder)
+    if folder.parts[:3] != ("/", "Workspace", "Users") or ".." in folder.parts or len(folder.parts)<6:
+        raise ValueError("Use a validation subfolder under the owning Workspace user directory.")
+    key = uuid.uuid4().hex[:12]
+    name = "triage_training_validation_" + key
+    experiment = str(folder / ("training_" + key))
+    notebook = str(folder / ("check_" + key))
+    source_file = REPO / "src/notebooks/04_train_triage_model.py"
+    source = source_file.read_text()
+    marker = "# Batch scoring stores one prediction"
+    target = 'full_model_name = f"{catalog}.{schema}.{model_name}"'
+    if source.count(marker) != 1 or source.count(target) != 1:
+        raise RuntimeError("Review the training/scoring boundary before running this check.")
+    source = source.split(marker)[0].replace(target,target+
+        f"\nassert full_model_name == {'workspace.careflow360_gold.' + name!r}"+
+        f"\nassert experiment_path == {experiment!r}") + TEMPORAL_CHECK
+    sha = subprocess.check_output(["git","-C",str(REPO),"rev-parse","HEAD"],text=True).strip()
+    params = {"catalog":"workspace","schema":"careflow360_gold","pipeline_schema":"careflow360",
+              "model_name":name,"experiment_path":experiment,"training_mode":"force",
+              "job_started_at":cutoff.isoformat(),"model_code_revision":sha}
+    payload = {"run_name":"CareFlow isolated actual training and chronological evaluation",
+               "timeout_seconds":1200,"idempotency_token":"careflow-temporal-"+key,
+               "tasks":[{"task_key":"verify_production_training",
+                         "notebook_task":{"notebook_path":notebook,"base_parameters":params}}]}
+    with TemporaryDirectory() as directory:
+        source_path = Path(directory)/"check.py"
+        request_path = Path(directory)/"job.json"
+        source_path.write_text(source)
+        request_path.write_text(json.dumps(payload))
+        subprocess.run([args.cli,"workspace","mkdirs",str(folder)],check=True)
+        subprocess.run([args.cli,"workspace","import",notebook,"--format","SOURCE","--language","PYTHON",
+                        "--file",str(source_path)],check=True)
+        run = json.loads(subprocess.check_output([args.cli,"jobs","submit","--no-wait","--json",
+                         "@"+str(request_path),"-o","json"],text=True))
+    print(json.dumps({"run_id":run["run_id"],"test_model":"workspace.careflow360_gold."+name,
+                      "test_experiment":experiment,"test_notebook":notebook},indent=2))
+
+
+if __name__=="__main__":
+    main()

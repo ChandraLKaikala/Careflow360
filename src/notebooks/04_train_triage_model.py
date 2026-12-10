@@ -110,10 +110,12 @@ intake_facts = (
     .dropna(subset=["patient_id", "encounter_id", "event_ts", "triage_acuity"])
     .withColumn("_rank", F.row_number().over(intake_order))
     .where(F.col("_rank") == 1)
-    .select(*encounter_keys, F.col("event_ts").alias("triage_ts"), "triage_acuity", *features)
+    .select(*encounter_keys, F.col("event_ts").alias("triage_ts"), "_ingest_ts", "triage_acuity", *features)
 )
 # Freeze the fit on the processing cutoff and retain the exact selected cohort digest.
-df = intake_facts.where(F.col("triage_ts") <= F.lit(attempt_time)).select(
+df = intake_facts.where(
+    (F.col("triage_ts") <= F.lit(attempt_time)) & (F.col("_ingest_ts") <= F.lit(attempt_time))
+).select(
     *encounter_keys, "triage_acuity", *features)
 # A deterministic, quota-bounded sample prevents the pandas driver from
 # exhausting Free Edition as the number of synthetic encounters grows.
@@ -471,6 +473,28 @@ def register_verified_candidate(run_id, X_test, pred, release_context=None, prob
         raise RuntimeError("Champion alias readback does not match verified candidate")
     return exact
 
+def verify_incumbent_inference(incumbent, cohort):
+    """Fail closed on an unreadable or incompatible model used for daily scoring."""
+    import numpy as np
+    if list(incumbent.feature_names_in_) != list(cohort.columns):
+        raise RuntimeError("Incumbent model input schema differs from candidate cohort")
+    probe = cohort.head(16)
+    if probe.empty:
+        raise RuntimeError("No rows available to verify incumbent inference")
+    labels = np.asarray(incumbent.classes_)
+    probabilities = np.asarray(incumbent.predict_proba(probe), dtype=float)
+    predictions = np.asarray(incumbent.predict(probe))
+    if (labels.ndim != 1 or len(set(labels)) < 2 or len(set(labels)) != len(labels)
+            or not set(labels).issubset({1, 2, 3, 4, 5})
+            or probabilities.shape != (len(probe), len(labels))
+            or predictions.shape != (len(probe),)
+            or not np.isfinite(probabilities).all()
+            or np.any((probabilities < 0) | (probabilities > 1))
+            or not np.allclose(probabilities.sum(axis=1), 1.0, rtol=0.0, atol=1e-8)
+            or not np.array_equal(labels[probabilities.argmax(axis=1)], predictions)):
+        raise RuntimeError("Incumbent model has incompatible classes or probability outputs")
+
+
 def release_candidate_or_keep_incumbent(champion_version, run_id, X_test, predictions, release_context=None, probabilities=None, classes=None):
     try:
         if release_context:
@@ -487,9 +511,7 @@ def release_candidate_or_keep_incumbent(champion_version, run_id, X_test, predic
                 or observed.run_id != champion_version.run_id or observed.status != "READY"):
             raise
         incumbent = mlflow.sklearn.load_model(f"models:/{full_model_name}/{observed.version}")
-        if list(incumbent.feature_names_in_) != list(X_test.columns):
-            raise RuntimeError("Incumbent model input schema differs from candidate cohort")
-        incumbent.predict(X_test.head(1))
+        verify_incumbent_inference(incumbent, X_test)
         mlflow.set_tag("release_decision", "retained_champion_registry_unverified")
         mlflow.set_tag("release_error_type", type(error).__name__)
         dbutils.jobs.taskValues.set(key="model_release_health",value="INCUMBENT_FALLBACK")
