@@ -6,6 +6,8 @@ Versioned the live hospital operations Genie configuration, aligned its joins wi
 
 ## [Unreleased]
 
+- Stop model bootstrap on ambiguous registry validation errors mentioning Champion.
+
 - Require distinct valid department-day observations for occupancy forecast baselines and guard forecast capture across UTC midnight.
 - Evaluate the two prospective occupancy alternatives only on a predeclared, completed UTC window with matching persistence observations.
 
