@@ -188,3 +188,6 @@ permissions or change the deployed App.
 
 For read-only DBU attribution across the three project jobs, see the
 [Project Run Consumption dashboard](PROJECT_RUN_CONSUMPTION.md).
+
+Schedule reporting accepts only history for the requested job. A run counts as
+successful after Databricks reports both termination and success.
