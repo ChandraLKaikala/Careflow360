@@ -25,6 +25,8 @@ from pyspark import pipelines as dp
 from pyspark.sql import functions as F
 
 
+# Keep managed checkpoint state across accidental full-refresh requests.
+CHECKPOINT_TABLE_PROPERTIES = {"pipelines.reset.allowed": "false"}
 PLAUSIBLE_EVENT_TIME = "event_ts IS NOT NULL AND _ingest_ts IS NOT NULL AND event_ts <= _ingest_ts + INTERVAL 5 MINUTES"
 STATE_PROFILE = spark.conf.get("careflow.streaming_state_profile", "legacy")
 SCHEMA = spark.conf.get("careflow.schema", "careflow360")
@@ -70,7 +72,7 @@ def adt_sequence():
 # Silver triage — validated, deduplicated, enriched ED triage events
 # ---------------------------------------------------------------------------
 
-@dp.table(name="silver_triage", comment="Validated and enriched ED triage events.")
+@dp.table(name="silver_triage", comment="Validated and enriched ED triage events.", table_properties=CHECKPOINT_TABLE_PROPERTIES)
 @dp.expect_or_drop("valid_acuity", "triage_acuity BETWEEN 1 AND 5")
 @dp.expect_or_drop("age_in_demo_range", "age BETWEEN 0 AND 120")
 def silver_triage():
@@ -129,7 +131,7 @@ def silver_triage_quarantine():
 # Silver vitals — deduplicated bedside monitoring with operational alert flags
 # ---------------------------------------------------------------------------
 
-@dp.table(name="silver_vitals", comment="Deduplicated bedside vitals with operational demo flags.")
+@dp.table(name="silver_vitals", comment="Deduplicated bedside vitals with operational demo flags.", table_properties=CHECKPOINT_TABLE_PROPERTIES)
 @dp.expect_or_drop("vital_ids", "event_id IS NOT NULL AND patient_id IS NOT NULL")
 def silver_vitals():
     df = (
@@ -155,7 +157,7 @@ def silver_vitals():
 # Silver ADT — deduplicated admission/transfer/discharge events
 # ---------------------------------------------------------------------------
 
-@dp.table(name="silver_adt", comment="Deduplicated hospital admission/transfer/discharge event stream.")
+@dp.table(name="silver_adt", comment="Deduplicated hospital admission/transfer/discharge event stream.", table_properties=CHECKPOINT_TABLE_PROPERTIES)
 @dp.expect_or_drop("valid_adt_event", "event_type IN ('A01_ADMIT','A02_TRANSFER','A03_DISCHARGE')")
 def silver_adt():
     return (
@@ -168,7 +170,7 @@ def silver_adt():
 # Silver chief complaints — cleaned ED chief-complaint text
 # ---------------------------------------------------------------------------
 
-@dp.table(name="silver_chief_complaints", comment="Cleaned ED chief-complaint text.")
+@dp.table(name="silver_chief_complaints", comment="Cleaned ED chief-complaint text.", table_properties=CHECKPOINT_TABLE_PROPERTIES)
 @dp.expect_or_drop("complaint_present", "chief_complaint_raw IS NOT NULL AND length(trim(chief_complaint_raw)) > 0")
 def silver_chief_complaints():
     return (
@@ -185,6 +187,7 @@ def silver_chief_complaints():
 dp.create_streaming_table(
     name="silver_patient_location_history",
     comment="SCD Type 2 patient location/event history built with AUTO CDC.",
+    table_properties=CHECKPOINT_TABLE_PROPERTIES,
 )
 
 # Keep timestamp sequencing compatible with the existing SCD2 history table.
