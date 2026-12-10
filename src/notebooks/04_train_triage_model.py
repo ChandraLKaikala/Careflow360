@@ -314,6 +314,9 @@ def train_candidate(champion_version):
 
     context = training_release_manifest(pdf, pipeline, mode, attempt_time)
     context["careflow_registered_model"] = full_model_name
+    context["careflow_evaluated_champion"] = (
+        f"{champion_version.version}:{champion_version.run_id}" if champion_version else "no-champion"
+    )
     context["careflow_feature_schema"] = ",".join(features)
     context["careflow_training_cutoff"] = attempt_time.isoformat()
     context["careflow_train_cohort"] = hashlib.sha256("|".join(sorted(train_groups)).encode()).hexdigest()
@@ -508,6 +511,15 @@ def register_verified_candidate(run_id, X_test, pred, release_context=None, prob
                 or not np.isfinite(actual).all()
                 or not np.allclose(actual, expected, rtol=1e-9, atol=1e-12)):
             raise RuntimeError("Registered candidate probability outputs differ")
+    if release_context:
+        observed = find_champion_version(client, full_model_name)
+        if observed is not None and observed.status != "READY":
+            raise RuntimeError("Current Champion is not READY")
+        if observed is not None and (observed.version, observed.run_id) == (exact.version, exact.run_id):
+            return exact
+        incumbent_identity = f"{observed.version}:{observed.run_id}" if observed else "no-champion"
+        if release_context.get("careflow_evaluated_champion") != incumbent_identity:
+            raise RuntimeError("Champion differs from the incumbent used for candidate evaluation")
     try:
         client.set_registered_model_alias(full_model_name, "Champion", registered.version)
     except MlflowException:

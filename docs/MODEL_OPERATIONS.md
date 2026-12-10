@@ -145,3 +145,5 @@ Operational Gold requires populated event, patient and encounter keys and includ
 ### Model-version feature quality
 
 The [feature-quality report](../sql/evaluate_triage_feature_quality_by_version.sql) compares the recent seven days and the preceding 21 days within each scoring version. It separates missing or NaN values from out-of-range values. Only valid values contribute to means. Both cohorts need 50 valid observations for within-version review. Zero-support rates stay null.
+
+The training run records the version and source run of the Champion used for its holdout comparison. Immediately before changing the alias, the job checks that this incumbent is still current. A retried release already pointing to its verified candidate returns without rewriting the alias. A displaced incumbent or a legacy replay missing the original comparison identity cannot authorize an alias update. Databricks does not expose a conditional alias write here; use the existing single-concurrency job as the production alias writer.
