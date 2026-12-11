@@ -9,7 +9,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "scripts/evaluate_synthetic_triag
 
 class ProbabilityEvidenceTests(unittest.TestCase):
     def test_probability_shape_range_normalization_and_class_order(self):
-        node = next(n for n in ast.parse(SOURCE.read_text()).body
+        node = next(n for n in ast.parse(SOURCE.read_text(encoding="utf-8")).body
                     if getattr(n, "name", None) == "verified_probability_evidence")
         scope = {"np": np}
         exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), scope)

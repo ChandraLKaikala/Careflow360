@@ -11,7 +11,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "extensions/app/src/app.py"
 
 class PartialHourCharts(unittest.TestCase):
     def test_sparse_groups_preserve_observed_zero_and_reject_ambiguous_rows(self):
-        module = ast.parse(SOURCE.read_text())
+        module = ast.parse(SOURCE.read_text(encoding="utf-8"))
         fn = next(node for node in module.body if isinstance(node, ast.FunctionDef) and node.name == "hourly_chart_groups")
         scope = {}
         exec(compile(ast.Module(body=[fn], type_ignores=[]), "app_hourly_chart_groups", "exec"), scope)

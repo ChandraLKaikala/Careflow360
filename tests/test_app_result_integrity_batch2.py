@@ -11,7 +11,7 @@ from test_app_dashboard_contract import HELPERS, AppSettings, build_queries, war
 
 
 def extract(name, **scope):
-    source = HELPERS.with_name("app.py").read_text()
+    source = HELPERS.with_name("app.py").read_text(encoding="utf-8")
     node = next(n for n in ast.parse(source).body
                 if isinstance(n, ast.FunctionDef) and n.name == name)
     exec(compile(ast.Module(body=[node], type_ignores=[]), "<app>", "exec"), scope)

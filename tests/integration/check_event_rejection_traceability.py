@@ -31,7 +31,7 @@ def main():
                    8, -1, "unknown", " ")
         for stream in ("triage", "vitals", "adt", "chief_complaints"):
             spark.createDataFrame([valid, late, invalid], schema).createOrReplaceTempView("bronze_" + stream)
-        nodes = [node for node in ast.parse((ROOT / "src/pipelines/02_silver.py").read_text()).body
+        nodes = [node for node in ast.parse((ROOT / "src/pipelines/02_silver.py").read_text(encoding="utf-8")).body
                  if getattr(node, "name", None) in {"rejection_rules", "silver_event_rejections"}]
         for node in nodes:
             node.decorator_list = []

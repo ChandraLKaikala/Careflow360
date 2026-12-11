@@ -12,8 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class ScreenshotSafety(unittest.TestCase):
     def test_target_namespaces_and_paused_schedules(self):
-        bundle = yaml.safe_load((ROOT / "databricks.yml").read_text())
-        uc = yaml.safe_load((ROOT / "resources/01_uc.yml").read_text())["resources"]
+        bundle = yaml.safe_load((ROOT / "databricks.yml").read_text(encoding="utf-8"))
+        uc = yaml.safe_load((ROOT / "resources/01_uc.yml").read_text(encoding="utf-8"))["resources"]
         for target in ("dev", "free"):
             config = bundle["targets"][target]
             for key in ("schema", "bronze_schema", "silver_schema", "gold_schema", "experiment_suffix"):
@@ -24,7 +24,7 @@ class ScreenshotSafety(unittest.TestCase):
             self.assertEqual(uc["schemas"][layer + "_schema"]["name"], "${var." + layer + "_schema}")
 
     def load(self, spark, schema="careflow360"):
-        tree = ast.parse((ROOT / "src/notebooks/01_generate_sample_data.py").read_text())
+        tree = ast.parse((ROOT / "src/notebooks/01_generate_sample_data.py").read_text(encoding="utf-8"))
         fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "load_open_beds")
         scope = dict(spark=spark, catalog="workspace", schema=schema, iso=str,
                      timedelta=timedelta, BED_POOLS={"ED": ("ED", 2)},
@@ -52,12 +52,12 @@ class ScreenshotSafety(unittest.TestCase):
         self.assertEqual(spark.catalog.tableExists.call_count, 2)
 
     def test_explicit_upgrade_root(self):
-        source = (ROOT / "src/notebooks/08_upgrade_existing_daily_job.py").read_text()
+        source = (ROOT / "src/notebooks/08_upgrade_existing_daily_job.py").read_text(encoding="utf-8")
         self.assertNotIn("getContext().notebookPath()", source)
         self.assertIn("Supply notebook_root explicitly", source)
 
     def test_explicit_reviewed_presentation_columns(self):
-        source = (ROOT / "src/notebooks/03_create_views.py").read_text()
+        source = (ROOT / "src/notebooks/03_create_views.py").read_text(encoding="utf-8")
         tree = ast.parse(source)
         assignment = next(n for n in tree.body if isinstance(n, ast.Assign)
                           and any(isinstance(x, ast.Name) and x.id == "PRESENTATION_COLUMNS" for x in n.targets))

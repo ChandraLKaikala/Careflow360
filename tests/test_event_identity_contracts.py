@@ -14,7 +14,7 @@ class EventIdentityContracts(unittest.TestCase):
             calls.append((statement, args))
             return SimpleNamespace(first=lambda: counts)
         spark = SimpleNamespace(catalog=SimpleNamespace(tableExists=lambda _: exists), sql=sql)
-        tree = ast.parse(NOTEBOOK.read_text())
+        tree = ast.parse(NOTEBOOK.read_text(encoding="utf-8"))
         func = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
                     and node.name == "verify_stream_event_identity")
         scope = {"spark": spark, "re": re}

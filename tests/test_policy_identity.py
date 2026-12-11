@@ -8,7 +8,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "src/notebooks/05_create_policy_d
 
 class PolicyIdentityTests(unittest.TestCase):
     def test_duplicate_colliding_or_retired_chunks_fail_before_merge(self):
-        tree = ast.parse(SOURCE.read_text())
+        tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
         fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "verify_policy_chunk_identity")
         scope = {}
         exec(compile(ast.Module(body=[fn], type_ignores=[]), "<policy>", "exec"), scope)

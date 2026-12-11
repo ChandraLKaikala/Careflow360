@@ -49,7 +49,7 @@ def cohort(name, size, with_vitals=False):
 
 def production_contract(model_source=None):
     path = ROOT / "src/notebooks/04_train_triage_model.py"
-    tree = ast.parse(model_source if model_source is not None else path.read_text())
+    tree = ast.parse(model_source if model_source is not None else path.read_text(encoding="utf-8"))
     train = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
                  and node.name == "train_candidate")
     top = {"numeric", "categorical", "features"}

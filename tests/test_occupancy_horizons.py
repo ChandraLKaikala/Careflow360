@@ -10,7 +10,7 @@ REPORT = Path(__file__).resolve().parents[1] / "sql/evaluate_occupancy_horizons.
 
 class OccupancyHorizonReport(unittest.TestCase):
     def forecast(self, snapshots):
-        query = (REPORT.read_text().replace("workspace.careflow360_gold.department_daily_occupancy", "census")
+        query = (REPORT.read_text(encoding="utf-8").replace("workspace.careflow360_gold.department_daily_occupancy", "census")
                  .replace("current_date()", "fixture_day()").replace("current_timestamp()", "fixture_clock()"))
         with sqlite3.connect(":memory:") as db:
             db.row_factory = sqlite3.Row

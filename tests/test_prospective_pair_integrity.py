@@ -8,7 +8,7 @@ import unittest
 SQL = Path(__file__).resolve().parents[1] / "sql/evaluate_prospective_occupancy.sql"
 
 def evaluate(db, **params):
-    query = SQL.read_text().replace("workspace.careflow360_gold.", "")
+    query = SQL.read_text(encoding="utf-8").replace("workspace.careflow360_gold.", "")
     query = query.replace("date_add(origin_day, 1)", "date(origin_day, '+1 day')")
     query = query.replace("CAST(convert_timezone(current_timezone(), 'UTC', current_timestamp()) AS DATE)",
                           "date('2026-12-10')")

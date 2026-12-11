@@ -13,7 +13,7 @@ def main():
     spark.sparkContext.setLogLevel("ERROR")
     schema="event_id STRING, patient_id STRING, encounter_id STRING, event_ts TIMESTAMP, _ingest_ts TIMESTAMP"
     contract="event_ts IS NOT NULL AND _ingest_ts IS NOT NULL AND event_ts <= _ingest_ts + INTERVAL 5 MINUTES"
-    silver=ast.parse((root_dir / "src/pipelines/02_silver.py").read_text())
+    silver=ast.parse((root_dir / "src/pipelines/02_silver.py").read_text(encoding="utf-8"))
     scope={"F":F,"PLAUSIBLE_EVENT_TIME":contract,"BRONZE_SOURCE_SCHEMA":""}
     names={"deduplicated_event_stream","adt_sequence"}
     nodes=[item for item in silver.body if (isinstance(item,ast.FunctionDef) and item.name in names)

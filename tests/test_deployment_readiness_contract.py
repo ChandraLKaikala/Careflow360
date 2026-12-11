@@ -101,10 +101,10 @@ class RealGeneratorToValidatorTests(unittest.TestCase):
             read_manifest(dbutils, run_id)
 
     def test_validation_and_job_source_use_same_landing_schema(self):
-        job = (ROOT / "resources/03_jobs.yml").read_text()
+        job = (ROOT / "resources/03_jobs.yml").read_text(encoding="utf-8")
         self.assertIn("schema: ${resources.schemas.pipeline_schema.name}", job)
         self.assertIn("landing_volume: ${resources.volumes.landing_volume.name}", job)
-        validation = VALIDATOR.read_text()
+        validation = VALIDATOR.read_text(encoding="utf-8")
         self.assertIn("expected_stream_counts_from_manifest(", validation)
         self.assertIn('("triage", "vitals", "adt", "chief_complaints")', validation)
         self.assertIn("len(asset) == 2", validation)
@@ -112,7 +112,7 @@ class RealGeneratorToValidatorTests(unittest.TestCase):
 
 class PolicyMergeContractTests(unittest.TestCase):
     def test_policy_refresh_is_non_destructive_and_changes_only_modified_rows(self):
-        policy = POLICY.read_text()
+        policy = POLICY.read_text(encoding="utf-8")
         self.assertNotIn('.mode("overwrite")', policy)
         self.assertIn(".whenMatchedUpdateAll(condition=", policy)
         self.assertIn(".whenNotMatchedInsertAll()", policy)
@@ -209,7 +209,7 @@ class DeployGuardTests(unittest.TestCase):
     def test_bundle_declares_development_and_ci_targets(self):
         import yaml
 
-        bundle = yaml.safe_load((ROOT / "databricks.yml").read_text())
+        bundle = yaml.safe_load((ROOT / "databricks.yml").read_text(encoding="utf-8"))
         targets = bundle["targets"]
         self.assertEqual(set(targets), {"dev", "free", "ci"})
         self.assertTrue(targets["dev"]["default"])
@@ -219,7 +219,7 @@ class DeployGuardTests(unittest.TestCase):
                           target["workspace"]["root_path"])
 
     def test_bundle_carries_the_deploy_guard(self):
-        text = (ROOT / "databricks.yml").read_text()
+        text = (ROOT / "databricks.yml").read_text(encoding="utf-8")
         self.assertIn("DEPLOY GUARD", text)
         self.assertIn("DO NOT run an unbound", text)
         self.assertIn("484367296292508", text)
@@ -231,42 +231,42 @@ class DeployGuardTests(unittest.TestCase):
     def test_bundle_job_and_pipeline_names_match_the_guarded_live_ids(self):
         import yaml
 
-        job = yaml.safe_load((ROOT / "resources/03_jobs.yml").read_text())
+        job = yaml.safe_load((ROOT / "resources/03_jobs.yml").read_text(encoding="utf-8"))
         self.assertEqual(job["resources"]["jobs"]["careflow360_job"]["name"],
                          "careflow360-end-to-end")
         pipeline = yaml.safe_load(
-            (ROOT / "resources/02_pipeline.yml").read_text())
+            (ROOT / "resources/02_pipeline.yml").read_text(encoding="utf-8"))
         self.assertEqual(
             pipeline["resources"]["pipelines"]["hospital_pipeline"]["name"],
             "careflow360-hospital-pipeline")
         # The guard names the live job explicitly; a rename of either side
         # must update the guard and the sync runbook together.
-        sync = (ROOT / "docs/DATABRICKS_WORKSPACE_SYNC.md").read_text()
+        sync = (ROOT / "docs/DATABRICKS_WORKSPACE_SYNC.md").read_text(encoding="utf-8")
         self.assertIn("484367296292508", sync)
         self.assertIn("CareFlow360 Daily Incremental Pipeline", sync)
 
     def test_careflow_schedule_is_enabled_and_documented(self):
         import yaml
 
-        job = yaml.safe_load((ROOT / "resources/03_jobs.yml").read_text())
+        job = yaml.safe_load((ROOT / "resources/03_jobs.yml").read_text(encoding="utf-8"))
         schedule = job["resources"]["jobs"]["careflow360_job"]["schedule"]
         self.assertEqual(schedule["quartz_cron_expression"], "0 0 2 * * ?")
         self.assertEqual(schedule["timezone_id"], "UTC")
         self.assertEqual(schedule["pause_status"], "UNPAUSED")
-        sync = (ROOT / "docs/DATABRICKS_WORKSPACE_SYNC.md").read_text()
+        sync = (ROOT / "docs/DATABRICKS_WORKSPACE_SYNC.md").read_text(encoding="utf-8")
         self.assertIn("CareFlow360 runs daily at 02:00 UTC", sync)
         self.assertIn("Retail AI runs at 10 p.m.", sync)
         self.assertIn("runs at midnight America/Chicago", sync)
 
     def test_quickstart_sql_is_marked_quickstart_only(self):
         for path in ("sql/00_setup.sql", "sql/validation.sql"):
-            text = (ROOT / path).read_text()
+            text = (ROOT / path).read_text(encoding="utf-8")
             self.assertIn("QUICKSTART ONLY", text)
             self.assertIn("not used by the DAB job", text)
             self.assertIn("careflow360_dev", text)
-        setup = (ROOT / "sql/00_setup.sql").read_text()
+        setup = (ROOT / "sql/00_setup.sql").read_text(encoding="utf-8")
         self.assertIn("split layout", setup)
-        validation = (ROOT / "sql/validation.sql").read_text()
+        validation = (ROOT / "sql/validation.sql").read_text(encoding="utf-8")
         self.assertIn("06_validate", validation)
 
 

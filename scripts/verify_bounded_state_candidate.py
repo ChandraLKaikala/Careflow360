@@ -299,7 +299,7 @@ def main():
     output_differs = any(row["live_only"] or row["candidate_only"] for row in readings.values())
     conflicting_ids = any(row["conflicting"] for row in event_ids.values())
     if args.previous_verification:
-        previous = json.loads(args.previous_verification.read_text())
+        previous = json.loads(args.previous_verification.read_text(encoding="utf-8"))
         validate_repeat(previous, receipt)
         receipt["repeat_verified"] = True
     serialized = json.dumps(receipt, indent=2) + "\n"

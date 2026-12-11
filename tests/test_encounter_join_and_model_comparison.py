@@ -114,9 +114,9 @@ class FreeEditionModelComparisonTests(unittest.TestCase):
         )
 
     def test_every_comparison_cell_and_mirror_are_identical(self):
-        for i, cell in enumerate(BENCH.read_text().split("# COMMAND ----------")):
+        for i, cell in enumerate(BENCH.read_text(encoding="utf-8").split("# COMMAND ----------")):
             ast.parse(cell, filename=f"model_compare:{i}")
-        source = BENCH.read_text()
+        source = BENCH.read_text(encoding="utf-8")
         self.assertNotIn("mlflow.register_model(", source)
         self.assertNotIn("set_registered_model_alias(", source)
         self.assertIn('max_local_rows", "2000"', source)

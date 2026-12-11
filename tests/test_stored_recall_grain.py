@@ -5,7 +5,7 @@ import unittest
 class StoredRecallGrain(unittest.TestCase):
     def test_duplicate_and_missing_rows_do_not_inflate_recall(self):
         root = pathlib.Path(__file__).resolve().parents[1]
-        sql = (root / "sql/evaluate_triage_class_recall.sql").read_text().replace("workspace.careflow360_gold.", "")
+        sql = (root / "sql/evaluate_triage_class_recall.sql").read_text(encoding="utf-8").replace("workspace.careflow360_gold.", "")
         with sqlite3.connect(":memory:") as db:
             db.executescript("""
               CREATE TABLE triage_predictions(patient_id TEXT, encounter_id TEXT, model_version TEXT, model_run_id TEXT, predicted_triage_acuity INT);

@@ -55,7 +55,7 @@ class HospitalFlowBoundaries(unittest.TestCase):
                   ('p','post','2026-12-09 10:00'),('p','open','2026-12-11 08:00'),
                   ('x','invalid','2026-12-09 10:00');
             """)
-            query = re.sub(r"workspace\.careflow360_(?:gold|silver)\.", "", QUERY.read_text())
+            query = re.sub(r"workspace\.careflow360_(?:gold|silver)\.", "", QUERY.read_text(encoding="utf-8"))
             query = query.replace("current_timestamp() - INTERVAL 14 DAYS", "'2026-11-26 14:00'")
             query = query.replace("current_timestamp()", "'2026-12-10 14:00'")
             query = query.replace("timestampdiff(MINUTE, ", "minutes(")

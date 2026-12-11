@@ -154,7 +154,7 @@ class BoundedResultTests(unittest.TestCase):
         import ast
         import pandas as pd
         from types import SimpleNamespace
-        source = HELPERS.with_name("app.py").read_text()
+        source = HELPERS.with_name("app.py").read_text(encoding="utf-8")
         fn = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == "bounded_result")
         scope = {"pd": pd}
         exec(compile(ast.Module(body=[fn], type_ignores=[]), "<result>", "exec"), scope)
@@ -174,7 +174,7 @@ class ChartCountTests(unittest.TestCase):
     def test_unknown_counts_never_become_observed_zeros(self):
         import ast
         import pandas as pd
-        source = HELPERS.with_name("app.py").read_text()
+        source = HELPERS.with_name("app.py").read_text(encoding="utf-8")
         tree = ast.parse(source)
         fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "valid_chart_counts")
         scope = {"pd": pd}
@@ -188,7 +188,7 @@ class SnapshotEvidenceTests(unittest.TestCase):
     def test_rejects_ambiguous_missing_and_future_kpi_snapshots(self):
         import ast
         import pandas as pd
-        source = HELPERS.with_name("app.py").read_text()
+        source = HELPERS.with_name("app.py").read_text(encoding="utf-8")
         fn = next(n for n in ast.parse(source).body if getattr(n, "name", None) == "verified_snapshot")
         scope = {"pd": pd}
         exec(compile(ast.Module(body=[fn], type_ignores=[]), "<snapshot>", "exec"), scope)

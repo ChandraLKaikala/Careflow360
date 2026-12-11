@@ -103,7 +103,7 @@ def canonical_location_definition(source):
     # Load only the pure SQL factory used by the presentation notebook. Never
     # execute its top-level widget, schema or view mutations while preparing.
     path = Path(__file__).resolve().parents[1] / "src/notebooks/03_create_views.py"
-    function = next(node for node in ast.parse(path.read_text()).body
+    function = next(node for node in ast.parse(path.read_text(encoding="utf-8")).body
                     if getattr(node, "name", None) == "deterministic_location_history_sql")
     scope = {}
     exec(compile(ast.Module(body=[function], type_ignores=[]), str(path), "exec"), scope)
