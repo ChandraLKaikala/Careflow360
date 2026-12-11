@@ -27,6 +27,11 @@ from pyspark.sql import functions as F
 
 # Keep managed checkpoint state across accidental full-refresh requests.
 CHECKPOINT_TABLE_PROPERTIES = {"pipelines.reset.allowed": "false"}
+# CF360-005: Liquid clustering for Silver streaming tables
+_SILVER_TABLE_PROPS = {
+    "delta.feature.allowColumnDefaults": "supported",
+    "delta.clusteringKeys": "patient_id,event_id",
+}
 PLAUSIBLE_EVENT_TIME = "event_ts IS NOT NULL AND _ingest_ts IS NOT NULL AND event_ts <= _ingest_ts + INTERVAL 5 MINUTES"
 VALID_EVENT_KEYS = " AND ".join(
     f"{key} IS NOT NULL AND length(trim({key})) > 0"
@@ -36,6 +41,8 @@ STATE_PROFILE = spark.conf.get("careflow.streaming_state_profile", "legacy")
 SCHEMA = spark.conf.get("careflow.schema", "careflow360")
 CATALOG = spark.conf.get("careflow.catalog", "workspace")
 BRONZE_SOURCE_SCHEMA = spark.conf.get("careflow.bronze_source_schema", "")
+# CF360-004: Configurable watermark delay for late-arriving events (Free Edition default: 1 day)
+WATERMARK_DELAY = spark.conf.get("careflow.watermark_delay", "1 day")
 if BRONZE_SOURCE_SCHEMA and (
     STATE_PROFILE != "isolated_v2"
     or BRONZE_SOURCE_SCHEMA == SCHEMA
@@ -57,8 +64,9 @@ def deduplicated_event_stream(table_name):
                   .table(f"{CATALOG}.{BRONZE_SOURCE_SCHEMA}.{table_name}"))
     else:
         stream = spark.readStream.table(table_name)
+    # CF360-004: Use configurable watermark delay
     stream = (stream.where(PLAUSIBLE_EVENT_TIME).where(VALID_EVENT_KEYS)
-              .withWatermark("event_ts", "1 day"))
+              .withWatermark("event_ts", WATERMARK_DELAY))
     if STATE_PROFILE == "isolated_v2":
         # Beyond-watermark records remain in committed Bronze; never reset the
         # production checkpoint to recover them. See docs/REPLAY_RECOVERY.md.
@@ -78,7 +86,7 @@ def adt_sequence():
 # Silver triage — validated, deduplicated, enriched ED triage events
 # ---------------------------------------------------------------------------
 
-@dp.table(name="silver_triage", comment="Validated and enriched ED triage events.", table_properties=CHECKPOINT_TABLE_PROPERTIES)
+@dp.table(name="silver_triage", comment="Validated and enriched ED triage events.", table_properties={**CHECKPOINT_TABLE_PROPERTIES, **_SILVER_TABLE_PROPS})
 @dp.expect_or_drop("valid_acuity", "triage_acuity BETWEEN 1 AND 5")
 @dp.expect_or_drop("age_in_demo_range", "age BETWEEN 0 AND 120")
 def silver_triage():
@@ -102,6 +110,7 @@ def silver_triage():
 @dp.materialized_view(
     name="silver_triage_quarantine",
     comment="Rejected triage records retained for data-quality investigation rather than silently discarded.",
+    table_properties=_SILVER_TABLE_PROPS,
 )
 def silver_triage_quarantine():
     source = f"{CATALOG}.{BRONZE_SOURCE_SCHEMA}.bronze_triage" if BRONZE_SOURCE_SCHEMA else "bronze_triage"
@@ -136,6 +145,12 @@ def silver_triage_quarantine():
 # All-stream rejection evidence is rebuilt from retained Bronze, independently
 # of the watermark and deduplication state. Do not call a late but valid event a
 # quality rejection merely because it is absent from a streaming Silver table.
+# CF360-005: Liquid clustering for rejection evidence table
+_REJECTION_TABLE_PROPS = {
+    "delta.feature.allowColumnDefaults": "supported",
+    "delta.clusteringKeys": "event_stream,event_id",
+}
+
 def rejection_rules(stream):
     rules = [
         (f"missing_{key}", f"{key} IS NULL OR length(trim({key})) = 0")
@@ -165,6 +180,7 @@ def rejection_rules(stream):
 @dp.materialized_view(
     name="silver_event_rejections",
     comment="All known quality reasons for retained Bronze events excluded by Silver; source metadata only, without raw complaint text.",
+    table_properties=_REJECTION_TABLE_PROPS,
 )
 def silver_event_rejections():
     rejected = None
@@ -189,7 +205,7 @@ def silver_event_rejections():
 # Silver vitals — deduplicated bedside monitoring with operational alert flags
 # ---------------------------------------------------------------------------
 
-@dp.table(name="silver_vitals", comment="Deduplicated bedside vitals with operational demo flags.", table_properties=CHECKPOINT_TABLE_PROPERTIES)
+@dp.table(name="silver_vitals", comment="Deduplicated bedside vitals with operational demo flags.", table_properties={**CHECKPOINT_TABLE_PROPERTIES, **_SILVER_TABLE_PROPS})
 @dp.expect_or_drop("vital_ids", "event_id IS NOT NULL AND patient_id IS NOT NULL")
 def silver_vitals():
     df = (
@@ -215,7 +231,7 @@ def silver_vitals():
 # Silver ADT — deduplicated admission/transfer/discharge events
 # ---------------------------------------------------------------------------
 
-@dp.table(name="silver_adt", comment="Deduplicated hospital admission/transfer/discharge event stream.", table_properties=CHECKPOINT_TABLE_PROPERTIES)
+@dp.table(name="silver_adt", comment="Deduplicated hospital admission/transfer/discharge event stream.", table_properties={**CHECKPOINT_TABLE_PROPERTIES, **_SILVER_TABLE_PROPS})
 @dp.expect_or_drop("valid_adt_event", "event_type IN ('A01_ADMIT','A02_TRANSFER','A03_DISCHARGE')")
 def silver_adt():
     return (
@@ -228,7 +244,7 @@ def silver_adt():
 # Silver chief complaints — cleaned ED chief-complaint text
 # ---------------------------------------------------------------------------
 
-@dp.table(name="silver_chief_complaints", comment="Cleaned ED chief-complaint text.", table_properties=CHECKPOINT_TABLE_PROPERTIES)
+@dp.table(name="silver_chief_complaints", comment="Cleaned ED chief-complaint text.", table_properties={**CHECKPOINT_TABLE_PROPERTIES, **_SILVER_TABLE_PROPS})
 @dp.expect_or_drop("complaint_present", "chief_complaint_raw IS NOT NULL AND length(trim(chief_complaint_raw)) > 0")
 def silver_chief_complaints():
     return (
@@ -242,10 +258,16 @@ def silver_chief_complaints():
 # Tracks changes to patient location (department, bed) over time.
 # ---------------------------------------------------------------------------
 
+# CF360-005: Liquid clustering for SCD2 history table
+_SCD2_TABLE_PROPS = {
+    "delta.feature.allowColumnDefaults": "supported",
+    "delta.clusteringKeys": "patient_id,encounter_id",
+}
+
 dp.create_streaming_table(
     name="silver_patient_location_history",
     comment="SCD Type 2 patient location/event history built with AUTO CDC.",
-    table_properties=CHECKPOINT_TABLE_PROPERTIES,
+    table_properties={**CHECKPOINT_TABLE_PROPERTIES, **_SCD2_TABLE_PROPS},
 )
 
 # Keep timestamp sequencing compatible with the existing SCD2 history table.

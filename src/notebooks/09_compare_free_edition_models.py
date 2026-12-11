@@ -216,16 +216,39 @@ print("Do not promote this comparison model without a separate runtime review.")
 
 # COMMAND ----------
 
+# CF360-003: Safe MLflow registration fallback for Free Edition (no UC Model Registry)
+def _register_model_safe(model_name, run_id, model_uri, catalog, schema):
+    """Attempt to register model in UC Model Registry; on failure, log to experiment only.
+
+    Free Edition workspaces may not have UC Model Registry enabled. This function
+    attempts registration and falls back gracefully without raising.
+    """
+    from mlflow.tracking import MlflowClient
+    client = MlflowClient()
+    try:
+        # Check if Unity Catalog Model Registry is available
+        client.get_registered_model(f"{catalog}.{schema}.{model_name}")
+        # If we reach here, UC Model Registry exists
+        mlflow.register_model(model_uri, f"{catalog}.{schema}.{model_name}")
+        print(f"Model registered in UC Model Registry: {catalog}.{schema}.{model_name}")
+        return True
+    except Exception as e:
+        # UC Model Registry not available or model doesn't exist - fall back to experiment-only
+        print(f"UC Model Registry not available or model not found ({type(e).__name__}). "
+              f"Model artifacts remain in run {run_id}.")
+        return False
+
+
 # Log aggregate metrics only; no patient identifiers or record-level predictions.
 mlflow.set_experiment(experiment_path)
-with mlflow.start_run(run_name="careflow360-free-edition-comparison"):
+with mlflow.start_run(run_name="careflow360-free-edition-comparison") as run:
     mlflow.log_params({
         "task": "synthetic_triage_demo",
         "selection": "validation_macro_f1_patient_disjoint",
         "max_local_rows": max_local_rows,
         "chosen_candidate": chosen["model"],
         "beats_validation_dummy": str(better_than_baseline).lower(),
-        "model_registration": "none",
+        "model_registration": "attempted",
     })
     mlflow.log_metrics({
         "test_macro_f1": test_score["macro_f1"],
@@ -237,3 +260,14 @@ with mlflow.start_run(run_name="careflow360-free-edition-comparison"):
         **{f"validation_{r['model']}_macro_f1": r["validation_macro_f1"]
            for r in candidates},
     })
+
+    # Attempt to register the chosen model (best-effort, Free Edition compatible)
+    if better_than_baseline:
+        model_uri = f"runs:/{run.info.run_id}/model"
+        _register_model_safe(
+            model_name=f"careflow360_triage_{chosen['model']}",
+            run_id=run.info.run_id,
+            model_uri=model_uri,
+            catalog=catalog,
+            schema=schema,
+        )

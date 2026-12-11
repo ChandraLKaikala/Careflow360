@@ -112,7 +112,13 @@ def reconcile_latest_adt():
 # Patient 360 — latest triage, vitals, complaints, and location per patient
 # ---------------------------------------------------------------------------
 
-@dp.materialized_view(name="gold_patient_360", comment="Latest operational Patient 360 assembled from triage, vitals, complaints and reconciled ADT events.")
+# CF360-005: Liquid clustering table properties for Free Edition performance
+_GOLD_TABLE_PROPS = {
+    "delta.feature.allowColumnDefaults": "supported",
+    "delta.clusteringKeys": "patient_id,encounter_id",
+}
+
+@dp.materialized_view(name="gold_patient_360", comment="Latest operational Patient 360 assembled from triage, vitals, complaints and reconciled ADT events.", table_properties=_GOLD_TABLE_PROPS)
 def gold_patient_360():
     triage = latest_per_patient(
         "silver_triage",
@@ -170,7 +176,7 @@ def gold_patient_360():
 # Hospital Command Center — single-row KPI snapshot for dashboards
 # ---------------------------------------------------------------------------
 
-@dp.materialized_view(name="gold_hospital_command_center", comment="Single-row hospital operations KPI snapshot for AI/BI dashboards.")
+@dp.materialized_view(name="gold_hospital_command_center", comment="Single-row hospital operations KPI snapshot for AI/BI dashboards.", table_properties=_GOLD_TABLE_PROPS)
 def gold_hospital_command_center():
     p = spark.read.table("gold_patient_360")
     return p.agg(
@@ -186,7 +192,7 @@ def gold_hospital_command_center():
 # Department Hourly — ADT event counts by department for patient-flow analytics
 # ---------------------------------------------------------------------------
 
-@dp.materialized_view(name="gold_department_hourly", comment="Hourly ADT event counts by department for patient-flow analytics.")
+@dp.materialized_view(name="gold_department_hourly", comment="Hourly ADT event counts by department for patient-flow analytics.", table_properties=_GOLD_TABLE_PROPS)
 def gold_department_hourly():
     a = spark.read.table("silver_adt").where(OPERATIONAL_EVENT_TIME).where(OPERATIONAL_EVENT_KEYS)
     return (
@@ -201,7 +207,7 @@ def gold_department_hourly():
 # Note: These are synthetic operational thresholds, NOT clinical alerts.
 # ---------------------------------------------------------------------------
 
-@dp.materialized_view(name="gold_live_alerts", comment="Latest synthetic operational vital threshold alerts; not clinical alerts.")
+@dp.materialized_view(name="gold_live_alerts", comment="Latest synthetic operational vital threshold alerts; not clinical alerts.", table_properties=_GOLD_TABLE_PROPS)
 def gold_live_alerts():
     # Only current-encounter alerts for actively admitted patients; a previous
     # discharged encounter must not appear as a new "live" alert.
@@ -229,7 +235,7 @@ def gold_live_alerts():
 # Triage Training — curated feature table for ML model training
 # ---------------------------------------------------------------------------
 
-@dp.materialized_view(name="gold_triage_training", comment="Curated feature table for the portfolio ED triage ML experiment.")
+@dp.materialized_view(name="gold_triage_training", comment="Curated feature table for the portfolio ED triage ML experiment.", table_properties=_GOLD_TABLE_PROPS)
 def gold_triage_training():
     t = spark.read.table("silver_triage").where(PLAUSIBLE_EVENT_TIME)
     return t.select(
