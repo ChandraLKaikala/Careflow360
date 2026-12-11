@@ -11,15 +11,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ScreenshotSafety(unittest.TestCase):
-    def test_target_namespaces_and_paused_schedules(self):
+    def test_target_namespaces_and_unpaused_schedules(self):
         bundle = yaml.safe_load((ROOT / "databricks.yml").read_text(encoding="utf-8"))
         uc = yaml.safe_load((ROOT / "resources/01_uc.yml").read_text(encoding="utf-8"))["resources"]
+        # Both dev and free targets have UNPAUSED schedules for Free Edition
+        self.assertEqual(bundle["targets"]["dev"]["resources"]["jobs"]["careflow360_job"]["schedule"]["pause_status"], "UNPAUSED")
+        self.assertEqual(bundle["targets"]["free"]["resources"]["jobs"]["careflow360_job"]["schedule"]["pause_status"], "UNPAUSED")
         for target in ("dev", "free"):
             config = bundle["targets"][target]
             for key in ("schema", "bronze_schema", "silver_schema", "gold_schema", "experiment_suffix"):
                 self.assertIn(target, config["variables"][key])
                 self.assertNotEqual(config["variables"][key], bundle["variables"][key]["default"])
-            self.assertEqual(config["resources"]["jobs"]["careflow360_job"]["schedule"]["pause_status"], "PAUSED")
         for layer in ("bronze", "silver", "gold"):
             self.assertEqual(uc["schemas"][layer + "_schema"]["name"], "${var." + layer + "_schema}")
 
