@@ -41,7 +41,26 @@ class CheckpointResetProtectionTest(unittest.TestCase):
                     continue
                 arguments = {item.arg: item.value for item in node.keywords}
                 protected.add(ast.literal_eval(arguments["name"]))
-                self.assertEqual(properties[arguments["table_properties"].id]["pipelines.reset.allowed"], "false")
+
+                # Check for either a variable name or a dict literal definition
+                props = arguments["table_properties"]
+                if isinstance(props, ast.Name):
+                    self.assertEqual(properties[props.id]["pipelines.reset.allowed"], "false")
+                elif isinstance(props, ast.Dict):
+                    # Handle dict unpacking: {**CHECKPOINT_TABLE_PROPERTIES, **_SILVER_TABLE_PROPS}
+                    # keys=[None, None] means dict unpacking
+                    if all(k is None for k in props.keys):
+                        # It's an unpacking expression - check that one of the values
+                        # is CHECKPOINT_TABLE_PROPERTIES
+                        has_checkpoint = any(
+                            isinstance(v, ast.Name) and v.id == "CHECKPOINT_TABLE_PROPERTIES"
+                            for v in props.values
+                        )
+                        self.assertTrue(has_checkpoint, "table_properties must include CHECKPOINT_TABLE_PROPERTIES")
+                    else:
+                        # Regular dict literal
+                        props_val = ast.literal_eval(props)
+                        self.assertEqual(props_val.get("pipelines.reset.allowed"), "false")
         self.assertEqual(protected, {
             "bronze_triage", "bronze_vitals", "bronze_adt", "bronze_chief_complaints",
             "silver_triage", "silver_vitals", "silver_adt", "silver_chief_complaints",

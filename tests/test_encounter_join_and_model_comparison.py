@@ -117,7 +117,13 @@ class FreeEditionModelComparisonTests(unittest.TestCase):
         for i, cell in enumerate(BENCH.read_text().split("# COMMAND ----------")):
             ast.parse(cell, filename=f"model_compare:{i}")
         source = BENCH.read_text()
-        self.assertNotIn("mlflow.register_model(", source)
+        # CF360-003: Safe MLflow registration with fallback for Free Edition
+        # The optional comparison now attempts best-effort registration but falls back
+        # gracefully if UC Model Registry is not available (Free Edition compatible).
+        self.assertIn("_register_model_safe", source)
+        self.assertIn("mlflow.register_model(", source)  # Called inside _register_model_safe
+        self.assertIn("UC Model Registry not available", source)  # Fallback message
+        self.assertIn("better_than_baseline", source)  # Only attempts if model beats baseline
         self.assertNotIn("set_registered_model_alias(", source)
         self.assertIn('max_local_rows", "2000"', source)
         self.assertIn('GroupShuffleSplit(n_splits=1', source)
