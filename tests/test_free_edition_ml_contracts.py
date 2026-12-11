@@ -61,7 +61,7 @@ class FreeEditionMlTests(unittest.TestCase):
             get_group_split()(X, y, patients)
 
     def test_free_edition_job_limits(self):
-        root_job = yaml.safe_load(JOB.read_text())["resources"]["jobs"]["careflow360_job"]
+        root_job = yaml.safe_load(JOB.read_text(encoding="utf-8"))["resources"]["jobs"]["careflow360_job"]
         for job in (root_job,):
             tasks = {t["task_key"]: t for t in job["tasks"]}
             ml = tasks["train_triage_model"]["notebook_task"]["base_parameters"]

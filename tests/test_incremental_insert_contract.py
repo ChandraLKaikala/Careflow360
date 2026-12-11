@@ -16,7 +16,7 @@ GENERATOR_PATH = ROOT / "src/notebooks/01_generate_sample_data.py"
 
 
 def function_from_notebook(path, name, globals_):
-    tree = ast.parse(path.read_text(encoding="utf8"))
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     fns = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == name]
     assert len(fns) == 1, (path, name, fns)
     scope = dict(globals_)
@@ -289,7 +289,7 @@ class PredictionMergeTests(unittest.TestCase):
 
 class JobParameterTests(unittest.TestCase):
     def test_schedule_uses_unique_run_id_and_verified_insert_counts(self):
-        job = yaml.safe_load((ROOT / "resources/03_jobs.yml").read_text())["resources"]["jobs"]["careflow360_job"]
+        job = yaml.safe_load((ROOT / "resources/03_jobs.yml").read_text(encoding="utf-8"))["resources"]["jobs"]["careflow360_job"]
         by = {task["task_key"]: task for task in job["tasks"]}
         gen = by["generate_sample_events"]["notebook_task"]["base_parameters"]
         validation = by["validate_project"]["notebook_task"]["base_parameters"]
@@ -298,8 +298,8 @@ class JobParameterTests(unittest.TestCase):
         self.assertEqual(gen["reset_events"], "false")
         self.assertEqual(validation["expected_run_id"], "{{tasks.generate_sample_events.values.run_id}}")
         self.assertEqual(validation["expected_new_patients"], "{{tasks.generate_sample_events.values.num_patients}}")
-        self.assertIn('taskValues.set(key="run_id"', GENERATOR_PATH.read_text())
-        self.assertIn('taskValues.set(key="num_patients"', GENERATOR_PATH.read_text())
+        self.assertIn('taskValues.set(key="run_id"', GENERATOR_PATH.read_text(encoding="utf-8"))
+        self.assertIn('taskValues.set(key="num_patients"', GENERATOR_PATH.read_text(encoding="utf-8"))
 
 
 class PredictionPairGrainTests(unittest.TestCase):

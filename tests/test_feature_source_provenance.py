@@ -7,7 +7,7 @@ import unittest
 
 class FeatureSourceTimes(unittest.TestCase):
     def test_combined_event_times_and_unknown_ingestion(self):
-        src = (Path(__file__).resolve().parents[1] / "src/notebooks/04_train_triage_model.py").read_text()
+        src = (Path(__file__).resolve().parents[1] / "src/notebooks/04_train_triage_model.py").read_text(encoding="utf-8")
         exprs = {}
         for node in ast.walk(ast.parse(src)):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "alias":

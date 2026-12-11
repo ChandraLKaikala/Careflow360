@@ -7,7 +7,7 @@ import unittest
 
 class IssuanceInputs(unittest.TestCase):
     def forecast(self, snapshots, clock="2026-12-10"):
-        source = (Path(__file__).resolve().parents[1] / "src/notebooks/03_create_views.py").read_text()
+        source = (Path(__file__).resolve().parents[1] / "src/notebooks/03_create_views.py").read_text(encoding="utf-8")
         query = "WITH daily AS (" + source.split(" WITH daily AS (", 1)[1].split(
             " SELECT origin_day,target_day,department,method,forecast_beds", 1)[0]
         query += " SELECT occupied_beds, trailing, weekday FROM captured"

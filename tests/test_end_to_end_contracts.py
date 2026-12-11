@@ -25,7 +25,7 @@ class CheckpointResetProtectionTest(unittest.TestCase):
     def test_all_checkpoint_owned_tables_disallow_full_refresh(self):
         protected = set()
         for pipeline_name in ("01_bronze.py", "02_silver.py"):
-            source = ast.parse((ROOT / "src/pipelines" / pipeline_name).read_text())
+            source = ast.parse((ROOT / "src/pipelines" / pipeline_name).read_text(encoding="utf-8"))
             properties = {
                 target.id: ast.literal_eval(node.value)
                 for node in source.body if isinstance(node, ast.Assign)
@@ -647,7 +647,7 @@ class PolicyOutputTests(unittest.TestCase):
 class OptionalExtensionContractTests(unittest.TestCase):
     def test_streamlit_app_uses_actual_gold_views(self):
         ext = ROOT / "extensions"
-        bundle = yaml.safe_load((ext / "app" / "databricks.yml").read_text())
+        bundle = yaml.safe_load((ext / "app" / "databricks.yml").read_text(encoding="utf-8"))
         self.assertEqual(bundle["variables"]["schema"]["default"], "careflow360_gold")
         self.assertEqual(bundle["variables"]["table_prefix"]["default"], "")
         path = ext / "app" / "resources" / "app.yml"
@@ -656,7 +656,7 @@ class OptionalExtensionContractTests(unittest.TestCase):
         self.assertNotIn("${var.schema}.gold_patient_360", text)
 
     def test_dashboard_sql_pack_is_aggregate_only(self):
-        sql = (ROOT / "sql/dashboard_queries.sql").read_text()
+        sql = (ROOT / "sql/dashboard_queries.sql").read_text(encoding="utf-8")
         self.assertIn("ORDER BY snapshot_ts DESC", sql)
         self.assertNotIn("SELECT patient_id", sql)
         self.assertIn("GROUP BY DATE_TRUNC('HOUR', event_ts), source", sql)
@@ -664,7 +664,7 @@ class OptionalExtensionContractTests(unittest.TestCase):
 
 class BundleContractTests(unittest.TestCase):
     def test_dab_dependencies_paths_and_daily_schedule(self):
-        cfg = yaml.safe_load((ROOT / "resources/03_jobs.yml").read_text())
+        cfg = yaml.safe_load((ROOT / "resources/03_jobs.yml").read_text(encoding="utf-8"))
         job = cfg["resources"]["jobs"]["careflow360_job"]
         self.assertEqual(job["schedule"]["quartz_cron_expression"], "0 0 2 * * ?")
         self.assertEqual(job["schedule"]["timezone_id"], "UTC")
@@ -695,7 +695,7 @@ class BundleContractTests(unittest.TestCase):
         self.assertEqual(params["num_patients"], "random")
 
     def test_pipeline_glob_and_source_paths(self):
-        cfg = yaml.safe_load((ROOT / "resources/02_pipeline.yml").read_text())
+        cfg = yaml.safe_load((ROOT / "resources/02_pipeline.yml").read_text(encoding="utf-8"))
         pipeline = cfg["resources"]["pipelines"]["hospital_pipeline"]
         self.assertTrue(pipeline["serverless"])
         self.assertFalse(pipeline["continuous"])
@@ -709,7 +709,7 @@ class BedConflictAggregateTests(unittest.TestCase):
         import re
         import sqlite3
         from types import SimpleNamespace
-        source = (ROOT / "src/notebooks/06_validate.py").read_text()
+        source = (ROOT / "src/notebooks/06_validate.py").read_text(encoding="utf-8")
         tree = ast.parse(source)
         node = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
                     and node.name == "bed_conflict_summary")

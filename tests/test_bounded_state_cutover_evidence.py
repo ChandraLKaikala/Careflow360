@@ -245,7 +245,7 @@ class CutoverEvidenceTests(unittest.TestCase):
                          "--output", str(paths[2])]
             with patch.object(sys, "argv", arguments), patch.object(cutover.subprocess, "run", side_effect=response):
                 cutover.main()
-            plan = json.loads(paths[2].read_text())
+            plan = json.loads(paths[2].read_text(encoding="utf-8"))
             # On Windows, file permissions don't work the same as Unix
             try:
                 import platform

@@ -7,7 +7,7 @@ SQL = Path(__file__).resolve().parents[1] / "sql/evaluate_triage_feature_quality
 
 class VersionFeatureQualityTests(unittest.TestCase):
     def test_counts_and_valid_means_are_separated_by_version_and_window(self):
-        source = SQL.read_text()
+        source = SQL.read_text(encoding="utf-8")
         aggregate = source.split("), stats AS (", 1)[1].split(")\nSELECT *", 1)[0]
         with sqlite3.connect(":memory:") as db:
             db.row_factory = sqlite3.Row
@@ -30,7 +30,7 @@ class VersionFeatureQualityTests(unittest.TestCase):
         self.assertEqual(rows["unknown legacy"]["reference_valid_mean"], 30)
 
     def test_bounded_time_and_null_safe_quality_rates(self):
-        source = SQL.read_text()
+        source = SQL.read_text(encoding="utf-8")
         self.assertIn("feature_snapshot_ts <= current_timestamp()", source)
         self.assertIn("try_divide(recent_missing, recent_n)", source)
         self.assertIn("recent_valid_n<50 OR reference_valid_n<50", source)

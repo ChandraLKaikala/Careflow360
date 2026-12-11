@@ -10,7 +10,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-TREE = ast.parse((ROOT / "src/pipelines/02_silver.py").read_text())
+TREE = ast.parse((ROOT / "src/pipelines/02_silver.py").read_text(encoding="utf-8"))
 RULE = next(node for node in TREE.body if getattr(node, "name", None) == "rejection_rules")
 SCOPE = {}
 exec(compile(ast.Module(body=[RULE], type_ignores=[]), "rejection_rules", "exec"), SCOPE)
@@ -60,7 +60,7 @@ class RejectionEvidenceTests(unittest.TestCase):
             SCOPE["rejection_rules"]("unknown")
 
     def test_presentation_excludes_raw_clinical_payloads(self):
-        tree = ast.parse((ROOT / "src/notebooks/03_create_views.py").read_text())
+        tree = ast.parse((ROOT / "src/notebooks/03_create_views.py").read_text(encoding="utf-8"))
         mapping = next(n for n in tree.body if isinstance(n, ast.Assign)
                        and any(isinstance(t, ast.Name) and t.id == "PRESENTATION_COLUMNS"
                                for t in n.targets))

@@ -39,14 +39,14 @@ RESOURCE_REF = re.compile(
 
 
 def load_bundle():
-    return yaml.safe_load((ROOT / "databricks.yml").read_text())
+    return yaml.safe_load((ROOT / "databricks.yml").read_text(encoding="utf-8"))
 
 
 def load_resources():
     """All resources/*.yml files, merged by top-level resource type."""
     merged = {}
     for path in sorted((ROOT / "resources").glob("*.yml")):
-        data = yaml.safe_load(path.read_text()) or {}
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         for rtype, entries in (data.get("resources") or {}).items():
             merged.setdefault(rtype, {}).update(entries or {})
     return merged
@@ -84,7 +84,7 @@ class BundleVariablesTests(unittest.TestCase):
 
     def test_no_description_field_under_resources_experiments(self):
         for path in sorted((ROOT / "resources").glob("*.yml")):
-            data = yaml.safe_load(path.read_text()) or {}
+            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
             for exp_name, exp in (
                 (data.get("resources") or {}).get("experiments") or {}
             ).items():
@@ -105,7 +105,7 @@ class BundleVariablesTests(unittest.TestCase):
         var_refs = set()
         resource_refs = set()
         for path in [ROOT / "databricks.yml", *sorted((ROOT / "resources").glob("*.yml"))]:
-            data = yaml.safe_load(path.read_text()) or {}
+            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
             for text in walk_strings(data):
                 var_refs.update(VAR_REF.findall(text))
                 for match in RESOURCE_REF.finditer(text):
