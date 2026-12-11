@@ -176,7 +176,7 @@ class ApprovedModelScoringTests(unittest.TestCase):
         mlflow.sklearn.load_model.assert_called_with("models:/cat.gold.demo/12")
 
     def test_serverless_bootstrap_uses_non_replacing_delta_ctas(self):
-        source = ML_PATH.read_text()
+        source = ML_PATH.read_text(encoding="utf-8")
         self.assertNotIn('mode("errorifexists")', source)
         self.assertIn("CREATE TABLE {history_table} USING DELTA AS SELECT", source)
         self.assertIn("CREATE TABLE {target_name} USING DELTA AS SELECT", source)
@@ -575,8 +575,8 @@ class TestPredictionRunProvenance(unittest.TestCase):
     def test_prediction_run_provenance_preserves_unknown_values(self):
         from pathlib import Path
         root = Path(__file__).resolve().parents[1]
-        notebook = (root / "src/notebooks/04_train_triage_model.py").read_text()
-        bundle = (root / "resources/03_jobs.yml").read_text()
+        notebook = (root / "src/notebooks/04_train_triage_model.py").read_text(encoding="utf-8")
+        bundle = (root / "resources/03_jobs.yml").read_text(encoding="utf-8")
         assert 'scoring_job_run_id: "{{job.run_id}}"' in bundle
         assert 'widget("scoring_job_run_id", "").strip() or None' in notebook
         assert notebook.count('"scoring_job_run_id": "STRING"') == 2

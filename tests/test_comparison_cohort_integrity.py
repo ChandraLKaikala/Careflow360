@@ -6,7 +6,7 @@ import pandas as pd
 class ComparisonCohort(unittest.TestCase):
     def test_encounter_identity_and_acuity_are_validated(self):
         path = Path(__file__).resolve().parents[1] / "src/notebooks/09_compare_free_edition_models.py"
-        node = next(n for n in ast.parse(path.read_text()).body if getattr(n,"name",None)=="validate_comparison_cohort")
+        node = next(n for n in ast.parse(path.read_text(encoding="utf-8")).body if getattr(n,"name",None)=="validate_comparison_cohort")
         scope = {"pd":pd}
         exec(compile(ast.Module(body=[node],type_ignores=[]),"<cohort>","exec"),scope)
         check = scope["validate_comparison_cohort"]

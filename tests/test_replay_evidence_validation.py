@@ -13,7 +13,7 @@ GEN = ROOT / "src/notebooks/01_generate_sample_data.py"
 STREAMS = ("adt", "triage", "vitals", "chief_complaints")
 
 def load(path, names, scope):
-    nodes = [n for n in ast.parse(path.read_text()).body if isinstance(n, ast.FunctionDef) and n.name in names]
+    nodes = [n for n in ast.parse(path.read_text(encoding="utf-8")).body if isinstance(n, ast.FunctionDef) and n.name in names]
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), "exec"), scope)
     return scope
 
@@ -37,7 +37,7 @@ class ReplayEvidence(TestCase):
             inventory({**valid, "num_batches": 3, "seconds_between_batches": 200})
 
     def test_committed_retry_checks_landing_before_staging_lookup(self):
-        source = GEN.read_text()
+        source = GEN.read_text(encoding="utf-8")
         self.assertLess(source.index("    verify_committed_landing(manifest)"), source.index("    dbutils.fs.mkdirs(staging_dir)", source.index("def clean_committed_staging")))
         self.assertIn("Invalid landing backlog count", source)
         self.assertIn("Unsafe nested landing directory", source)

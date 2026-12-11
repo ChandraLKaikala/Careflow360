@@ -87,7 +87,7 @@ class ModelOutputContractTests(unittest.TestCase):
             }), 2)
         with self.assertRaisesRegex(RuntimeError, "no current patient"):
             guard(current.iloc[:0], 0)
-        source = (ROOT / "src/notebooks/04_train_triage_model.py").read_text()
+        source = (ROOT / "src/notebooks/04_train_triage_model.py").read_text(encoding="utf-8")
         self.assertIn('intake_facts.join(selected, encounter_keys, "inner")', source)
         self.assertIn('encounter_keys, "left_anti"', source)
         self.assertIn('spark.table(current_patient_table)', source)

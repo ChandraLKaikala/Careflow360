@@ -10,7 +10,7 @@ from test_app_dashboard_contract import HELPERS, warehouse_hostname
 
 class AppAuthOrder(unittest.TestCase):
     def test_no_sdk_initialization_for_untrusted_workspace(self):
-        tree = ast.parse(HELPERS.with_name("app.py").read_text())
+        tree = ast.parse(HELPERS.with_name("app.py").read_text(encoding="utf-8"))
         block = next(node for node in tree.body if isinstance(node, ast.Try))
         section = compile(ast.Module(body=[block], type_ignores=[]), "app_auth_setup", "exec")
         config = Mock()

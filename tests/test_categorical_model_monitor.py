@@ -6,7 +6,7 @@ from pathlib import Path
 
 class CategoricalInputs(unittest.TestCase):
     def test_new_missing_sparse_and_different_model_lineages(self):
-        report = (Path(__file__).resolve().parents[1] / "sql/monitor_triage_categorical_drift.sql").read_text()
+        report = (Path(__file__).resolve().parents[1] / "sql/monitor_triage_categorical_drift.sql").read_text(encoding="utf-8")
         _, aggregation = report.split("), categories AS (", 1)
         query = "WITH categories AS (" + aggregation
         with sqlite3.connect(":memory:") as db:

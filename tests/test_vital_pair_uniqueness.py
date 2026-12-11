@@ -5,7 +5,7 @@ import unittest
 
 class VitalPairUniqueness(unittest.TestCase):
     def test_history_key_count_is_not_limited_to_requested_scoring_run(self):
-        text = (Path(__file__).resolve().parents[1] / "sql/evaluate_vital_revision_sensitivity.sql").read_text()
+        text = (Path(__file__).resolve().parents[1] / "sql/evaluate_vital_revision_sensitivity.sql").read_text(encoding="utf-8")
         requested, after = text.split("unique_revision_keys AS (", 1)
         keys, paired = after.split("), intake AS (", 1)
         self.assertIn("scoring_job_run_id = :scoring_job_run_id", requested)

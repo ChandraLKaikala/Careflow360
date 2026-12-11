@@ -138,7 +138,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
             return SimpleNamespace(collect=lambda: [])
 
         definitions = {"checkpoint_health", "permits_vacuum", "input_backlog", "maintain_tables"}
-        tree = ast.parse(NOTEBOOK.read_text())
+        tree = ast.parse(NOTEBOOK.read_text(encoding="utf-8"))
         tree.body = [node for node in tree.body
                      if isinstance(node, ast.FunctionDef) and node.name in definitions]
         scope = {

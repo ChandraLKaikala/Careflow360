@@ -67,11 +67,12 @@ class FreeEditionMlTests(unittest.TestCase):
             ml = tasks["train_triage_model"]["notebook_task"]["base_parameters"]
             self.assertEqual(ml["max_local_rows"], "4000")
             self.assertEqual(job["max_concurrent_runs"], 1)
-        helper = (ROOT / "src/notebooks/08_upgrade_existing_daily_job.py").read_text()
+        helper = (ROOT / "src/notebooks/08_upgrade_existing_daily_job.py").read_text(encoding="utf-8")
         self.assertIn('str(min(4000, int(old_parameters.get("max_local_rows", "4000"))))', helper)
         self.assertIn('"split_patient_holdout"', helper)
+
     def test_streamlit_optional_app_does_not_require_arrow(self):
-        source = (ROOT / "extensions/app/src/app.py").read_text()
+        source = (ROOT / "extensions/app/src/app.py").read_text(encoding="utf-8")
         self.assertIn("cursor.fetchmany(limit + 1)", source)
         self.assertIn("pd.DataFrame.from_records(", source)
         self.assertNotIn("fetchall_arrow(", source)
@@ -103,7 +104,7 @@ if __name__ == "__main__":
 class RegistryEnvironmentCompatibilityTests(unittest.TestCase):
     def test_score_environment_pins_verified_artifact_dependencies(self):
         import tomllib
-        source = ML.read_text()
+        source = ML.read_text(encoding="utf-8")
         metadata = source.split("# /// script\n",1)[1].split("# ///\n",1)[0]
         config = tomllib.loads("\n".join(line.removeprefix("# ") for line in metadata.splitlines()))
         self.assertEqual(set(config["dependencies"]),{

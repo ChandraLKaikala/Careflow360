@@ -6,7 +6,7 @@ import pandas as pd
 class VitalAlignment(unittest.TestCase):
     def test_keyed_intake_prediction_matches_reordered_subset(self):
         source = Path(__file__).resolve().parents[1] / "scripts/evaluate_synthetic_triage.py"
-        node = next(n for n in ast.parse(source.read_text()).body if getattr(n,"name",None)=="match_vital_revisions")
+        node = next(n for n in ast.parse(source.read_text(encoding="utf-8")).body if getattr(n,"name",None)=="match_vital_revisions")
         scope = {}
         exec(compile(ast.Module(body=[node],type_ignores=[]),"<match>","exec"),scope)
         match = scope["match_vital_revisions"]

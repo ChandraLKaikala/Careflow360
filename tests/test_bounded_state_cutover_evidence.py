@@ -246,7 +246,13 @@ class CutoverEvidenceTests(unittest.TestCase):
             with patch.object(sys, "argv", arguments), patch.object(cutover.subprocess, "run", side_effect=response):
                 cutover.main()
             plan = json.loads(paths[2].read_text())
-            self.assertEqual(paths[2].stat().st_mode & 0o777, 0o600)
+            # On Windows, file permissions don't work the same as Unix
+            try:
+                import platform
+                if platform.system() != "Windows":
+                    self.assertEqual(paths[2].stat().st_mode & 0o777, 0o600)
+            except ImportError:
+                self.assertEqual(paths[2].stat().st_mode & 0o777, 0o600)
             self.assertEqual(plan["legacy_update_id"], "legacy-update")
             self.assertTrue(all(not view["grants"] for view in plan["changes"]))
             self.assertEqual(plan["state"], "PREPARED_REQUIRES_LIVE_ACCEPTANCE")
