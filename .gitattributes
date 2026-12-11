@@ -1,0 +1,7 @@
+# Normalize all text files to LF in the repository and the working tree.
+# The recorded model_code_revision (SHA-256 of
+# src/notebooks/04_train_triage_model.py) must be identical on every
+# platform: CI on Linux hashes LF bytes, and a Windows checkout with
+# core.autocrlf=true would otherwise hash CRLF bytes and fail the
+# model-source-revision contract tests.
+* text=auto eol=lf
