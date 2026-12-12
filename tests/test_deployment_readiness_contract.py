@@ -218,6 +218,16 @@ class DeployGuardTests(unittest.TestCase):
             self.assertIn(".bundle/${bundle.name}/${bundle.target}",
                           target["workspace"]["root_path"])
 
+    def test_pipeline_development_is_inherited_from_target_mode(self):
+        import yaml
+
+        bundle = yaml.safe_load((ROOT / "databricks.yml").read_text(encoding="utf-8"))
+        pipeline = yaml.safe_load((ROOT / "resources/02_pipeline.yml").read_text(encoding="utf-8"))
+        self.assertNotIn("development", pipeline["resources"]["pipelines"]["hospital_pipeline"])
+        for target in bundle["targets"].values():
+            overrides = target.get("resources", {}).get("pipelines", {}).get("hospital_pipeline", {})
+            self.assertNotIn("development", overrides)
+
     def test_bundle_carries_the_deploy_guard(self):
         text = (ROOT / "databricks.yml").read_text(encoding="utf-8")
         self.assertIn("DEPLOY GUARD", text)

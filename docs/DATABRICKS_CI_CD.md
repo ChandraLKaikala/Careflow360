@@ -9,7 +9,7 @@ compute and does not start a job or pipeline run.
 
 ## Deployment status
 
-The existing job and pipeline are bound to `ci`. Run **CareFlow360 repository checks** manually on `main` to deploy on demand. Automatic deployment on pushes to `main` requires the repository opt-in below. If the workflow is blocked, follow the [reviewed manual deployment from main](DATABRICKS_WORKSPACE_SYNC.md#step-2--deploy-the-existing-bundle-from-github-main).
+The existing job and pipeline are bound to `ci`. Pipeline deployment mode comes from the bundle target. Development targets retain development behavior and `ci` uses production defaults. Run **CareFlow360 repository checks** manually on `main` to deploy on demand. Automatic deployment on pushes to `main` requires the repository opt-in below. If the workflow is blocked, follow the [reviewed manual deployment from main](DATABRICKS_WORKSPACE_SYNC.md#step-2--deploy-the-existing-bundle-from-github-main).
 
 ## One-time setup
 

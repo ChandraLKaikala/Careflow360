@@ -6,7 +6,6 @@ resources:
       schema: ${resources.schemas.pipeline_schema.name}
       serverless: true
       continuous: false
-      development: true
       channel: CURRENT
       libraries:
         - glob:

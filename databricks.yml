@@ -102,4 +102,3 @@ targets:
       pipelines:
         hospital_pipeline:
           name: CareFlow360_DAB_Pipeline
-          development: false
