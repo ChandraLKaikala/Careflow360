@@ -38,6 +38,8 @@ Run the bounded local benchmark with `python scripts/evaluate_synthetic_triage.p
 
 The task uses the UTC job start date for its Sunday release key, including repairs. It records a SHA-256 digest of the deterministic bounded sample and model settings, plus aggregate numeric training references in MLflow. The registry version carries the release key and digest. A retry reuses an existing matching READY version and verifies its exact artifact. A conflicting digest or pending version blocks another registration for that release key and leaves an independently verified incumbent available for inference. Manually forced fits use a digest-keyed release.
 
+Release recovery checks at most 10 Unity Catalog registry pages of 25 versions, with exact-version reads for the release tags. An incomplete inventory, repeated continuation token, repeated version, or mismatched version read blocks registration and alias updates. A verified incumbent can continue scoring while an operator reconciles the registry response. A registry with more than 250 versions requires review before the next release. The lookup leaves all model versions intact.
+
 ## Monitoring and retraining
 
 The live prediction monitor uses a recent 7-day window and a preceding 21-day reference window. On December 10 all four features had 51 recent observations and zero reference observations. The updated view emits `INSUFFICIENT_REFERENCE` until at least 50 reference observations exist. It also checks for at least 50 recent observations and nonzero reference variance. With sufficient data, a standardized absolute mean shift of at least 0.5 prompts review. It does not promote or trigger retraining. Review data quality and run a held-out evaluation before choosing a manual candidate fit.

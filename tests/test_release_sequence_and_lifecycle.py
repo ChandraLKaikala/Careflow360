@@ -198,6 +198,76 @@ class ApprovedModelScoringTests(unittest.TestCase):
 
 
 class WeeklyReleaseManifestTests(unittest.TestCase):
+    def test_registry_recovery_rejects_unreliable_inventory_before_registering(self):
+        from unittest.mock import Mock
+
+        class Page(list):
+            def __init__(self, token=None, versions=()):
+                super().__init__(types.SimpleNamespace(version=version) for version in versions)
+                self.token = token
+
+        cases = (
+            ("repeats continuation token", [Page("a"), Page("b"), Page("a"), Page()], [], 3),
+            ("invalid continuation token", [Page(1), Page()], [], 1),
+            ("exceeds page limit", [Page(str(i)) for i in range(11)] + [Page()], [], 10),
+            ("exceeds result limit", [Page(versions=range(1, 27))], [], 1),
+            ("invalid model version", [Page(versions=["0"])], [], 1),
+            ("repeats model version", [Page("a", ["8"]), Page(versions=["8"])], ["8", "8"], 2),
+            ("returned a different model version", [Page(versions=["8"])], ["9"], 1),
+        )
+        for error, pages, exact_versions, expected_calls in cases:
+            with self.subTest(error=error):
+                registry, tracking = Mock(), Mock()
+                registry.search_model_versions.side_effect = pages
+                registry.get_model_version.side_effect = [
+                    types.SimpleNamespace(version=version, tags={}) for version in exact_versions
+                ]
+                release = nodes_from_source(ML_PATH, {"find_registered_release", "register_verified_candidate"},
+                    {"client": registry, "mlflow": tracking, "full_model_name": "cat.gold.demo",
+                     "MlflowException": FakeMlflowException})["register_verified_candidate"]
+                with self.assertRaisesRegex(RuntimeError, error):
+                    release("original", [0], [2], {"careflow_release_key": "weekly-2026-12-13"})
+                self.assertEqual(registry.search_model_versions.call_count, expected_calls)
+                tracking.register_model.assert_not_called()
+                registry.set_registered_model_alias.assert_not_called()
+
+    def test_registry_recovery_reads_exact_candidate_on_later_page(self):
+        from unittest.mock import Mock, call
+
+        class FirstPage(list):
+            token = "next-page"
+
+        tags = {"careflow_release_key": "weekly-2026-12-13", "careflow_training_manifest": "sha"}
+        other = types.SimpleNamespace(version="9", tags={})
+        candidate = types.SimpleNamespace(version="10", tags=tags)
+        registry = Mock()
+        registry.search_model_versions.side_effect = [FirstPage([other]), [candidate]]
+        registry.get_model_version.side_effect = [other, candidate]
+        lookup = nodes_from_source(ML_PATH, {"find_registered_release"}, {
+            "client": registry, "full_model_name": "cat.gold.demo", "MlflowException": FakeMlflowException,
+        })["find_registered_release"]
+        self.assertIs(lookup(tags), candidate)
+        self.assertEqual(registry.search_model_versions.call_args_list, [
+            call("name = 'cat.gold.demo'", max_results=25, page_token=None),
+            call("name = 'cat.gold.demo'", max_results=25, page_token="next-page"),
+        ])
+
+    def test_new_candidate_must_match_exact_registry_version_before_artifact_load(self):
+        from unittest.mock import Mock
+
+        registry, tracking = Mock(), Mock()
+        tracking.register_model.return_value = types.SimpleNamespace(version="8", run_id="original")
+        registry.get_model_version.return_value = types.SimpleNamespace(version="9", status="READY", run_id="original")
+        tracking.sklearn.load_model.return_value.predict.return_value = [2]
+        registry.get_model_version_by_alias.return_value = registry.get_model_version.return_value
+        release = nodes_from_source(ML_PATH, {"register_verified_candidate"}, {
+            "client": registry, "mlflow": tracking, "full_model_name": "cat.gold.demo",
+        })["register_verified_candidate"]
+        with self.assertRaisesRegex(RuntimeError, "unexpected readiness or run lineage"):
+            release("original", [0], [2])
+        tracking.sklearn.load_model.assert_not_called()
+        registry.set_registered_model_alias.assert_not_called()
+
     def test_completed_rejection_short_circuits_and_registry_retry_resumes_original_cohort(self):
         from unittest.mock import Mock, MagicMock
         client, tracking, release = Mock(), MagicMock(), Mock()

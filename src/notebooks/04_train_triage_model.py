@@ -464,24 +464,48 @@ def training_feature_reference(training):
 
 
 def find_registered_release(release_context):
+    page_size = 25
+    page_limit = 10
     matches = []
+    seen_tokens = set()
+    seen_versions = set()
     page_token = None
-    while True:
+    for _ in range(page_limit):
         try:
-            versions = client.search_model_versions(f"name = '{full_model_name}'", page_token=page_token)
+            versions = client.search_model_versions(
+                f"name = '{full_model_name}'", max_results=page_size, page_token=page_token
+            )
         except MlflowException as error:
-            if page_token or error.error_code not in {"RESOURCE_DOES_NOT_EXIST", "RESOURCE_NOT_FOUND"}:
+            if page_token is not None or error.error_code not in {"RESOURCE_DOES_NOT_EXIST", "RESOURCE_NOT_FOUND"}:
                 raise
             return None
+        if len(versions) > page_size:
+            raise RuntimeError("Registry response exceeds result limit")
         # Unity Catalog searches omit tags from the result. Read exact-version
         # metadata to reconcile READY and pending uploads safely.
         for item in versions:
-            exact = client.get_model_version(full_model_name, item.version)
+            version = str(item.version)
+            if not version.isascii() or not version.isdecimal() or version.startswith("0"):
+                raise RuntimeError("Registry search returned an invalid model version")
+            if version in seen_versions:
+                raise RuntimeError("Registry search repeats model version")
+            seen_versions.add(version)
+            exact = client.get_model_version(full_model_name, version)
+            if str(exact.version) != version:
+                raise RuntimeError("Registry returned a different model version")
             if exact.tags.get("careflow_release_key") == release_context["careflow_release_key"]:
                 matches.append(exact)
-        page_token = getattr(versions, "token", None)
-        if not page_token:
+        next_token = getattr(versions, "token", None)
+        if next_token in (None, "", b""):
             break
+        if not isinstance(next_token, (str, bytes)):
+            raise RuntimeError("Registry search returned an invalid continuation token")
+        if next_token in seen_tokens:
+            raise RuntimeError("Registry search repeats continuation token")
+        seen_tokens.add(next_token)
+        page_token = next_token
+    else:
+        raise RuntimeError("Registry search exceeds page limit")
     if len(matches) > 1:
         raise RuntimeError("Multiple registered candidates share this release key")
     if matches and matches[0].tags.get("careflow_training_manifest") != release_context["careflow_training_manifest"]:
@@ -512,7 +536,8 @@ def register_verified_candidate(run_id, X_test, pred, release_context=None, prob
             exact = client.get_model_version(full_model_name, registered.version)
             if exact.status != "PENDING_REGISTRATION":
                 break
-    if exact.status != "READY" or exact.run_id != expected_run_id:
+    if (str(exact.version) != str(registered.version)
+            or exact.status != "READY" or exact.run_id != expected_run_id):
         raise RuntimeError("Registered artifact has unexpected readiness or run lineage")
     verified = mlflow.sklearn.load_model(f"models:/{full_model_name}/{registered.version}")
     if list(verified.predict(X_test)) != list(pred):
