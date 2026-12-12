@@ -49,6 +49,13 @@ class ModelSourceRevisionTests(unittest.TestCase):
         next_commit = deepcopy(configuration)
         next_commit["bundle"]["git"]["commit"] = "def"
         release["check_compatibility"](next_commit)
+        for parameter in ("job_started_at", "scoring_job_run_id"):
+            missing_job_identity = deepcopy(configuration)
+            tasks = missing_job_identity["resources"]["jobs"]["careflow360_job"]["tasks"]
+            training_task = next(task for task in tasks if task["task_key"] == "train_triage_model")
+            training_task["notebook_task"]["base_parameters"].pop(parameter)
+            with self.assertRaisesRegex(SystemExit, "training provenance"):
+                release["check_compatibility"](missing_job_identity)
         self.parameters["model_code_revision"] = "0" * 64
         with self.assertRaisesRegex(SystemExit, "model revision must match"):
             release["check_compatibility"](configuration)

@@ -88,7 +88,11 @@ def check_compatibility(config):
             sys.exit(f"Free Edition job must use serverless compute: {key}")
         if key == "careflow360_job":
             trainer = next((task for task in tasks if task.get("task_key") == "train_triage_model"), {})
-            revision = trainer.get("notebook_task", {}).get("base_parameters", {}).get("model_code_revision")
+            parameters = trainer.get("notebook_task", {}).get("base_parameters", {})
+            if (parameters.get("job_started_at") != "{{job.start_time.iso_datetime}}"
+                    or parameters.get("scoring_job_run_id") != "{{job.run_id}}"):
+                sys.exit("CareFlow must bind training provenance to the Databricks job start and run ID.")
+            revision = parameters.get("model_code_revision")
             source = Path(__file__).resolve().parents[1] / "src/notebooks/04_train_triage_model.py"
             if revision != hashlib.sha256(source.read_bytes()).hexdigest():
                 sys.exit("CareFlow model revision must match its deployed notebook source.")
