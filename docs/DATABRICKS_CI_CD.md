@@ -121,6 +121,10 @@ allows two hours for delay, and reports a bounded window of up to 25 runs over
 eight days. The report keeps manual successes distinct from periodic runs and
 retains the last observed periodic failure after later successes. A paused
 schedule reports its configured state.
+A full history window whose oldest run starts at or after the expected slot
+reports `HISTORY_LIMIT_REACHED` when a periodic run was not observed. Other runs
+at that same timestamp could be outside the window. Malformed cron or timezone
+metadata reports `SCHEDULE_NOT_EVALUATED`.
 
 The status workflow also reads the latest successful periodic run by ID and
 reports successful task execution times when Databricks returns matching run
