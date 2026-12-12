@@ -26,21 +26,8 @@ try:
                               ("workspace.careflow360_silver.triage", "triage_fixture"),
                               ("workspace.careflow360.bronze_adt", "adt_fixture")):
         query = query.replace(deployed, fixture)
-    # Materialize individual CTEs in order on the tiny local JVM so repeated
-    # references don't multiply the local planner tree. The actual SELECTs are unchanged.
-    import re
-    query = query[query.index("WITH settings AS ("):]
-    pattern = r"(?:WITH |\), )([a-z_]+)(?:\(([^)]*)\))? AS \(\n"
-    pieces = list(re.finditer(pattern, query))
-    for idx, match in enumerate(pieces):
-        final = idx == len(pieces) - 1
-        end = query.index("\n)\nSELECT * FROM metrics", match.end()) if final else pieces[idx+1].start()
-        select = query[match.end():end].strip()
-        result = spark.sql(select, args={"first_day": "2026-11-07", "end_day": "2026-11-10"})
-        if match[2]:
-            result = result.toDF(*[c.strip() for c in match[2].split(",")])
-        spark.createDataFrame(result.collect(), result.schema).createOrReplaceTempView(match[1])
-    metrics = spark.table("metrics").where("department='All departments'").collect()
+    metrics = [r for r in spark.sql(query, args={"first_day": "2026-11-07", "end_day": "2026-11-10"}).collect()
+               if r.department == 'All departments']
     assert len(metrics) == 3 and all((r.evaluated_forecast_days, r.evaluated_department_days, r.mae_beds)
                                      == (1, 6, 0.0) for r in metrics)
     print("Three methods shared one eligible origin and six department targets; partial census plus ADT did not qualify.")
