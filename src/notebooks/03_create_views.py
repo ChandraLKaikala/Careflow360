@@ -304,6 +304,8 @@ spark.sql(f"""MERGE INTO {forecasts} t USING (
    WHERE snapshot_day BETWEEN date_sub(DATE '{capture_day}', 6) AND DATE '{capture_day}'
    GROUP BY department, snapshot_day
    HAVING count(*) = 1 AND max(capacity) > 0 AND max(occupied_beds) BETWEEN 0 AND max(capacity)
+     AND CAST(convert_timezone(current_timezone(), 'UTC', max(observed_at)) AS DATE) = snapshot_day
+     AND max(observed_at) <= CURRENT_TIMESTAMP()
  ), captured AS (
    SELECT a.snapshot_day AS origin_day, date_add(a.snapshot_day,1) AS target_day, a.department,
           a.occupied_beds, CASE WHEN count(h.snapshot_day)=3 THEN avg(h.occupied_beds) END AS trailing,
@@ -324,9 +326,24 @@ spark.sql(f"""CREATE TABLE IF NOT EXISTS {errors} (
  actual_beds BIGINT,capacity BIGINT,absolute_error DOUBLE,high_occupancy BOOLEAN
 ) USING DELTA""")
 spark.sql(f"""MERGE INTO {errors} t USING (
+ WITH actual AS (
+   SELECT department, snapshot_day, max(occupied_beds) AS occupied_beds, max(capacity) AS capacity
+   FROM {observed}
+   WHERE snapshot_day <= CAST(convert_timezone(current_timezone(), 'UTC', current_timestamp()) AS DATE)
+   GROUP BY department, snapshot_day
+   HAVING count(*) = 1 AND max(capacity) > 0 AND max(occupied_beds) BETWEEN 0 AND max(capacity)
+     AND CAST(convert_timezone(current_timezone(), 'UTC', max(observed_at)) AS DATE) = snapshot_day
+     AND max(observed_at) <= CURRENT_TIMESTAMP()
+ ), issued AS (
+   SELECT origin_day, department, method, max(target_day) AS target_day, max(forecast_beds) AS forecast_beds
+   FROM {forecasts}
+   WHERE method IN ('persistence', 'trailing_three_days', 'same_weekday')
+   GROUP BY origin_day, department, method
+   HAVING count(*) = 1 AND max(target_day) = date_add(origin_day, 1)
+ )
  SELECT f.origin_day,f.target_day,f.department,f.method,f.forecast_beds,a.occupied_beds AS actual_beds,a.capacity,abs(f.forecast_beds-a.occupied_beds) AS absolute_error,
    try_divide(a.occupied_beds,a.capacity)>=0.8 AS high_occupancy
- FROM {forecasts} f JOIN {observed} a ON a.department=f.department AND a.snapshot_day=f.target_day
- WHERE f.target_day<=current_date()
+ FROM issued f JOIN actual a ON a.department=f.department AND a.snapshot_day=f.target_day
+ WHERE f.forecast_beds BETWEEN 0 AND a.capacity
 ) s ON t.origin_day=s.origin_day AND t.department=s.department AND t.method=s.method
 WHEN NOT MATCHED THEN INSERT *""")
