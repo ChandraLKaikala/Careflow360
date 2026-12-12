@@ -1,6 +1,7 @@
 # Troubleshooting
 
 For an interrupted generator run or a maintenance skip, see the [replay recovery runbook](REPLAY_RECOVERY.md).
+For a workspace compute interruption, follow the [Free Edition quota recovery guide](FREE_EDITION_QUOTA_RECOVERY.md).
 
 ## `catalog does not exist` or permission error
 
