@@ -17,6 +17,7 @@ from databricks_release_check import (
     check_compatibility,
     check_job_entrypoints,
     check_job_timeouts,
+    configured_job_budget,
     check_plan,
     check_saved_job_entrypoints,
     check_single_writer,
@@ -218,12 +219,46 @@ class LiveTimeoutTests(unittest.TestCase):
     def test_matching_timeout_settings_pass(self):
         check_job_timeouts(self.settings, copy.deepcopy(self.settings), "jobs.example")
 
+    def test_retry_path_uses_parallel_maximum_and_attempt_start_interval(self):
+        def task(key, timeout, parents=(), **retry):
+            return {"task_key": key, "timeout_seconds": timeout,
+                    "depends_on": [{"task_key": parent} for parent in parents], **retry}
+
+        jobs = {"timeout_seconds": 90, "tasks": [
+            task("final", 20, ("short", "long")),
+            task("start", 10),
+            task("long", 20, ("start",), max_retries=2, min_retry_interval_millis=31001),
+            task("short", 30, ("start",), max_retries=1, min_retry_interval_millis=10000),
+        ]}
+        budget = configured_job_budget(jobs, "jobs.test")
+        self.assertEqual(budget["critical_path"], ("start", "long", "final"))
+        self.assertEqual(budget["attempt_envelope_seconds"], 114)
+        self.assertEqual(budget["job_deadline_seconds"], 90)
+        self.assertEqual(budget["task_budget_seconds"]["short"], 60)
+        self.assertEqual(budget["task_budget_seconds"]["long"], 84)
+
+    def test_same_inconsistent_graph_and_retry_contract_fail_closed(self):
+        for patch_fields, expected_error in (
+            ({"max_retries": -1}, "retry"),
+            ({"max_retries": True}, "retry"),
+            ({"min_retry_interval_millis": -1}, "retry"),
+            ({"disable_auto_optimization": "false"}, "retry"),
+            ({"depends_on": {}}, "dependenc"),
+            ({"depends_on": [{"task_key": "missing"}]}, "dependency"),
+            ({"depends_on": [{"task_key": "refresh"}, {"task_key": "refresh"}]}, "dependency"),
+            ({"depends_on": [{"task_key": "refresh"}]}, "dependency cycle"),
+        ):
+            inaccurate = copy.deepcopy(self.settings)
+            inaccurate["tasks"][0].update(patch_fields)
+            with self.subTest(patch_fields=patch_fields), self.assertRaisesRegex(SystemExit, expected_error):
+                check_job_timeouts(inaccurate, inaccurate, "jobs.example")
+
     def test_extra_duplicate_and_unbounded_tasks_fail(self):
         for tasks in (self.settings["tasks"] * 2,
                       self.settings["tasks"] + [{"task_key": "extra", "timeout_seconds": 900}],
                       [{"task_key": "refresh", "timeout_seconds": True}],
                       [{"task_key": "refresh", "timeout_seconds": 900, "retry_on_timeout": "false"}]):
-            with self.subTest(tasks=tasks), self.assertRaisesRegex(SystemExit, "timeout"):
+            with self.subTest(tasks=tasks), self.assertRaisesRegex(SystemExit, "timeout|retry"):
                 check_job_timeouts({**self.settings, "tasks": tasks}, self.settings, "jobs.example")
         with self.assertRaisesRegex(SystemExit, "timeout"):
             check_job_timeouts({**self.settings, "timeout_seconds": 0},
@@ -468,6 +503,8 @@ class LiveJobExecutionContractTests(unittest.TestCase):
             ("task timeout", lambda x: x["tasks"][0].update(timeout_seconds=1)),
             ("retry timeout", lambda x: x["tasks"][0].update(retry_on_timeout=True)),
             ("retry count", lambda x: x["tasks"][0].update(max_retries=2)),
+            ("retry interval", lambda x: x["tasks"][0].update(min_retry_interval_millis=2000)),
+            ("auto-optimization", lambda x: x["tasks"][0].update(disable_auto_optimization=True)),
         ):
             with self.subTest(name=name):
                 live = copy.deepcopy(self.settings)
