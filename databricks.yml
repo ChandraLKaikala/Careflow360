@@ -68,7 +68,7 @@ targets:
       jobs:
         careflow360_job:
           schedule:
-            pause_status: UNPAUSED
+            pause_status: PAUSED
     workspace:
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
 
@@ -84,7 +84,7 @@ targets:
       jobs:
         careflow360_job:
           schedule:
-            pause_status: UNPAUSED
+            pause_status: PAUSED
     # Separate development target. The live schedule uses ci.
     workspace:
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}

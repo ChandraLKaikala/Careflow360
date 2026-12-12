@@ -217,6 +217,9 @@ class DeployGuardTests(unittest.TestCase):
             self.assertEqual(target["mode"], "production" if name == "ci" else "development")
             self.assertIn(".bundle/${bundle.name}/${bundle.target}",
                           target["workspace"]["root_path"])
+            if name != "ci":
+                schedule = target["resources"]["jobs"]["careflow360_job"]["schedule"]
+                self.assertEqual(schedule["pause_status"], "PAUSED")
 
     def test_pipeline_development_is_inherited_from_target_mode(self):
         import yaml
