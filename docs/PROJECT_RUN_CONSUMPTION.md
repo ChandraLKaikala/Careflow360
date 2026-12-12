@@ -18,3 +18,17 @@ need access to that warehouse and read permission on `system.billing.usage`. If
 published, use viewers' own data access by leaving embedded credentials off.
 Keep refresh on demand. The dashboard is independent of the production bundles
 and creates no tables, new compute, task, schedule, or permission.
+
+## Compare scheduled execution with observed data
+
+Run the read-only [freshness query](../sql/check_project_data_freshness.sql) on
+the current shared warehouse. It shows recent CareFlow intake scoring and the
+last confirmed Retail curation publication. The 36-hour threshold gives the
+daily workloads a 12-hour grace period. Missing timestamps, future metadata,
+and duplicate or uncommitted Retail markers have explicit states. These
+outputs are point-in-time data evidence. Use the existing schedule status
+workflow to check whether the jobs fired.
+
+For DrugSafety while the Marketplace hold is active, verify only the
+authorization gate and the existing synthetic dashboard receipt. A successful
+authorization check does not refresh licensed datasets.
