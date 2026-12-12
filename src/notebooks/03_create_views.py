@@ -178,14 +178,20 @@ if spark.catalog.tableExists(predictions_table):
     spark.sql(
         f"""
         CREATE OR REPLACE VIEW {CATALOG}.{GOLD_SCHEMA}.triage_model_quality
-        COMMENT 'Per-patient predicted vs actual triage acuity agreement for the live model. Includes in-sample patients; run notebook 09 for holdout-only evaluation.'
-        AS SELECT p.patient_id,
-                  p.predicted_triage_acuity,
-                  t.triage_acuity AS actual_triage_acuity,
-                  CAST(p.predicted_triage_acuity = t.triage_acuity AS INT) AS correct
-        FROM {CATALOG}.{GOLD_SCHEMA}.triage_predictions p
-        JOIN {CATALOG}.{GOLD_SCHEMA}.triage_training t
-          ON p.patient_id = t.patient_id AND p.encounter_id = t.encounter_id
+        COMMENT 'Synthetic intake agreement on unique encounter pairs, including training encounters.'
+    AS WITH predictions AS (
+      SELECT patient_id, encounter_id, max(predicted_triage_acuity) AS predicted_triage_acuity
+      FROM {CATALOG}.{GOLD_SCHEMA}.triage_predictions GROUP BY patient_id, encounter_id
+      HAVING count(predicted_triage_acuity) = count(*) AND min(predicted_triage_acuity) = max(predicted_triage_acuity)
+    ), labels AS (
+      SELECT patient_id, encounter_id, max(triage_acuity) AS triage_acuity
+      FROM {CATALOG}.{GOLD_SCHEMA}.triage_training GROUP BY patient_id, encounter_id
+      HAVING count(triage_acuity) = count(*) AND min(triage_acuity) = max(triage_acuity)
+    )
+    SELECT p.patient_id, p.predicted_triage_acuity, t.triage_acuity AS actual_triage_acuity,
+           CAST(p.predicted_triage_acuity = t.triage_acuity AS INT) AS correct, p.encounter_id
+    FROM predictions p JOIN labels t
+      ON p.patient_id = t.patient_id AND p.encounter_id = t.encounter_id
         """
     )
     print(f"  ✓ {GOLD_SCHEMA}.triage_model_quality")

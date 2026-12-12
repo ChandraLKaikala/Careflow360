@@ -767,13 +767,19 @@ dbutils.jobs.taskValues.set(key="intake_backlog", value=str(has_backlog).lower()
 spark.sql(
     f"""
     CREATE OR REPLACE VIEW {catalog}.{schema}.triage_model_quality
-    COMMENT 'Per-patient predicted vs actual triage acuity agreement for the live model. Includes in-sample patients; run notebook 09 for holdout-only evaluation.'
-    AS SELECT p.patient_id,
-              p.predicted_triage_acuity,
-              t.triage_acuity AS actual_triage_acuity,
-              CAST(p.predicted_triage_acuity = t.triage_acuity AS INT) AS correct
-    FROM {prediction_table} p
-    JOIN {source_table} t
+    COMMENT 'Synthetic intake agreement on unique encounter pairs, including training encounters.'
+    AS WITH predictions AS (
+      SELECT patient_id, encounter_id, max(predicted_triage_acuity) AS predicted_triage_acuity
+      FROM {prediction_table} GROUP BY patient_id, encounter_id
+      HAVING count(predicted_triage_acuity) = count(*) AND min(predicted_triage_acuity) = max(predicted_triage_acuity)
+    ), labels AS (
+      SELECT patient_id, encounter_id, max(triage_acuity) AS triage_acuity
+      FROM {source_table} GROUP BY patient_id, encounter_id
+      HAVING count(triage_acuity) = count(*) AND min(triage_acuity) = max(triage_acuity)
+    )
+    SELECT p.patient_id, p.predicted_triage_acuity, t.triage_acuity AS actual_triage_acuity,
+           CAST(p.predicted_triage_acuity = t.triage_acuity AS INT) AS correct, p.encounter_id
+    FROM predictions p JOIN labels t
       ON p.patient_id = t.patient_id AND p.encounter_id = t.encounter_id
     """
 )
@@ -877,6 +883,7 @@ WITH values_by_feature AS (
   SELECT feature_snapshot_ts, model_version,
          stack({len(numeric)},{numeric_stack}) AS (feature,value)
   FROM {prediction_table} WHERE feature_snapshot_ts >= current_timestamp() - INTERVAL 28 DAYS
+    AND feature_snapshot_ts <= current_timestamp()
 ), limits(feature,low,high) AS (
   VALUES ('age',0,120),('systolic_bp',20,300),('diastolic_bp',10,200),('heart_rate',20,250),
     ('respiratory_rate',1,100),('temperature_c',25,45),('spo2',0,100),('gcs_total',3,15),
@@ -895,7 +902,7 @@ WITH values_by_feature AS (
          stddev_samp(value) FILTER (WHERE feature_snapshot_ts < current_timestamp()-INTERVAL 7 DAYS) AS reference_sd
   FROM features GROUP BY feature
 )
-SELECT *,
+SELECT *, 'ALL_INTAKE' AS comparison_scope,
        CASE WHEN recent_n >= 50 AND reference_n >= 50 AND reference_sd > 0
             THEN try_divide(recent_mean-reference_mean,reference_sd) END AS standardized_mean_shift,
        CASE WHEN reference_n < 50 THEN 'INSUFFICIENT_REFERENCE'
@@ -907,10 +914,15 @@ FROM stats
 """)
 spark.sql(f"""
 CREATE OR REPLACE VIEW {catalog}.{schema}.triage_version_agreement AS
+WITH lineage AS (
+  SELECT patient_id, encounter_id, max(model_version) AS model_version, max(model_run_id) AS model_run_id
+  FROM {prediction_table} GROUP BY patient_id, encounter_id
+  HAVING count(DISTINCT struct(model_version, model_run_id)) = 1
+)
 SELECT coalesce(p.model_version,'unknown legacy') AS model_version, count(*) AS scored_encounters,
-       100.0*avg(int(p.predicted_triage_acuity=t.triage_acuity)) AS agreement_pct
-FROM {prediction_table} p JOIN {source_table} t USING(patient_id,encounter_id)
-GROUP BY p.model_version
+       100.0 * avg(q.correct) AS agreement_pct, p.model_run_id
+FROM lineage p JOIN {catalog}.{schema}.triage_model_quality q USING(patient_id,encounter_id)
+GROUP BY p.model_version, p.model_run_id
 """)
 
 
@@ -918,12 +930,12 @@ GROUP BY p.model_version
 spark.sql(f"""
 CREATE OR REPLACE VIEW {catalog}.{schema}.triage_output_distribution AS
 WITH grouped AS (
- SELECT date(feature_snapshot_ts) AS feature_date,model_version,arrival_mode,sex,predicted_triage_acuity,
+ SELECT date(feature_snapshot_ts) AS feature_date,model_version,model_run_id,arrival_mode,sex,predicted_triage_acuity,
         count(*) AS encounters, count_if(raw_max_probability IS NULL) AS unknown_confidence,
         avg(raw_max_probability) AS mean_uncalibrated_probability
- FROM {prediction_table} WHERE feature_snapshot_ts IS NOT NULL
+ FROM {prediction_table} WHERE feature_snapshot_ts <= current_timestamp()
  GROUP BY ALL)
 SELECT *, try_divide(encounters,sum(encounters) OVER
- (PARTITION BY feature_date,model_version,arrival_mode,sex)) AS predicted_class_share
+ (PARTITION BY feature_date,model_version,model_run_id,arrival_mode,sex)) AS predicted_class_share
 FROM grouped
 """)
