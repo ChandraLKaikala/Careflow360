@@ -56,6 +56,8 @@ presentation or unified `gold_` table names.
 
 ## Offline regression checks
 
+Run these commands from the repository root.
+
 ```bash
 python -m unittest discover -s tests -p 'test_*.py' -v
 python tests/static_validate.py
