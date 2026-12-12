@@ -74,6 +74,10 @@ time.
 
 ## Job runtime limits
 
+The static compatibility suite lists SQL CROSS JOIN review candidates with
+file and line locations. Review the cardinality and input bounds for each
+candidate. Intentional, bounded joins remain supported.
+
 The bundle caps each run at 50 minutes and keeps the existing one-run
 concurrency and queue. CareFlow360 allows 30 minutes for Lakeflow, 25 minutes for model training
 and scoring, 15 minutes for maintenance, and 10 minutes for each other task.
@@ -109,10 +113,6 @@ Use a dedicated GitHub environment with an explicit `main` branch rule.
 Give its deployment identity access to the bound bundle state and resources
 it manages. The Jobs API authentication check proves access to the workspace.
 Review effective workspace roles and grants separately.
-
-The static compatibility suite lists SQL CROSS JOIN review candidates with
-file and line locations. Review the cardinality and input bounds for each
-candidate. Intentional, bounded joins remain supported.
 
 ## Read the scheduled run status
 
