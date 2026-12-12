@@ -59,17 +59,19 @@ WITH settings AS (
   FROM captured c JOIN complete_days d USING(snapshot_day)
   WHERE NOT EXISTS (SELECT 1 FROM bad_days b WHERE b.snapshot_day=c.snapshot_day)
 ), rolling AS (
-  SELECT *, avg(occupied_beds) OVER window_days AS trailing,
-            count(*) OVER window_days AS trailing_days
-  FROM census WINDOW window_days AS
-    (PARTITION BY department ORDER BY unix_date(snapshot_day) RANGE BETWEEN 2 PRECEDING AND CURRENT ROW)
+  SELECT *, avg(occupied_beds) OVER trailing_days AS trailing,
+            count(*) OVER trailing_days AS trailing_n,
+            max(occupied_beds) OVER same_weekday AS weekday,
+            max(occupied_beds) OVER next_day AS actual
+  FROM census WINDOW
+    trailing_days AS (PARTITION BY department ORDER BY unix_date(snapshot_day) RANGE BETWEEN 2 PRECEDING AND CURRENT ROW),
+    same_weekday AS (PARTITION BY department ORDER BY unix_date(snapshot_day) RANGE BETWEEN 6 PRECEDING AND 6 PRECEDING),
+    next_day AS (PARTITION BY department ORDER BY unix_date(snapshot_day) RANGE BETWEEN 1 FOLLOWING AND 1 FOLLOWING)
 ), matched AS (
-  SELECT o.snapshot_day AS origin_day,o.department,o.occupied_beds AS persistence,o.trailing,
-         p.occupied_beds AS weekday,a.occupied_beds AS actual
-  FROM rolling o JOIN census a ON a.department=o.department AND a.snapshot_day=date_add(o.snapshot_day,1)
-  JOIN census p ON p.department=o.department AND p.snapshot_day=date_sub(a.snapshot_day,7)
-  CROSS JOIN settings w
-  WHERE o.trailing_days=3 AND o.snapshot_day>=w.first_day AND a.snapshot_day<w.end_day
+  SELECT snapshot_day AS origin_day, department, occupied_beds AS persistence, trailing, weekday, actual
+  FROM rolling CROSS JOIN settings w
+  WHERE trailing_n=3 AND weekday IS NOT NULL AND actual IS NOT NULL
+    AND snapshot_day >= w.first_day AND date_add(snapshot_day,1) < w.end_day
 ), errors AS (
   SELECT origin_day, department, actual, method, predicted FROM matched
   LATERAL VIEW stack(3, 'persistence',double(persistence),'trailing_three_days',double(trailing),
