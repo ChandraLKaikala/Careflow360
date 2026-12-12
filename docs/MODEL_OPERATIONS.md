@@ -38,6 +38,8 @@ Run the bounded local benchmark with `python scripts/evaluate_synthetic_triage.p
 
 The task uses the UTC job start date for its Sunday release key, including repairs. It records a SHA-256 digest of the deterministic bounded sample and model settings, plus aggregate numeric training references in MLflow. The registry version carries the release key and digest. A retry reuses an existing matching READY version and verifies its exact artifact. A conflicting digest or pending version blocks another registration for that release key and leaves an independently verified incumbent available for inference. Manually forced fits use a digest-keyed release.
 
+Release recovery checks at most 10 Unity Catalog registry pages of 25 versions, with exact-version reads for the release tags. An incomplete inventory, repeated continuation token, repeated version, or mismatched version read blocks registration and alias updates. A verified incumbent can continue scoring while an operator reconciles the registry response. A registry with more than 250 versions requires review before the next release. The lookup leaves all model versions intact.
+
 ## Monitoring and retraining
 
 The live prediction monitor uses a recent 7-day window and a preceding 21-day reference window. On December 10 all four features had 51 recent observations and zero reference observations. The updated view emits `INSUFFICIENT_REFERENCE` until at least 50 reference observations exist. It also checks for at least 50 recent observations and nonzero reference variance. With sufficient data, a standardized absolute mean shift of at least 0.5 prompts review. It does not promote or trigger retraining. Review data quality and run a held-out evaluation before choosing a manual candidate fit.
@@ -146,7 +148,7 @@ Operational Gold requires populated event, patient and encounter keys and includ
 
 ### Model-version feature quality
 
-The [feature-quality report](../sql/evaluate_triage_feature_quality_by_version.sql) compares the recent seven days and the preceding 21 days within each scoring version. It separates missing or NaN values from out-of-range values. Only valid values contribute to means. Both cohorts need 50 valid observations for within-version review. Zero-support rates stay null.
+The [feature-quality report](../sql/evaluate_triage_feature_quality_by_version.sql) compares the recent seven days and the preceding 21 days within each registered version and originating MLflow run. Records with an unknown version or run still have counts and quality rates, with a separate status for the missing lineage. It separates missing or NaN values from out-of-range values. Only valid values contribute to means. Both cohorts need 50 valid observations from the same known lineage to qualify for review. Zero-support rates stay null.
 
 The [categorical input report](../sql/monitor_triage_categorical_drift.sql) covers arrival mode, arrival weekday and sex separately for each model version and training run. It counts missing values and categories seen in just one window. The report compares the most recent seven days with the preceding 21 within the same model lineage and reports a share change only when both windows contain at least 50 observations. A missing window gives a NULL share. Synthetic population and generator changes can shift these distributions.
 
@@ -157,6 +159,8 @@ For an independently reviewed **synthetic** event cohort, the [paired revision e
 The isolated chronological evaluation reports encounter coverage, accuracy and mean confidence minus accuracy at fixed raw-probability thresholds of 0, 0.5, 0.75 and 0.9. A threshold with zero observations has no accuracy or confidence gap. The report uses later synthetic intake encounters from patients outside the training window. It evaluates confidence without fitting a calibrator or choosing a cutoff on these patients. It supplies no independent labels for revised vitals.
 
 Forecast issuance freezes one UTC origin for the census write and the forecast calculation. The job issues estimates only while that origin day is still current in UTC. A midnight crossover can leave a missing forecast, which remains missing. Duplicate department-day snapshots and impossible bed counts do not supply a lag. A three-day estimate needs three distinct valid days; persistence can still use a valid origin when an earlier day is ambiguous.
+
+Issuance and scoring require one observation with a timestamp on its claimed UTC day, no later than query time, and an occupied-bed count within the recorded capacity. Scoring also requires one issued forecast for the department, origin and method, with its exact next-day target and a forecast within capacity. The nightly task skips ambiguous keys and leaves existing error rows unchanged. Investigate rejected source evidence before treating gaps as forecasts with zero error.
 
 The registry lookup treats an explicitly missing model or alias as a bootstrap condition. A generic invalid-parameter error mentioning Champion stops the job. The compatibility path for older registries recognizes only an explicit missing-alias message for the exact requested name.
 

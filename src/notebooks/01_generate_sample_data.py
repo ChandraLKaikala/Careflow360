@@ -634,32 +634,59 @@ def verify_committed_landing(manifest):
                 raise ValueError(f"Committed batch digest differs for run {run_id}: {stream}/{name}")
 
 
-def clean_committed_staging(manifest, cleanup_only=False):
+def inspect_staging(expected_batches, *, prepared=False):
+    staged_names = list_names(staging_root)
+    directories = {f"{stream}/" for stream in STREAMS}
+    allowed_entries = directories | ({prepared_name} if prepared else set())
+    if staged_names - allowed_entries:
+        raise ValueError(f"Unrecognized staged entries for run {run_id}")
+    entries = {}
+    for stream in STREAMS:
+        if f"{stream}/" not in staged_names:
+            continue
+        directory = f"{staging_root}/{stream}"
+        names = list_names(directory)
+        if names - set(expected_batches[stream]):
+            raise ValueError(f"Unrecognized staged batches for run {run_id}: {stream}")
+        entries[stream] = names
+    return entries
+
+
+def remove_staged_files(entries, *, prepared=False):
+    # Delete only validated leaf files and empty directories. A concurrent
+    # unexpected entry must never be included in a recursive removal.
+    for stream, names in entries.items():
+        directory = f"{staging_root}/{stream}"
+        for name in sorted(names):
+            if not dbutils.fs.rm(f"{directory}/{name}", False):
+                return False
+        if not dbutils.fs.rm(directory, False):
+            return False
+    if prepared and not dbutils.fs.rm(f"{staging_root}/{prepared_name}", False):
+        return False
+    return dbutils.fs.rm(staging_root, False)
+
+
+def clean_committed_staging(manifest, *, landing_preverified=False):
     # Verify committed evidence even when staging is already gone.
-    verify_committed_landing(manifest)
-    if cleanup_only:
-        if "_staging/" not in list_names(base):
-            return True
-    else:
-        dbutils.fs.mkdirs(staging_dir)
+    if not landing_preverified:
+        verify_committed_landing(manifest)
+    if "_staging/" not in list_names(base):
+        return True
     if f"{run_id}/" not in list_names(staging_dir):
         return True
-    staged_names = list_names(staging_root)
-    if prepared_name not in staged_names:
+    if prepared_name not in list_names(staging_root):
         print(f"Staging for committed run {run_id} was preserved: no prepared marker")
         return False
     if read_manifest(f"{staging_root}/{prepared_name}") != manifest:
         raise ValueError(f"Prepared and committed manifests disagree for run {run_id}")
-    if cleanup_only:
-        allowed_entries = {prepared_name} | {f"{stream}/" for stream in STREAMS}
-        if staged_names - allowed_entries:
-            raise ValueError(f"Unrecognized staged entries for run {run_id}")
-        for stream in STREAMS:
-            if f"{stream}/" in staged_names:
-                unexpected = list_names(f"{staging_root}/{stream}") - manifest["batches"][stream].keys()
-                if unexpected:
-                    raise ValueError(f"Unrecognized staged batches for run {run_id}: {stream}")
-    if not dbutils.fs.rm(staging_root, True):
+    entries = inspect_staging(manifest["batches"], prepared=True)
+    for stream, names in entries.items():
+        for name in sorted(names):
+            payload = dbutils.fs.head(f"{staging_root}/{stream}/{name}", MAX_BATCH_BYTES)
+            if hashlib.sha256(payload.encode("utf-8")).hexdigest() != manifest["batches"][stream][name]:
+                raise ValueError(f"Staged batch digest differs for run {run_id}: {stream}/{name}")
+    if not remove_staged_files(entries, prepared=True):
         print(f"Verified committed staging could not be deleted for run {run_id}")
         return False
     return True
@@ -692,8 +719,9 @@ def pending_landing_files(stream):
         return pending
     # Existing managed checkpoints may omit historical commit acknowledgements.
     # An observed Bronze source path also proves that file was accepted.
-    # Keep the full relative path even when a nested directory repeats events/<stream>.
-    marker = f"^.*?{events_root}/{stream}/(.+)$"
+    # Anchor to the actual volume root after the optional filesystem scheme.
+    # Keep the full relative path when a nested directory repeats events/<stream>.
+    marker = f"^(?:(?:dbfs|file):/*)?{folder}/(.+)$"
     result = spark.sql(f"""
         WITH visible AS (
           SELECT regexp_extract(path, '{marker}', 1) AS relative_path
@@ -764,8 +792,12 @@ def replay():
     else:
         names = {f"batch_{run_id}_{index:04d}.json": None for index in range(generated_batch_count)}
         enforce_update_budget({stream: names for stream in STREAMS})
-        # Staging without the immutable prepared marker was never published.
-        dbutils.fs.rm(staging_root, True)
+        # Unprepared staging can have a different prior batch count. Only
+        # generator-owned staging filenames are eligible for removal.
+        allowed = {f"batch_{run_id}_{index:04d}.json" for index in range(50)}
+        entries = inspect_staging({stream: allowed for stream in STREAMS})
+        if not remove_staged_files(entries):
+            raise IOError(f"Could not clear unprepared staging for run {run_id}")
         dbutils.fs.mkdirs(staging_root)
         for stream in STREAMS:
             dbutils.fs.mkdirs(f"{staging_root}/{stream}")
@@ -778,7 +810,7 @@ def replay():
     manifest_content = json.dumps(manifest, separators=(",", ":"))
     if not dbutils.fs.put(f"{manifest_dir}/{run_id}.json", manifest_content, False):
         raise IOError(f"Could not commit manifest for run {run_id}")
-    dbutils.fs.rm(staging_root, True)
+    clean_committed_staging(manifest, landing_preverified=True)
     if not dbutils.fs.put(f"{base}/source_manifest.json", manifest_content, True):
         print(f"Could not update the advisory latest manifest for run {run_id}")
     return manifest
@@ -786,7 +818,7 @@ def replay():
 
 if cleanup_only:
     committed_manifest = read_manifest(f"{manifest_dir}/{run_id}.json")
-    if not clean_committed_staging(committed_manifest, cleanup_only=True):
+    if not clean_committed_staging(committed_manifest):
         raise IOError(f"Committed staging was preserved for run {run_id}")
     print(f"Verified committed landing and cleared eligible staging for run {run_id}")
 else:

@@ -38,7 +38,8 @@ class ReplayEvidence(TestCase):
 
     def test_committed_retry_checks_landing_before_staging_lookup(self):
         source = GEN.read_text(encoding="utf-8")
-        self.assertLess(source.index("    verify_committed_landing(manifest)"), source.index("    dbutils.fs.mkdirs(staging_dir)", source.index("def clean_committed_staging")))
+        cleanup = source.split("def clean_committed_staging", 1)[1].split("def pending_landing_files", 1)[0]
+        self.assertLess(cleanup.index("verify_committed_landing(manifest)"), cleanup.index("list_names(base)"))
         self.assertIn("Invalid landing backlog count", source)
         self.assertIn("Unsafe nested landing directory", source)
         self.assertIn("Landing directory traversal exceeds", source)

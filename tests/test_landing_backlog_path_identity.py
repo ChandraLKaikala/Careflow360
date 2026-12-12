@@ -28,8 +28,10 @@ class LandingBacklogIdentity(unittest.TestCase):
             db.execute("CREATE TABLE receipts(path TEXT, commit_time TEXT)")
             db.executemany("INSERT INTO landing_fixture VALUES (?)", [(path,) for path in visible])
             db.execute("INSERT INTO accepted VALUES (?)", (f"file:{ROOT}/adt/same.json",))
-            db.execute("INSERT INTO receipts VALUES (?,?)",
-                       ("file:/Volumes/other/schema/landing/events/adt/other.json", "committed"))
+            db.executemany("INSERT INTO receipts VALUES (?,?)", [
+                ("file:/Volumes/other/schema/landing/events/adt/other.json", "committed"),
+                (f"dbfs:/Volumes/other/schema/landing/alias{ROOT}/adt/other.json", "committed"),
+            ])
 
             def query(statement):
                 adapted = (statement.replace(f"read_files('{ROOT}/adt/', format => 'binaryFile')", "landing_fixture")
@@ -45,7 +47,7 @@ class LandingBacklogIdentity(unittest.TestCase):
             })
             pending = scope["pending_landing_files"]
             self.assertEqual(pending("adt"), 2)
-            db.execute("INSERT INTO receipts VALUES (?,?)", (visible[1], "committed"))
+            db.execute("INSERT INTO receipts VALUES (?,?)", (f"file://{ROOT}/adt/nested/events/adt/same.json", "committed"))
             self.assertEqual(pending("adt"), 1)
             db.execute("INSERT INTO accepted VALUES (?)", (visible[2],))
             self.assertEqual(pending("adt"), 0)

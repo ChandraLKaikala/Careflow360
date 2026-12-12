@@ -37,6 +37,8 @@ CareFlow360 is a **synthetic hospital operations analytics platform** built on D
 └─────────────────────────────────────────────────────────────────┘
 ```
 
+See the [data dictionary](docs/DATA_DICTIONARY.md) for dataset keys, lineage, and refresh behavior.
+
 ## Optional SQL Command Center App
 
 The [Databricks Streamlit App](extensions/app/README.md)

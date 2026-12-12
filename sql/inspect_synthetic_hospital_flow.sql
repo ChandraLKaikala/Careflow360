@@ -1,12 +1,21 @@
 -- Read-only synthetic operational benchmarks for encounters admitted in the
 -- preceding 14 days. The journey display can truncate the original admission.
 WITH recent_encounters AS (
-  SELECT patient_id, encounter_id, admitted_at, discharged_at, completed_stay_hours
+  SELECT patient_id, encounter_id, min(admitted_at) AS admitted_at,
+         max(discharged_at) AS discharged_at,
+         CASE WHEN max(discharged_at) BETWEEN min(admitted_at) AND current_timestamp()
+               AND max(completed_stay_hours) >= 0
+              THEN max(completed_stay_hours) END AS completed_stay_hours
   FROM workspace.careflow360_gold.encounter_journeys
   WHERE admitted_at BETWEEN current_timestamp() - INTERVAL 14 DAYS AND current_timestamp()
+    AND patient_id IS NOT NULL AND length(trim(patient_id)) > 0
+    AND encounter_id IS NOT NULL AND length(trim(encounter_id)) > 0
+  GROUP BY patient_id, encounter_id
+  HAVING count(*) = 1
 ), admission_departments AS (
   SELECT j.patient_id, j.encounter_id,
-         CASE WHEN count(DISTINCT a.department) = 1 THEN min(a.department) END AS admission_department
+         CASE WHEN count(DISTINCT nullif(trim(a.department), '')) = 1
+              THEN min(nullif(trim(a.department), '')) END AS admission_department
   FROM recent_encounters j
   LEFT JOIN workspace.careflow360_silver.adt a
     ON a.patient_id = j.patient_id AND a.encounter_id = j.encounter_id

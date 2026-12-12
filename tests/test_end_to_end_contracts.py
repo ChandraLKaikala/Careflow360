@@ -68,6 +68,7 @@ class FakeFs:
 
     def mkdirs(self, path):
         self.dirs.add(path)
+        self.dirs.update(str(parent) for parent in pathlib.PurePosixPath(path).parents)
         return True
 
     def ls(self, path):
@@ -105,6 +106,12 @@ class FakeFs:
         # previously ingested event files.
         if "/_staging/" in path:
             prefix = path.rstrip("/") + "/"
+            recursive = args[1] if len(args) > 1 else kwargs.get("recurse", False)
+            if not recursive and path in self.dirs and (
+                any(p.startswith(prefix) for p in self.files)
+                or any(d.startswith(prefix) for d in self.dirs)
+            ):
+                return False
             for p in [p for p in self.files if p == path or p.startswith(prefix)]:
                 del self.files[p]
             self.dirs = {d for d in self.dirs if d != path and not d.startswith(prefix)}
@@ -328,6 +335,72 @@ class GeneratorOutputTests(unittest.TestCase):
         execute_code(GENERATOR, FakeSpark(), restored)
         self.assertFalse(any(name in fs.files for name in staged))
         self.assertEqual(restored.jobs.taskValues.values["run_id"], "staging-proof")
+
+    def test_scheduled_cleanup_preserves_unrecognized_files_after_commit_and_on_retry(self):
+        class UnexpectedStaging(FakeFs):
+            def put(self, path, content, overwrite=False):
+                result = super().put(path, content, overwrite)
+                if "/manifests/" in path:
+                    self.put(f"{stage}/notes.txt", "unrecognized evidence")
+                return result
+
+        fs = UnexpectedStaging()
+        settings = self.settings("unknown-staging")
+        stage = "/Volumes/workspace/careflow360/landing/_staging/unknown-staging"
+        note = f"{stage}/notes.txt"
+        for _ in range(2):
+            with self.assertRaisesRegex(ValueError, "Unrecognized staged entries"):
+                execute_code(GENERATOR, FakeSpark(), FakeDbutils(settings, fs))
+            self.assertEqual(fs.files[note], "unrecognized evidence")
+            self.assertIn(f"{stage}/prepared.json", fs.files)
+            self.assertEqual(len(event_rows(fs, "triage")), 50)
+
+    def test_committed_cleanup_never_recursively_deletes_a_racing_file(self):
+        class NewFileDuringCleanup(FakeFs):
+            def rm(self, path, recursive=False):
+                if path == stage and any("/manifests/" in name for name in self.files):
+                    self.put(f"{stage}/notes.txt", "late evidence")
+                return super().rm(path, recursive)
+
+        fs = NewFileDuringCleanup()
+        settings = self.settings("cleanup-race")
+        stage = "/Volumes/workspace/careflow360/landing/_staging/cleanup-race"
+        job = FakeDbutils(settings, fs)
+        execute_code(GENERATOR, FakeSpark(), job)
+        self.assertEqual(fs.files[f"{stage}/notes.txt"], "late evidence")
+        self.assertEqual(job.jobs.taskValues.values["num_patients"], 50)
+
+    def test_unprepared_retry_preserves_unrecognized_staging(self):
+        fs = FakeFs()
+        settings = self.settings("unprepared-staging")
+        volume = "/Volumes/workspace/careflow360/landing"
+        stage = f"{volume}/_staging/unprepared-staging"
+        fs.mkdirs(f"{volume}/_staging")
+        fs.mkdirs(stage)
+        fs.mkdirs(f"{stage}/adt")
+        fs.put(f"{stage}/adt/notes.txt", "unrecognized evidence")
+        before = dict(fs.files)
+        with self.assertRaisesRegex(ValueError, "Unrecognized staged batches"):
+            execute_code(GENERATOR, FakeSpark(), FakeDbutils(settings, fs))
+        self.assertEqual(fs.files, before)
+
+    def test_committed_cleanup_preserves_staged_copy_with_wrong_digest(self):
+        class MismatchedStagedCopy(FakeFs):
+            def put(self, path, content, overwrite=False):
+                result = super().put(path, content, overwrite)
+                if "/manifests/" in path:
+                    self.put(copy, "corrupt staged payload")
+                return result
+
+        fs = MismatchedStagedCopy()
+        settings = self.settings("staging-digest")
+        stage = "/Volumes/workspace/careflow360/landing/_staging/staging-digest"
+        copy = f"{stage}/adt/batch_staging-digest_0000.json"
+        with self.assertRaisesRegex(ValueError, "Staged batch digest differs"):
+            execute_code(GENERATOR, FakeSpark(), FakeDbutils(settings, fs))
+        self.assertEqual(fs.files[copy], "corrupt staged payload")
+        self.assertIn(f"{stage}/prepared.json", fs.files)
+        self.assertEqual(len(event_rows(fs, "triage")), 50)
 
     def test_cleanup_only_prunes_one_verified_run_and_skips_publication(self):
         class InterruptedCleanupFs(FakeFs):
@@ -717,17 +790,21 @@ class BedConflictAggregateTests(unittest.TestCase):
         exec(compile(ast.Module(body=[node], type_ignores=[]), "<beds>", "exec"), scope)
         with sqlite3.connect(":memory:") as db:
             db.row_factory = sqlite3.Row
+            db.create_function("regexp", 2, lambda pattern, bed: re.search(pattern, bed) is not None)
             db.execute("CREATE TABLE patient(patient_id TEXT,current_department TEXT,current_bed_id TEXT,is_currently_admitted BOOLEAN)")
             db.executemany("INSERT INTO patient VALUES(?,?,?,?)", [
                 ("P001", "ED", "1", 1), ("P002", "ED", "1", 1),
                 ("Prun-1", "ED", "2", 1), ("P003", "ED", "2", 1),
                 ("Prun-2", "ED", "3", 0), ("P004", "ED", "3", 1),
+                ("Prun-3", "Emergency", "ED-005", 1), ("P005", "ICU", "ED-005", 1),
+                ("P006", "Emergency", "1", 1),
             ])
             def sql(query):
                 self.assertNotIn("collect_set", query)
-                return SimpleNamespace(first=lambda: db.execute(query.replace("workspace.gold.patient", "patient")).fetchone())
+                adapted = query.replace("workspace.gold.patient", "patient").replace(" RLIKE ", " REGEXP ")
+                return SimpleNamespace(first=lambda: db.execute(adapted).fetchone())
             result = scope["bed_conflict_summary"](SimpleNamespace(sql=sql), "workspace.gold.patient")
-            self.assertEqual(tuple(result), (1, 1, 2))
+            self.assertEqual(tuple(result), (2, 1, 2))
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

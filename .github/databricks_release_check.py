@@ -58,6 +58,16 @@ def check_single_writer(settings, resource):
         sys.exit(f"Protected project job must retain exactly one concurrent run: {resource}")
 
 
+def check_pipeline_execution(settings, resource):
+    if not isinstance(settings, dict):
+        sys.exit(f"Missing protected pipeline settings: {resource}")
+    if (settings.get("serverless") is not True or settings.get("continuous") is not False
+            or settings.get("clusters")):
+        sys.exit(f"Free Edition pipeline must be triggered and serverless: {resource}")
+    if settings.get("channel", "CURRENT") != "CURRENT":
+        sys.exit(f"Protected pipeline must use the CURRENT runtime channel: {resource}")
+
+
 def check_compatibility(config):
     resources = config["resources"]
     if any(resources.get(key) for key in ("warehouses", "sql_warehouses")):
@@ -108,12 +118,7 @@ def check_compatibility(config):
                 seen.add(package)
 
     for key, pipeline in resources.get("pipelines", {}).items():
-        if (
-            pipeline.get("serverless") is not True
-            or pipeline.get("continuous") is not False
-            or pipeline.get("clusters")
-        ):
-            sys.exit(f"Free Edition pipeline must be triggered and serverless: {key}")
+        check_pipeline_execution(pipeline, key)
 
 
 def check_plan(plan):
@@ -130,6 +135,12 @@ def check_plan(plan):
             sys.exit(f"Expected deployed resource binding is missing or changed: {resource}")
         if entry.get("action") not in {"skip", "update"}:
             sys.exit(f"Expected deployed resource requires separate review: {resource}")
+        if resource.startswith("pipelines."):
+            settings = entry["remote_state"]
+            if entry["action"] == "update":
+                proposed = entry.get("new_state")
+                settings = proposed.get("value") if isinstance(proposed, dict) else None
+            check_pipeline_execution(settings, resource)
 
     for resource, entry in sorted(entries.items()):
         action = entry.get("action")
@@ -211,7 +222,26 @@ def check_job_timeouts(live, expected, resource):
             sys.exit(f"Live timeout retry policy differs from the deployment target: {resource}/{key}")
 
 
-def check_job_entrypoints(observed, expected, resource, *, saved_plan=False):
+NOTEBOOK_RESOURCE_NAME = re.compile(r"\$\{resources\.(schemas|volumes|experiments)\.([A-Za-z0-9_-]+)\.name\}")
+
+
+def resolved_notebook_parameters(parameters, resources, mismatch):
+    if (not isinstance(parameters, dict)
+            or any(not isinstance(key, str) or not isinstance(value, str) for key, value in parameters.items())):
+        mismatch()
+    resolved = {}
+    for key, value in parameters.items():
+        if match := NOTEBOOK_RESOURCE_NAME.fullmatch(value):
+            kind, resource = match.groups()
+            name = resources.get(kind, {}).get(resource, {}).get("name")
+            if not isinstance(name, str) or not name or "${" in name:
+                mismatch()
+            value = name
+        resolved[key] = value
+    return resolved
+
+
+def check_job_entrypoints(observed, expected, resource, *, saved_plan=False, resources=None):
     """The same task keys can point to different executable targets."""
     label = "Saved plan" if saved_plan else "Live job"
 
@@ -256,8 +286,19 @@ def check_job_entrypoints(observed, expected, resource, *, saved_plan=False):
             mismatch(key)
         if kind == "notebook_task":
             path = target_entry.get("notebook_path")
+            raw_parameters = target_entry.get("base_parameters", {})
+            target_parameters = resolved_notebook_parameters(raw_parameters, resources or {}, lambda: mismatch(key))
+            actual_parameters = actual_entry.get("base_parameters", {})
+            if saved_plan:
+                # Updates can retain the exact bundle expression until apply.
+                if (isinstance(actual_parameters, dict) and actual_parameters.keys() == raw_parameters.keys()
+                        and all(actual_parameters[name] in (raw_parameters[name], target_parameters[name])
+                                for name in raw_parameters)):
+                    actual_parameters = target_parameters
             if (not isinstance(path, str) or not path or path != actual_entry.get("notebook_path")
-                    or target_entry.get("source", "WORKSPACE") != actual_entry.get("source", "WORKSPACE")):
+                    or target_entry.get("source", "WORKSPACE") != actual_entry.get("source", "WORKSPACE")
+                    or not isinstance(target_parameters, dict) or not isinstance(actual_parameters, dict)
+                    or target_parameters != actual_parameters):
                 mismatch(key)
         elif kind == "pipeline_task":
             target_id = resolve_pipeline(target_entry.get("pipeline_id"), key)
@@ -270,6 +311,17 @@ def check_job_entrypoints(observed, expected, resource, *, saved_plan=False):
             mismatch(key)
 
 
+def check_job_schedule(observed, expected, resource):
+    actual_schedule = observed.get("schedule")
+    target_schedule = expected.get("schedule")
+    fields = ("pause_status", "quartz_cron_expression", "timezone_id")
+    if (not isinstance(actual_schedule, dict) or not isinstance(target_schedule, dict)
+            or any(not isinstance(target_schedule.get(field), str)
+                   or not target_schedule[field]
+                   or actual_schedule.get(field) != target_schedule[field] for field in fields)):
+        sys.exit(f"Protected job schedule differs from the deployment target: {resource}")
+
+
 def check_saved_job_entrypoints(plan, config):
     for resource in PROTECTED_RESOURCES:
         kind, key = resource.split(".", 1)
@@ -277,7 +329,10 @@ def check_saved_job_entrypoints(plan, config):
             continue
         entry = plan["plan"][f"resources.{resource}"]
         observed = (entry.get("new_state") or {}).get("value") if entry["action"] == "update" else entry.get("remote_state")
-        check_job_entrypoints(observed, config["resources"]["jobs"][key], resource, saved_plan=True)
+        resources = config["resources"]
+        check_job_entrypoints(observed, resources["jobs"][key], resource, saved_plan=True, resources=resources)
+        check_job_schedule(observed, config["resources"]["jobs"][key], resource)
+        check_job_timeouts(observed, config["resources"]["jobs"][key], resource)
 
 
 def smoke_check(summary, config):
@@ -291,16 +346,11 @@ def smoke_check(summary, config):
             settings = live["settings"]
             target = config["resources"]["jobs"][key]
             check_job_timeouts(settings, target, resource)
-            check_job_entrypoints(settings, target, resource)
-            live_schedule = settings.get("schedule", {})
-            target_schedule = target["schedule"]
-            fields = ("pause_status", "quartz_cron_expression", "timezone_id")
-            if any(live_schedule.get(field) != target_schedule[field] for field in fields):
-                sys.exit(f"Live job schedule differs from the deployment target: {resource}")
+            check_job_entrypoints(settings, target, resource, resources=config["resources"])
+            check_job_schedule(settings, target, resource)
         if kind == "pipelines":
             live = databricks_get(kind, identity)["spec"]
-            if live.get("serverless") is not True or live.get("continuous") is not False:
-                sys.exit(f"Live pipeline is not triggered and serverless: {resource}")
+            check_pipeline_execution(live, resource)
         print(f"Verified {resource}")
 
 

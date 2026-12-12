@@ -33,7 +33,11 @@ class DeploymentPlanTests(unittest.TestCase):
             "plan": {
                 f"resources.{resource}": {
                     "action": "skip",
-                    "remote_state": {field: resource_id},
+                    "remote_state": {
+                        field: resource_id,
+                        **({"serverless": True, "continuous": False, "channel": "CURRENT"}
+                           if resource.startswith("pipelines.") else {}),
+                    },
                 }
                 for resource, (field, resource_id) in PROTECTED_RESOURCES.items()
             },
@@ -72,6 +76,43 @@ class DeploymentPlanTests(unittest.TestCase):
                 invalid["plan"]["resources.jobs.another_job"] = {"action": action}
                 with self.assertRaisesRegex(SystemExit, "Review required"):
                     check_plan(invalid)
+
+    def test_saved_plan_certifies_protected_pipeline_effective_settings(self):
+        pipeline = next(value for key, value in self.plan["plan"].items()
+                        if key.startswith("resources.pipelines."))
+        stable = {"serverless": True, "continuous": False, "channel": "CURRENT"}
+        pipeline["remote_state"].update(stable)
+        check_plan(self.plan)
+
+        for action in ("skip", "update"):
+            pipeline["action"] = action
+            for settings in (
+                {"channel": "PREVIEW"}, {"serverless": False},
+                {"continuous": True}, {"clusters": [{"label": "default"}]},
+            ):
+                with self.subTest(action=action, settings=settings):
+                    effective = {**stable, **settings}
+                    if action == "update":
+                        pipeline["remote_state"].update(stable)
+                        pipeline["new_state"] = {"value": effective}
+                    else:
+                        pipeline["remote_state"].update(effective)
+                    with self.assertRaisesRegex(SystemExit, "CURRENT runtime channel|triggered and serverless"):
+                        check_plan(self.plan)
+                    pipeline["remote_state"].update(stable)
+                    pipeline["remote_state"].pop("clusters", None)
+
+        pipeline["new_state"] = {"value": stable}
+        check_plan(self.plan)
+        for missing in (None, {"value": None}, {"value": {}}, {"value": []}):
+            with self.subTest(missing=missing):
+                pipeline["new_state"] = missing
+                with self.assertRaisesRegex(SystemExit, "pipeline settings|triggered and serverless"):
+                    check_plan(self.plan)
+        # An in-place update can correct an already-drifted remote channel.
+        pipeline["remote_state"]["channel"] = "PREVIEW"
+        pipeline["new_state"] = {"value": stable}
+        check_plan(self.plan)
 
     def test_additional_warehouse_creation_is_rejected(self):
         self.plan["plan"]["resources.warehouses.extra"] = {"action": "create"}
@@ -150,6 +191,17 @@ class FreeEditionTests(unittest.TestCase):
         job["environments"][0]["spec"]["dependencies"] = ["scikit-learn==1.7.2"]
         check_compatibility({"resources": self.resources})
 
+    def test_only_current_pipeline_channel_is_accepted(self):
+        pipeline = self.resources["pipelines"]["gold"]
+        check_compatibility({"resources": self.resources})
+        pipeline["channel"] = "CURRENT"
+        check_compatibility({"resources": self.resources})
+        for channel in ("PREVIEW", "unknown", "", None, True):
+            with self.subTest(channel=channel):
+                pipeline["channel"] = channel
+                with self.assertRaisesRegex(SystemExit, "CURRENT runtime channel"):
+                    check_compatibility({"resources": self.resources})
+
     def test_continuous_pipeline_is_rejected(self):
         self.resources["pipelines"]["gold"]["continuous"] = True
         with self.assertRaisesRegex(SystemExit, "triggered and serverless"):
@@ -202,7 +254,16 @@ class ProtectedTaskEntryPointTests(unittest.TestCase):
             "task_key": "refresh",
             "pipeline_task": {"pipeline_id": "${resources.pipelines.adopted.id}"},
         }
-        self.target = {"tasks": [self.notebook, self.pipeline]}
+        self.notebook["timeout_seconds"] = 100
+        self.pipeline["timeout_seconds"] = 100
+        self.pipeline["depends_on"] = [{"task_key": self.notebook["task_key"]}]
+        self.target = {
+            "tasks": [self.notebook, self.pipeline], "timeout_seconds": 300,
+            "max_concurrent_runs": 1, "queue": {"enabled": True},
+        }
+        self.target["schedule"] = {
+            "pause_status": "UNPAUSED", "quartz_cron_expression": "0 0 2 * * ?", "timezone_id": "UTC",
+        }
         self.live = copy.deepcopy(self.target)
         self.live["tasks"][0]["notebook_task"]["source"] = "WORKSPACE"
         self.live["tasks"][1]["pipeline_task"]["pipeline_id"] = "pinned-pipeline"
@@ -232,6 +293,99 @@ class ProtectedTaskEntryPointTests(unittest.TestCase):
             mutation(observed["tasks"])
             with self.assertRaisesRegex(SystemExit, "Live job task entry point"):
                 check_job_entrypoints(observed, self.target, "jobs.example")
+
+    def test_saved_job_dependencies_retries_and_timeouts_are_checked_before_apply(self):
+        config = {"resources": {"jobs": {"example": self.target}}}
+        for action in ("update", "skip"):
+            for job_change, task_change in (
+                ({"timeout_seconds": 500}, {}),
+                ({"max_concurrent_runs": 2}, {}),
+                ({"queue": {"enabled": False}}, {}),
+                ({}, {"timeout_seconds": 200}),
+                ({}, {"max_retries": 20}),
+                ({}, {"run_if": "ALL_DONE"}),
+                ({}, {"depends_on": []}),
+                ({}, {"retry_on_timeout": True}),
+            ):
+                with self.subTest(action=action, job_change=job_change, task_change=task_change):
+                    observed = copy.deepcopy(self.target if action == "update" else self.live)
+                    plan = {"plan": {"resources.jobs.example": {
+                        "action": action, "new_state": {"value": observed}, "remote_state": observed,
+                    }}}
+                    check_saved_job_entrypoints(plan, config)
+                    observed.update(job_change)
+                    observed["tasks"][1].update(task_change)
+                    with self.assertRaisesRegex(SystemExit, "timeout|concurrent|concurrency|queue|dependencies|retry"):
+                        check_saved_job_entrypoints(plan, config)
+
+    def test_saved_job_schedule_is_checked_before_apply(self):
+        config = {"resources": {"jobs": {"example": self.target}}}
+        for action in ("update", "skip"):
+            observed = copy.deepcopy(self.target if action == "update" else self.live)
+            plan = {"plan": {"resources.jobs.example": {
+                "action": action, "new_state": {"value": observed}, "remote_state": observed,
+            }}}
+            check_saved_job_entrypoints(plan, config)
+            schedule = observed["schedule"]
+            for broken in (
+                None,
+                {**schedule, "pause_status": "PAUSED"},
+                {**schedule, "quartz_cron_expression": "0 0 8 * * ?"},
+                {**schedule, "timezone_id": "America/Chicago"},
+                {"pause_status": "UNPAUSED"},
+            ):
+                with self.subTest(action=action, schedule=broken):
+                    observed["schedule"] = broken
+                    with self.assertRaisesRegex(SystemExit, "job schedule"):
+                        check_saved_job_entrypoints(plan, config)
+
+    def test_notebook_parameters_are_checked_in_plan_and_live_settings(self):
+        self.target["tasks"][0]["notebook_task"]["base_parameters"] = {
+            "catalog": "workspace", "run_id": "{{job.run_id}}",
+        }
+        self.live["tasks"][0]["notebook_task"]["base_parameters"] = {
+            "run_id": "{{job.run_id}}", "catalog": "workspace",
+        }
+        for saved_plan in (False, True):
+            def check(observed):
+                if saved_plan:
+                    plan = {"plan": {"resources.jobs.example": {
+                        "action": "update", "new_state": {"value": observed},
+                    }}}
+                    config = {"resources": {"jobs": {"example": self.target}}}
+                    return check_saved_job_entrypoints(plan, config)
+                return check_job_entrypoints(observed, self.target, "jobs.example")
+            observed = copy.deepcopy(self.target if saved_plan else self.live)
+            check(observed)
+            for parameters in (
+                None,
+                {"catalog": "workspace"},
+                {"catalog": "other", "run_id": "{{job.run_id}}"},
+                {"catalog": "workspace", "run_id": "42"},
+                {"catalog": "workspace", "run_id": "{{job.run_id}}", "reset": "true"},
+                ["workspace", "{{job.run_id}}"],
+            ):
+                with self.subTest(saved_plan=saved_plan, parameters=parameters):
+                    observed["tasks"][0]["notebook_task"]["base_parameters"] = parameters
+                    with self.assertRaisesRegex(SystemExit, "task entry point"):
+                        check(observed)
+
+    def test_careflow_resource_names_resolve_without_accepting_other_references(self):
+        expression = "${resources.schemas.gold.name}"
+        self.notebook["notebook_task"]["base_parameters"] = {"schema": expression}
+        self.live["tasks"][0]["notebook_task"]["base_parameters"] = {"schema": "careflow_gold"}
+        resources = {"schemas": {"gold": {"name": "careflow_gold"}}}
+        check_job_entrypoints(self.live, self.target, "jobs.example", resources=resources)
+        check_job_entrypoints(self.target, self.target, "jobs.example", resources=resources, saved_plan=True)
+        observed = copy.deepcopy(self.target)
+        observed["tasks"][0]["notebook_task"]["base_parameters"]["schema"] = "${resources.schemas.other.name}"
+        with self.assertRaisesRegex(SystemExit, "task entry point"):
+            check_job_entrypoints(observed, self.target, "jobs.example", resources=resources, saved_plan=True)
+        with self.assertRaisesRegex(SystemExit, "task entry point"):
+            check_job_entrypoints(self.live, self.target, "jobs.example")
+        self.live["tasks"][0]["notebook_task"]["base_parameters"]["schema"] = expression
+        with self.assertRaisesRegex(SystemExit, "task entry point"):
+            check_job_entrypoints(self.live, self.target, "jobs.example", resources=resources)
 
     def test_saved_plan_checks_the_payload_that_will_be_applied(self):
         for action, key in (("update", "new_state"), ("skip", "remote_state")):

@@ -47,7 +47,7 @@ variables:
     description: SHA-256 of the deployed triage notebook source (including its pinned environment).
     # Hash of the LF repo blob (git show HEAD:src/notebooks/04_train_triage_model.py | sha256sum),
     # matching what CI hashes on Linux. A Windows checkout with CRLF would hash different bytes.
-    default: "ffdc583c802ebd42ff9af5748f78596c6a187416f914789aebd22b41c490eeda"
+    default: "ec9f6cff990c2052e4f7b12da07702027f461b889a944bb8473dec932694136d"
 
 # This dashboard has an existing standalone Workspace instance.
 sync:
@@ -68,7 +68,7 @@ targets:
       jobs:
         careflow360_job:
           schedule:
-            pause_status: UNPAUSED
+            pause_status: PAUSED
     workspace:
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
 
@@ -84,7 +84,7 @@ targets:
       jobs:
         careflow360_job:
           schedule:
-            pause_status: UNPAUSED
+            pause_status: PAUSED
     # Separate development target. The live schedule uses ci.
     workspace:
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
@@ -102,4 +102,3 @@ targets:
       pipelines:
         hospital_pipeline:
           name: CareFlow360_DAB_Pipeline
-          development: false

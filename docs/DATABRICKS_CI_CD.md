@@ -9,7 +9,9 @@ compute and does not start a job or pipeline run.
 
 ## Deployment status
 
-The existing job and pipeline are bound to `ci`. Run **CareFlow360 repository checks** manually on `main` to deploy on demand. Automatic deployment on pushes to `main` requires the repository opt-in below. If the workflow is blocked, follow the [reviewed manual deployment from main](DATABRICKS_WORKSPACE_SYNC.md#step-2--deploy-the-existing-bundle-from-github-main).
+The existing job and pipeline are bound to `ci`. Pipeline deployment mode comes from the bundle target. Development targets retain development behavior and keep their schedules paused and can be run manually. The bound `ci` target keeps its existing enabled daily schedule. Run **CareFlow360 repository checks** manually on `main` to deploy on demand. Automatic deployment on pushes to `main` requires the repository opt-in below. If the workflow is blocked, follow the [reviewed manual deployment from main](DATABRICKS_WORKSPACE_SYNC.md#step-2--deploy-the-existing-bundle-from-github-main).
+
+The protected triggered pipeline uses the Databricks CURRENT runtime channel. The release check rejects Preview in the resolved bundle, saved plan, and live pipeline readback. A missing channel uses the Databricks CURRENT default.
 
 ## One-time setup
 
@@ -72,7 +74,17 @@ bindings, and live bundle plan actions using the deployed target. The workflow
 summary records the exact commit, bundle target, operation, and completion
 time.
 
+The static driver-read check treats a literal DataFrame limit as a row bound
+when it follows the last operation that could add rows. A join, union,
+generator expression, or unknown transform after a limit needs review before
+collecting its results. Plain column-name projections and filters preserve the
+limit for this check.
+
 ## Job runtime limits
+
+The static compatibility suite lists SQL CROSS JOIN review candidates with
+file and line locations. Review the cardinality and input bounds for each
+candidate. Intentional, bounded joins remain supported.
 
 The bundle caps each run at 50 minutes and keeps the existing one-run
 concurrency and queue. CareFlow360 allows 30 minutes for Lakeflow, 25 minutes for model training
@@ -110,7 +122,15 @@ Give its deployment identity access to the bound bundle state and resources
 it manages. The Jobs API authentication check proves access to the workspace.
 Review effective workspace roles and grants separately.
 
+The protected task check verifies notebook base parameters in the saved plan and
+the live Jobs response. The protected schedule, execution dependencies,
+queue, concurrency, retries and timeouts are compared before applying the
+plan and after deployment. Differences stop validation without logging parameter
+values. Databricks may omit an empty parameter map.
+
 ## Read the scheduled run status
+
+The status report uses the two-hour observation window after the expected daily tick. A periodic run that starts later remains visible in history without certifying the expected slot.
 
 On `main`, run the workflow with `operation=status` to inspect scheduled
 job history with read-only Jobs API requests and skips the release test suite. The workflow
@@ -121,6 +141,10 @@ allows two hours for delay, and reports a bounded window of up to 25 runs over
 eight days. The report keeps manual successes distinct from periodic runs and
 retains the last observed periodic failure after later successes. A paused
 schedule reports its configured state.
+A full history window whose oldest run starts at or after the expected slot
+reports `HISTORY_LIMIT_REACHED` when a periodic run was not observed. Other runs
+at that same timestamp could be outside the window. Malformed cron or timezone
+metadata reports `SCHEDULE_NOT_EVALUATED`.
 
 The status workflow also reads the latest successful periodic run by ID and
 reports successful task execution times when Databricks returns matching run
