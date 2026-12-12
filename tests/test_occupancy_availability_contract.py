@@ -1,19 +1,63 @@
-"""The as-of report must gate each source by its own recorded ingest time."""
+"""Exercise actual backtest eligibility and bed-conflict SQL on isolated fixtures."""
+import sqlite3
 from pathlib import Path
 import unittest
 
+REPORT = (Path(__file__).resolve().parents[1] / "sql/evaluate_occupancy_forecast.sql").read_text()
+CAPACITIES = dict(Emergency=80, Observation=60, Medical=60, Surgical=60, ICU=40, Telemetry=40)
 
-class OccupancyAvailabilityContract(unittest.TestCase):
-    def test_origin_and_target_share_ingest_cutoff(self):
-        report = (Path(__file__).resolve().parents[1] / "sql/evaluate_occupancy_forecast.sql").read_text(encoding="utf-8")
-        self.assertIn("SELECT origin_day AS day FROM origins UNION SELECT target_day AS day FROM origins", report)
-        self.assertIn("AND t._ingest_ts < s.as_of", report)
-        self.assertIn("AND a._ingest_ts < c.as_of", report)
-        self.assertIn("a.event_ts <= a._ingest_ts + INTERVAL 5 MINUTES", report)
-        observed_days = report.split("observed_days AS (", 1)[1].split("origins AS", 1)[0]
-        self.assertIn("WHERE _ingest_ts <", observed_days)
 
-    def test_empty_support_has_a_named_status_and_no_error_estimates(self):
-        report = (Path(__file__).resolve().parents[1] / "sql/evaluate_occupancy_forecast.sql").read_text(encoding="utf-8")
-        self.assertIn("SELECT 'no_eligible_origins', 'All departments', 0, 0,", report)
-        self.assertIn("WHERE NOT EXISTS (SELECT 1 FROM metrics)", report)
+def body(name, following):
+    return REPORT.split(name + " AS (", 1)[1].split("), " + following, 1)[0]
+
+
+class EligibleCensus(unittest.TestCase):
+    def test_complete_immutable_observation(self):
+        query = body("complete_days", "triage_ranked").replace("count_if(", "sum(")
+        with sqlite3.connect(":memory:") as db:
+            db.create_function("fixture_now", 0, lambda: "2026-12-08 13:00:00")
+            query = query.replace("current_timestamp()", "fixture_now()")
+            db.execute("CREATE TABLE captured(snapshot_day, observed_at, department, occupied_beds, capacity, beds)")
+            for i, (department, capacity) in enumerate(CAPACITIES.items()):
+                db.execute("INSERT INTO captured VALUES ('2026-12-08','2026-12-08 12:00:00',?,0,?,?)",
+                           (department, capacity, capacity))
+                self.assertEqual(len(db.execute(query).fetchall()), int(i == 5))
+            db.execute("UPDATE captured SET observed_at='2026-12-08 12:00:01' WHERE department='ICU'")
+            self.assertEqual(db.execute(query).fetchall(), [])
+            db.execute("UPDATE captured SET observed_at='2026-12-08 12:00:00', occupied_beds=99 WHERE department='ICU'")
+            self.assertEqual(db.execute(query).fetchall(), [])
+
+    def test_conflicting_shared_bed_and_unreconciled_census_exclude_day(self):
+        query = body("bad_days", "census")
+        with sqlite3.connect(":memory:") as db:
+            db.executescript("""
+                CREATE TABLE assigned(snapshot_day,department,bed_id,assignments);
+                CREATE TABLE capacities(department,beds);
+                CREATE TABLE captured(snapshot_day,department,occupied_beds);
+                CREATE TABLE occupied AS SELECT snapshot_day,department,count(*) AS beds FROM assigned GROUP BY 1,2;
+                INSERT INTO capacities VALUES ('ICU',40),('Medical',60);
+                INSERT INTO assigned VALUES ('a','ICU','I01',2),('b','ICU','I01',1),('b','Medical','I01',1),
+                ('c', 'Unknown','X',1),('ok','ICU','I01',1);
+                INSERT INTO captured VALUES ('mismatch','ICU',1),('zero','ICU',0),('ok','ICU',1);
+                INSERT INTO occupied VALUES ('ok','ICU',1);
+            """)
+            self.assertEqual({r[0] for r in db.execute(query)}, {"a", "b", "c", "mismatch"})
+
+
+class GeneratedLengthOfStay(unittest.TestCase):
+    def test_discharged_and_censored_encounters_have_distinct_contracts(self):
+        from datetime import datetime
+        from test_end_to_end_contracts import FakeDbutils, FakeFs, FakeSpark, GENERATOR, event_rows, execute_code
+
+        storage = FakeFs()
+        execute_code(GENERATOR, FakeSpark(), FakeDbutils({"run_id": "occupancy-los-170",
+                     "num_patients": "500", "num_batches": "5"}, storage))
+        events = event_rows(storage, "adt")
+        admissions = {r["encounter_id"]: datetime.fromisoformat(r["event_ts"])
+                      for r in events if r["event_type"] == "A01_ADMIT"}
+        discharges = {r["encounter_id"]: datetime.fromisoformat(r["event_ts"])
+                      for r in events if r["event_type"] == "A03_DISCHARGE"}
+        self.assertEqual(len(admissions), 500)
+        self.assertTrue(0 < len(discharges) < len(admissions))
+        completed = [(when-admissions[encounter]).total_seconds()/60 for encounter, when in discharges.items()]
+        self.assertTrue(all(220 <= minutes <= 470 for minutes in completed))
