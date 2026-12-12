@@ -27,6 +27,50 @@ def report_query(notebook, view):
 
 
 class MonitoringObservationContract(unittest.TestCase):
+    def test_output_distribution_uses_unambiguous_valid_encounter_evidence(self):
+        query = report_query("04_train_triage_model.py", "triage_output_distribution").split(" AS\n", 1)[1]
+        # Spark allows GROUP BY ALL and count_if. Expand the group for the same
+        # query to execute in SQLite and keep all validation expressions intact.
+        query = query.replace("GROUP BY ALL", "GROUP BY feature_date,model_version,model_run_id,arrival_mode,sex,predicted_triage_acuity")
+        query = query.replace("current_timestamp()", "CURRENT_TIMESTAMP")
+        with sqlite3.connect(":memory:") as db:
+            db.row_factory = sqlite3.Row
+            db.create_function("isnan", 1, lambda value: value == "NaN")
+            db.create_function("try_divide", 2, lambda top, bottom: top / bottom if bottom else None)
+            class CountIf:
+                def __init__(self):
+                    self.count = 0
+                def step(self, condition):
+                    self.count += bool(condition)
+                def finalize(self):
+                    return self.count
+            db.create_aggregate("count_if", 1, CountIf)
+            db.execute("""CREATE TABLE stored_predictions (
+                patient_id TEXT, encounter_id TEXT, feature_snapshot_ts TEXT, model_version TEXT,
+                model_run_id TEXT, arrival_mode TEXT, sex TEXT, predicted_triage_acuity INT, raw_max_probability
+            )""")
+            db.executemany("INSERT INTO stored_predictions VALUES (?,?,?,?,?,?,?,?,?)", [
+                ("p1", "e1", "2026-01-01", "1", "r", "walk", "F", 2, 0.8),
+                ("p1", "e1", "2026-01-01", "1", "r", "walk", "F", 2, 0.8),
+                ("p2", "e1", "2026-01-01", "1", "r", "walk", "F", 2, 1.1),
+                ("p3", "e1", "2026-01-01", "1", "r", "walk", "F", 3, "NaN"),
+                ("p4", "e1", "2026-01-01", "1", "r", "walk", "F", 99, 0.9),
+                ("p5", "e1", "2026-01-01", "1", "r", "walk", "F", 2, 0.9),
+                ("p5", "e1", "2026-01-01", "1", "r", "walk", "F", 4, 0.9),
+                ("p6", "e1", "2026-01-01", "1", "r", "walk", "F", 3, 0.7),
+                ("p6", "e1", "2099-01-01", "1", "r", "walk", "F", 3, 0.7),
+                (" ", "e1", "2026-01-01", "1", "r", "walk", "F", 2, 0.8),
+                ("p7", "e1", "2026-01-01", None, None, "walk", "F", 2, None),
+                ("p8", "e1", "2026-01-01", "1", "other-r", "walk", "F", 2, 0.7),
+            ])
+            data = {(row["model_run_id"], row["predicted_triage_acuity"]): dict(row)
+                    for row in db.execute(query)}
+        self.assertEqual(set(data), {("r", 2), ("r", 3), ("other-r", 2), (None, 2)})
+        for cls, expected in ((2, (2, 1, 0.8, 0.5)), (3, (2, 1, 0.7, 0.5))):
+            row = data["r", cls]
+            self.assertEqual(tuple(row[k] for k in ("encounters", "unknown_confidence", "mean_uncalibrated_probability",
+                                                    "predicted_class_share")), expected)
+
     def test_timestamp_predicate_rejects_future_and_expired_rows(self):
         q = report_query("04_train_triage_model.py", "triage_feature_monitor")
         predicate = q.split("FROM stored_predictions WHERE ", 1)[1].split("), limits", 1)[0]
