@@ -86,12 +86,28 @@ The static compatibility suite lists SQL CROSS JOIN review candidates with
 file and line locations. Review the cardinality and input bounds for each
 candidate. Intentional, bounded joins remain supported.
 
-The bundle caps each run at 50 minutes and keeps the existing one-run
-concurrency and queue. CareFlow360 allows 30 minutes for Lakeflow, 25 minutes for model training
-and scoring, 15 minutes for maintenance, and 10 minutes for each other task.
-When Databricks reports a timeout, inspect the failed task and its recovery
-state before resuming. The deployment smoke check verifies the live job and
-task deadlines and timeout retry settings.
+The bundle caps each run at 50 minutes with one concurrent run and queueing enabled.
+Per-attempt limits are 30 minutes for Lakeflow, 25 minutes for model training and
+scoring, 15 minutes for maintenance, and 10 minutes for each other task. The
+configured maxima along generation, Lakeflow, presentation, model, validation
+and maintenance add up to 100 minutes. Policy generation runs in parallel with
+the model task. The 50-minute job deadline still applies, so a downstream task
+may receive less than its own limit. The job and task limits remain unchanged.
+
+Validation checks the actual dependency graph, rejects invalid or unbounded retry
+settings, and recomputes the longest path using configured attempts. A task's
+contribution is its first attempt's timeout plus `max_retries` times the larger
+of its timeout and the configured start-to-start retry interval rounded up to
+seconds. The guard flags growth beyond the reviewed attempt envelope and compares
+retry intervals and serverless auto-optimization before apply and during live
+readback. Databricks can add serverless automatic retries. The calculated
+100 minutes covers configured attempts and does not predict runtime or guarantee
+that all attempts fit into one run. Inspect the failed task and its recovery
+state before repairing a timed-out run.
+
+On December 12, 2026, the existing 02:00 UTC scheduled run completed successfully
+in 531 seconds. All seven tasks succeeded on the first attempt. The run records
+observed performance for that execution. [Periodic Databricks run](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/484367296292508/runs/893219987763963) · [Databricks task retry and timeout semantics](https://docs.databricks.com/aws/en/jobs/configure-task) · [Serverless automatic retries](https://docs.databricks.com/aws/en/jobs/run-serverless-jobs)
 
 ## App dependency updates
 

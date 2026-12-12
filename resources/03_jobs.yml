@@ -5,6 +5,7 @@ resources:
       queue:
         enabled: true
       max_concurrent_runs: 1
+      # Whole-run limit. A task can use only the time remaining in the job.
       timeout_seconds: 3000
       # Match the existing workspace job: 02:00 UTC every day.
       # This explicitly opts in to scheduling even on the dev bundle target.
@@ -102,9 +103,9 @@ resources:
               gold_schema: ${resources.schemas.gold_schema.name}
               pipeline_schema: ${resources.schemas.pipeline_schema.name}
               max_snapshot_age_hours: "36"
-              # The generator publishes these values after writing its manifest.
-              # If the pipeline deduplicates the run's random 50-150 new IDs,
-              # the final task FAILS rather than reporting a successful refresh.
+              # The generator publishes these values after committing its manifest.
+              # Validation reconciles the run's reproducible 50–150 synthetic patients
+              # and event keys. Intentional deduplication of replayed copies is expected.
               expected_run_id: "{{tasks.generate_sample_events.values.run_id}}"
               allow_intake_backlog: "{{tasks.train_triage_model.values.intake_backlog}}"
               expected_new_patients: "{{tasks.generate_sample_events.values.num_patients}}"
