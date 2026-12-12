@@ -195,13 +195,18 @@ def bed_conflict_summary(spark, patient_table):
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*){2}", patient_table):
         raise ValueError("Invalid Patient 360 table")
     result = spark.sql(f"""
-        WITH conflicting AS (
-          SELECT current_department, current_bed_id,
-                 COUNT(DISTINCT patient_id) AS patients,
-                 MAX(CASE WHEN instr(patient_id, '-') > 0 THEN 1 ELSE 0 END) AS has_new_era
+        WITH occupied AS (
+          SELECT patient_id, current_bed_id,
+                 CASE WHEN current_bed_id RLIKE '^(ED|OBS|MED|SUR|ICU|TEL)-[0-9]{{3}}$'
+                      THEN NULL ELSE current_department END AS bed_scope
           FROM {patient_table}
           WHERE is_currently_admitted = TRUE AND current_bed_id IS NOT NULL
-          GROUP BY current_department, current_bed_id
+        ), conflicting AS (
+          SELECT current_bed_id, bed_scope,
+                 COUNT(DISTINCT patient_id) AS patients,
+                 MAX(CASE WHEN instr(patient_id, '-') > 0 THEN 1 ELSE 0 END) AS has_new_era
+          FROM occupied
+          GROUP BY current_bed_id, bed_scope
           HAVING COUNT(DISTINCT patient_id) > 1
         )
         SELECT COALESCE(SUM(has_new_era),0) AS new_era_beds,

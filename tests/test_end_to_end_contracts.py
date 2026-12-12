@@ -790,17 +790,21 @@ class BedConflictAggregateTests(unittest.TestCase):
         exec(compile(ast.Module(body=[node], type_ignores=[]), "<beds>", "exec"), scope)
         with sqlite3.connect(":memory:") as db:
             db.row_factory = sqlite3.Row
+            db.create_function("regexp", 2, lambda pattern, bed: re.search(pattern, bed) is not None)
             db.execute("CREATE TABLE patient(patient_id TEXT,current_department TEXT,current_bed_id TEXT,is_currently_admitted BOOLEAN)")
             db.executemany("INSERT INTO patient VALUES(?,?,?,?)", [
                 ("P001", "ED", "1", 1), ("P002", "ED", "1", 1),
                 ("Prun-1", "ED", "2", 1), ("P003", "ED", "2", 1),
                 ("Prun-2", "ED", "3", 0), ("P004", "ED", "3", 1),
+                ("Prun-3", "Emergency", "ED-005", 1), ("P005", "ICU", "ED-005", 1),
+                ("P006", "Emergency", "1", 1),
             ])
             def sql(query):
                 self.assertNotIn("collect_set", query)
-                return SimpleNamespace(first=lambda: db.execute(query.replace("workspace.gold.patient", "patient")).fetchone())
+                adapted = query.replace("workspace.gold.patient", "patient").replace(" RLIKE ", " REGEXP ")
+                return SimpleNamespace(first=lambda: db.execute(adapted).fetchone())
             result = scope["bed_conflict_summary"](SimpleNamespace(sql=sql), "workspace.gold.patient")
-            self.assertEqual(tuple(result), (1, 1, 2))
+            self.assertEqual(tuple(result), (2, 1, 2))
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
