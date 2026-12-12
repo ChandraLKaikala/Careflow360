@@ -47,19 +47,41 @@ def widget(name, default):
     except Exception:
         return str(default)
 
+
+def require_model_source_revision(revision):
+    if not re.fullmatch(r"[0-9a-f]{64}", revision) or revision == "0" * 64:
+        raise ValueError("A SHA-256 model source revision is required")
+
+
+def resolve_model_attempt(start, job_run_id, revision, now):
+    if not start:
+        if job_run_id:
+            raise ValueError("job_started_at is required for a Databricks Job run")
+        return now
+    try:
+        cutoff = datetime.fromisoformat(start[:-1] + "+00:00" if start.endswith("Z") else start)
+    except ValueError as error:
+        raise ValueError("job_started_at must be an ISO 8601 timestamp with an offset") from error
+    if cutoff.utcoffset() is None:
+        raise ValueError("job_started_at must include a UTC offset")
+    cutoff = cutoff.astimezone(timezone.utc)
+    if cutoff > now + timedelta(minutes=5):
+        raise ValueError("job_started_at exceeds the allowed five minutes of clock skew")
+    if job_run_id:
+        require_model_source_revision(revision)
+    return cutoff
+
+
 catalog = widget("catalog", spark.sql("SELECT current_catalog() AS c").first()["c"])
 schema = widget("schema", "careflow360_gold")
-model_code_revision = widget("model_code_revision", "interactive-unversioned")
+model_code_revision = widget("model_code_revision", "interactive-unversioned").strip()
 experiment_path = widget("experiment_path", f"/Workspace/Users/{spark.sql('SELECT current_user() AS u').first()['u']}/careflow360/triage_experiment")
 model_name = widget("model_name", "triage_acuity_model")
 pipeline_schema = widget("pipeline_schema", schema.removesuffix("_gold"))
 replay_run_id = widget("replay_run_id", "").strip()
 scoring_job_run_id = widget("scoring_job_run_id", "").strip() or None
-job_started_at = widget("job_started_at", "").strip()
-attempt_time = (
-    datetime.fromisoformat(job_started_at.replace("Z", "+00:00")).astimezone(timezone.utc)
-    if job_started_at else datetime.now(timezone.utc)
-)
+attempt_time = resolve_model_attempt(widget("job_started_at", "").strip(), scoring_job_run_id,
+                                     model_code_revision, datetime.now(timezone.utc))
 if replay_run_id and not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", replay_run_id):
     raise ValueError("Invalid replay_run_id")
 max_scoring_batches = int(widget("max_scoring_batches", "2"))
@@ -105,20 +127,29 @@ features = numeric + categorical
 encounter_keys = ["patient_id", "encounter_id"]
 # Silver retains intake facts for superseded encounters. An insert-only prediction
 # consumes one durable encounter key even if Patient 360 has advanced to a revisit.
-intake_order = Window.partitionBy(*encounter_keys).orderBy("event_ts", "event_id")
-intake_facts = (
-    spark.table(f"{catalog}.{pipeline_schema}.silver_triage")
-    .dropna(subset=["patient_id", "encounter_id", "event_ts", "triage_acuity"])
-    .withColumn("_rank", F.row_number().over(intake_order))
-    .where(F.col("_rank") == 1)
-    .select(*encounter_keys, F.col("event_id").alias("intake_event_id"),
-            F.col("event_ts").alias("triage_ts"), "_ingest_ts", "triage_acuity", *features)
-)
-# Freeze the fit on the processing cutoff and retain the exact selected cohort digest.
-df = intake_facts.where(
-    (F.col("triage_ts") <= F.lit(attempt_time)) & (F.col("_ingest_ts") <= F.lit(attempt_time))
-).select(
-    *encounter_keys, "triage_acuity", *features)
+def intake_fact_query(table, *, historical=False):
+    cutoff = "AND event_ts <= :training_cutoff AND _ingest_ts <= :training_cutoff" if historical else ""
+    columns = ", ".join(features)
+    return f"""
+        SELECT patient_id, encounter_id, event_id AS intake_event_id, event_ts AS triage_ts,
+               _ingest_ts, triage_acuity, {columns}
+        FROM (
+            SELECT patient_id, encounter_id, event_id, event_ts, _ingest_ts, triage_acuity, {columns},
+                   ROW_NUMBER() OVER (PARTITION BY patient_id, encounter_id ORDER BY event_ts, event_id) AS intake_rank
+            FROM {table}
+            WHERE patient_id IS NOT NULL AND encounter_id IS NOT NULL
+              AND event_ts IS NOT NULL AND triage_acuity IS NOT NULL
+              {cutoff}
+        ) AS ranked WHERE intake_rank = 1
+    """
+
+
+intake_source = f"{catalog}.{pipeline_schema}.silver_triage"
+intake_facts = spark.sql(intake_fact_query(intake_source))
+# Only facts visible by the cutoff can compete to become the historical intake.
+training_intake_facts = spark.sql(intake_fact_query(intake_source, historical=True),
+                                 args={"training_cutoff": attempt_time})
+df = training_intake_facts.select(*encounter_keys, "triage_acuity", *features)
 # A deterministic, quota-bounded sample prevents the pandas driver from
 # exhausting Free Edition as the number of synthetic encounters grows.
 # xxhash64 balances old and new patient encounters; do not use an unseeded
@@ -273,8 +304,9 @@ def resume_training_decision(champion_version, context):
             return champion_version
         if last.data.tags.get("verification_artifact") == "complete":
             # Restore the original verified cohort, even if new inputs have arrived.
-            replay = mlflow.artifacts.load_dict(f"runs:/{last.info.run_id}/release_verification.json")
             original = {key: value for key,value in last.data.tags.items() if key.startswith("careflow_")}
+            require_model_source_revision(original.get("careflow_model_code_revision", ""))
+            replay = mlflow.artifacts.load_dict(f"runs:/{last.info.run_id}/release_verification.json")
             with mlflow.start_run(run_id=last.info.run_id):
                 return release_candidate_or_keep_incumbent(
                     champion_version,last.info.run_id,pd.DataFrame(replay["rows"],columns=features),
@@ -283,6 +315,7 @@ def resume_training_decision(champion_version, context):
 
 
 def train_candidate(champion_version):
+    require_model_source_revision(model_code_revision)
     candidates = (
         df.orderBy(F.xxhash64("patient_id", "encounter_id"), "patient_id", "encounter_id")
         .limit(max_local_rows + 1)
@@ -767,13 +800,21 @@ dbutils.jobs.taskValues.set(key="intake_backlog", value=str(has_backlog).lower()
 spark.sql(
     f"""
     CREATE OR REPLACE VIEW {catalog}.{schema}.triage_model_quality
-    COMMENT 'Per-patient predicted vs actual triage acuity agreement for the live model. Includes in-sample patients; run notebook 09 for holdout-only evaluation.'
-    AS SELECT p.patient_id,
-              p.predicted_triage_acuity,
-              t.triage_acuity AS actual_triage_acuity,
-              CAST(p.predicted_triage_acuity = t.triage_acuity AS INT) AS correct
-    FROM {prediction_table} p
-    JOIN {source_table} t
+    COMMENT 'Synthetic intake agreement on unique encounter pairs, including training encounters.'
+    AS WITH predictions AS (
+      SELECT patient_id, encounter_id, max(predicted_triage_acuity) AS predicted_triage_acuity
+      FROM {prediction_table} GROUP BY patient_id, encounter_id
+      HAVING count(predicted_triage_acuity) = count(*) AND min(predicted_triage_acuity) = max(predicted_triage_acuity)
+         AND max(predicted_triage_acuity) IN (1,2,3,4,5)
+    ), labels AS (
+      SELECT patient_id, encounter_id, max(triage_acuity) AS triage_acuity
+      FROM {source_table} GROUP BY patient_id, encounter_id
+      HAVING count(triage_acuity) = count(*) AND min(triage_acuity) = max(triage_acuity)
+         AND max(triage_acuity) IN (1,2,3,4,5)
+    )
+    SELECT p.patient_id, p.predicted_triage_acuity, t.triage_acuity AS actual_triage_acuity,
+           CAST(p.predicted_triage_acuity = t.triage_acuity AS INT) AS correct, p.encounter_id
+    FROM predictions p JOIN labels t
       ON p.patient_id = t.patient_id AND p.encounter_id = t.encounter_id
     """
 )
@@ -877,6 +918,7 @@ WITH values_by_feature AS (
   SELECT feature_snapshot_ts, model_version,
          stack({len(numeric)},{numeric_stack}) AS (feature,value)
   FROM {prediction_table} WHERE feature_snapshot_ts >= current_timestamp() - INTERVAL 28 DAYS
+    AND feature_snapshot_ts <= current_timestamp()
 ), limits(feature,low,high) AS (
   VALUES ('age',0,120),('systolic_bp',20,300),('diastolic_bp',10,200),('heart_rate',20,250),
     ('respiratory_rate',1,100),('temperature_c',25,45),('spo2',0,100),('gcs_total',3,15),
@@ -895,7 +937,7 @@ WITH values_by_feature AS (
          stddev_samp(value) FILTER (WHERE feature_snapshot_ts < current_timestamp()-INTERVAL 7 DAYS) AS reference_sd
   FROM features GROUP BY feature
 )
-SELECT *,
+SELECT *, 'ALL_INTAKE' AS comparison_scope,
        CASE WHEN recent_n >= 50 AND reference_n >= 50 AND reference_sd > 0
             THEN try_divide(recent_mean-reference_mean,reference_sd) END AS standardized_mean_shift,
        CASE WHEN reference_n < 50 THEN 'INSUFFICIENT_REFERENCE'
@@ -907,10 +949,15 @@ FROM stats
 """)
 spark.sql(f"""
 CREATE OR REPLACE VIEW {catalog}.{schema}.triage_version_agreement AS
+WITH lineage AS (
+  SELECT patient_id, encounter_id, max(model_version) AS model_version, max(model_run_id) AS model_run_id
+  FROM {prediction_table} GROUP BY patient_id, encounter_id
+  HAVING count(DISTINCT struct(model_version, model_run_id)) = 1
+)
 SELECT coalesce(p.model_version,'unknown legacy') AS model_version, count(*) AS scored_encounters,
-       100.0*avg(int(p.predicted_triage_acuity=t.triage_acuity)) AS agreement_pct
-FROM {prediction_table} p JOIN {source_table} t USING(patient_id,encounter_id)
-GROUP BY p.model_version
+       100.0 * avg(q.correct) AS agreement_pct, p.model_run_id
+FROM lineage p JOIN {catalog}.{schema}.triage_model_quality q USING(patient_id,encounter_id)
+GROUP BY p.model_version, p.model_run_id
 """)
 
 
@@ -918,12 +965,12 @@ GROUP BY p.model_version
 spark.sql(f"""
 CREATE OR REPLACE VIEW {catalog}.{schema}.triage_output_distribution AS
 WITH grouped AS (
- SELECT date(feature_snapshot_ts) AS feature_date,model_version,arrival_mode,sex,predicted_triage_acuity,
+ SELECT date(feature_snapshot_ts) AS feature_date,model_version,model_run_id,arrival_mode,sex,predicted_triage_acuity,
         count(*) AS encounters, count_if(raw_max_probability IS NULL) AS unknown_confidence,
         avg(raw_max_probability) AS mean_uncalibrated_probability
- FROM {prediction_table} WHERE feature_snapshot_ts IS NOT NULL
+ FROM {prediction_table} WHERE feature_snapshot_ts <= current_timestamp()
  GROUP BY ALL)
 SELECT *, try_divide(encounters,sum(encounters) OVER
- (PARTITION BY feature_date,model_version,arrival_mode,sex)) AS predicted_class_share
+ (PARTITION BY feature_date,model_version,model_run_id,arrival_mode,sex)) AS predicted_class_share
 FROM grouped
 """)

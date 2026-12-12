@@ -1,6 +1,8 @@
 """Exercise clean install, migration, and recovery on real local Delta tables."""
 
+import ast
 from pathlib import Path
+from types import SimpleNamespace
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -23,6 +25,32 @@ class DeltaReleaseAcceptance(unittest.TestCase):
             {"id": 100, "value": 5},
             {"id": 200, "value": 9},
         ]
+
+    def test_replaced_physical_delta_table_cannot_receive_vacuum(self):
+        replacement = self.target.with_name("replacement")
+        for path in (self.target, replacement):
+            write_deltalake(path, rows(self.legacy))
+        self.assertNotEqual(DeltaTable(self.target).metadata().id, DeltaTable(replacement).metadata().id)
+        reads = iter([self.target, replacement])
+        name = "fixture.pipeline.bronze_adt"
+        def sql(statement):
+            # Real file metadata from each physical Delta table, exposed under
+            # the same catalog name before and after a simulated catalog rebind.
+            self.assertEqual(statement, f"DESCRIBE DETAIL {name}")
+            delta = DeltaTable(next(reads))
+            result = {"format": "delta", "id": delta.metadata().id, "numFiles": len(delta.file_uris())}
+            return SimpleNamespace(first=lambda: result)
+        notebook = Path(__file__).resolve().parents[1] / "src/notebooks/10_maintenance.py"
+        nodes = [n for n in ast.parse(notebook.read_text()).body
+                 if getattr(n, "name", "") in {"delta_detail", "maintain_tables"}]
+        scope = dict(spark=SimpleNamespace(sql=sql, catalog=SimpleNamespace(tableExists=lambda _: True)),
+                     PIPELINE="fixture.pipeline", TABLES=[name], consumer_retention_verified=True,
+                     checkpoint_health=lambda _: True, permits_vacuum=lambda _: True,
+                     input_backlog=lambda: dict(adt=0, triage=0, vitals=0, chief_complaints=0))
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(notebook), "exec"), scope)
+        with self.assertRaisesRegex(RuntimeError, "changed before maintenance"):
+            scope["maintain_tables"]()
+        self.assertEqual([DeltaTable(path).version() for path in (self.target, replacement)], [0, 0])
 
     def test_clean_install_and_repeated_initialization_preserve_current_data(self):
         write_deltalake(self.target, rows(self.legacy), mode="ignore")

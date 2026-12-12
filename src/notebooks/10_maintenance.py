@@ -164,16 +164,32 @@ def input_backlog():
     return pending
 
 
+def delta_detail(table_fqn):
+    from uuid import UUID
+    if not spark.catalog.tableExists(table_fqn):
+        raise RuntimeError(f"Maintenance incomplete: missing table {table_fqn}")
+    row = spark.sql(f"DESCRIBE DETAIL {table_fqn}").first()
+    if row is None or row["format"] != "delta" or type(row["numFiles"]) is not int or row["numFiles"] < 0:
+        raise RuntimeError(f"Maintenance requires Delta file metadata for {table_fqn}")
+    try:
+        table_id = UUID(row["id"])
+        if not table_id.int:
+            raise ValueError("zero UUID")
+    except (TypeError, ValueError, AttributeError, KeyError) as error:
+        raise RuntimeError(f"Maintenance requires a physical Delta ID for {table_fqn}") from error
+    return table_id, row["numFiles"]
+
+
 def maintain_tables():
-    details = {}
-    for table_fqn in TABLES:
-        if not spark.catalog.tableExists(table_fqn):
-            print(f"SKIPPED (missing): {table_fqn}")
-            raise RuntimeError(f"Maintenance incomplete: missing table {table_fqn}")
-        row = spark.sql(f"DESCRIBE DETAIL {table_fqn}").first()
-        if row is None or row["format"] != "delta" or type(row["numFiles"]) is not int or row["numFiles"] < 0:
-            raise RuntimeError(f"Maintenance requires Delta file metadata for {table_fqn}")
-        details[table_fqn] = row["numFiles"]
+    details = {name: delta_detail(name) for name in TABLES}
+    if len({identity for identity, _ in details.values()}) != len(TABLES):
+        raise RuntimeError("Multiple maintenance targets refer to the same physical Delta table")
+
+    def current_files(name):
+        identity, file_count = delta_detail(name)
+        if identity != details[name][0]:
+            raise RuntimeError(f"Physical Delta table changed before maintenance: {name}")
+        return file_count
 
     def vacuum_gate():
         try:
@@ -191,18 +207,19 @@ def maintain_tables():
             print(f"Lakeflow progress unavailable: {type(error).__name__}.")
             return False
 
-    can_vacuum = vacuum_gate()
+    can_vacuum = consumer_retention_verified and vacuum_gate()
     if not can_vacuum:
         print("VACUUM skipped: consumer retention, completed flows, or landing backlog not fully verified.")
 
-    for table_fqn, file_count in details.items():
+    for table_fqn, (_, file_count) in details.items():
         actions = []
-        if file_count >= 32:
+        if file_count >= 32 and current_files(table_fqn) >= 32:
             spark.sql(f"OPTIMIZE {table_fqn}").collect()
             actions.append("OPTIMIZE")
         # Compaction or an independent pipeline update may change the evidence.
         # Recheck immediately before each destructive operation; this is not a lock.
         if can_vacuum and vacuum_gate():
+            current_files(table_fqn)
             spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS").collect()
             actions.append("VACUUM")
         print(f"MAINTAINED: {table_fqn} files={file_count} actions={','.join(actions) or 'none'}")

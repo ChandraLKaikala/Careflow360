@@ -109,7 +109,7 @@ class MaintenanceNotebookTests(unittest.TestCase):
         for view in EXCLUDED_MATERIALIZED_VIEWS:
             self.assertNotIn(view, text.split("TABLES = [")[1].split("]")[0])
         self.assertIn("MAINTAINED", text)
-        self.assertIn("SKIPPED (missing)", text)
+        self.assertIn("Maintenance incomplete: missing table", text)
         self.assertIn("spark.conf.set(\"spark.sql.session.timeZone\", \"UTC\")", text)
 
     def test_notebook_python_parses(self):
@@ -121,7 +121,7 @@ class MaintenanceNotebookTests(unittest.TestCase):
 
 
 class MaintenanceExecutionTests(unittest.TestCase):
-    def run_maintenance(self, progress, files, event_log_failure=False, pending=0, consumers=True, pending_after=None):
+    def run_maintenance(self, progress, files, event_log_failure=False, pending=0, consumers=True, pending_after=None, names=None, detail_rows=None):
         statements = []
 
         def sql(statement):
@@ -131,20 +131,23 @@ class MaintenanceExecutionTests(unittest.TestCase):
                     raise PermissionError("event log unavailable")
                 return SimpleNamespace(first=lambda: progress)
             if statement.startswith("DESCRIBE DETAIL"):
-                return SimpleNamespace(first=lambda: {"format": "delta", "numFiles": files})
+                index = sum(stmt.startswith("DESCRIBE DETAIL") for stmt in statements) - 1
+                row = detail_rows[index] if detail_rows else {"format": "delta", "numFiles": files,
+                                                              "id": "00000000-0000-0000-0000-000000000001"}
+                return SimpleNamespace(first=lambda: row)
             if "cloud_files_state(" in statement:
                 observed = pending_after if pending_after is not None and sum("cloud_files_state(" in stmt for stmt in statements) > 4 else pending
                 return SimpleNamespace(first=lambda: {"files": 12, "pending": observed})
             return SimpleNamespace(collect=lambda: [])
 
-        definitions = {"checkpoint_health", "permits_vacuum", "input_backlog", "maintain_tables"}
+        definitions = {"delta_detail", "checkpoint_health", "permits_vacuum", "input_backlog", "maintain_tables"}
         tree = ast.parse(NOTEBOOK.read_text(encoding="utf-8"))
         tree.body = [node for node in tree.body
                      if isinstance(node, ast.FunctionDef) and node.name in definitions]
         scope = {
             "spark": SimpleNamespace(sql=sql, catalog=SimpleNamespace(tableExists=lambda _: True)),
             "PIPELINE": "workspace.careflow360",
-            "TABLES": ["workspace.careflow360.bronze_adt"],
+            "TABLES": names or ["workspace.careflow360.bronze_adt"],
             "catalog": "workspace", "pipeline_schema": "careflow360", "landing_volume": "landing",
             "consumer_retention_verified": consumers,
             "print": lambda *_: None,
@@ -152,6 +155,20 @@ class MaintenanceExecutionTests(unittest.TestCase):
         exec(compile(tree, str(NOTEBOOK), "exec"), scope)
         scope["maintain_tables"]()
         return statements
+
+    def test_preflight_physical_identity_and_skip_unapproved_checkpoint_queries(self):
+        row = {"format": "delta", "numFiles": 32, "id": "00000000-0000-0000-0000-000000000001"}
+        names = ["workspace.careflow360.bronze_adt", "workspace.careflow360.silver_adt"]
+        with self.assertRaisesRegex(RuntimeError, "same physical"):
+            self.run_maintenance(None, 32, names=names, detail_rows=[row, row])
+        with self.assertRaisesRegex(RuntimeError, "physical Delta ID"):
+            self.run_maintenance(None, 32, names=names, detail_rows=[row, {**row, "id": ""}])
+        with self.assertRaisesRegex(RuntimeError, "changed before maintenance"):
+            self.run_maintenance(None, 32, consumers=False, detail_rows=[
+                row, {**row, "id": "00000000-0000-0000-0000-000000000002"}])
+        statements = self.run_maintenance(None, 32, consumers=False, detail_rows=[row, {**row, "numFiles": 31}])
+        self.assertFalse(any("event_log(" in stmt or "cloud_files_state(" in stmt or
+                             stmt.startswith(("OPTIMIZE", "VACUUM")) for stmt in statements))
 
     def test_ambiguous_or_future_flow_evidence_is_not_counted(self):
         statements = self.run_maintenance(None, 32)

@@ -119,3 +119,5 @@ When reconciliation detects a genuine late event, freeze writers for the affecte
 Silver filters null, empty, and space-only event identities before the existing watermark and deduplication operators. Triage quarantine uses the same identity checks, including missing encounter IDs. A disposable checkpoint replay verifies that an existing legacy checkpoint resumes with the stateless predicate. Preserve the managed checkpoint.
 
 Migration comparisons accept only a single complete inline SQL chunk with exact manifest row counts, no continuation, and an explicit untruncated status. Missing or inconsistent metadata leaves the comparison uncertified.
+
+Weekly maintenance first reads the physical Delta UUID of every configured table and rejects duplicate identities. It checks the corresponding UUID again immediately before each OPTIMIZE or VACUUM and rechecks the file threshold for compaction. These reads detect changes between checks; they do not lock the catalog name. With consumer retention unverified, the job skips all VACUUM-only event-log and file-state queries.
