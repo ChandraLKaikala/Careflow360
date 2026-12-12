@@ -10,10 +10,8 @@
 # COMMAND ----------
 
 current_catalog = spark.sql("SELECT current_catalog() AS c").first()["c"]
-current_user = spark.sql("SELECT current_user() AS u").first()["u"]
 
 print(f"Current catalog : {current_catalog}")
-print(f"Current user    : {current_user}")
 print("Split-schema DAB working schema: careflow360")
 print(f"Split-schema DAB landing volume: /Volumes/{current_catalog}/careflow360/landing")
 print("Bronze/Silver/Gold presentation schemas: careflow360_bronze, careflow360_silver, careflow360_gold")
@@ -28,13 +26,13 @@ try:
     print("Lakeflow pyspark.pipelines API: AVAILABLE")
 except Exception as exc:
     print("Lakeflow pyspark.pipelines API: only importable inside a pipeline or unavailable here")
-    print(type(exc).__name__, str(exc)[:300])
+    print(type(exc).__name__)
 
 try:
     import mlflow
     print("MLflow version:", mlflow.__version__)
 except Exception as exc:
-    print("MLflow import failed:", exc)
+    print("MLflow import failed:", type(exc).__name__)
 
 # COMMAND ----------
 

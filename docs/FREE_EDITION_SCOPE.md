@@ -18,6 +18,9 @@ The core project intentionally relies on capabilities that fit a Free Edition le
 - AI/BI SQL queries / dashboard-ready Gold tables
 - Declarative Automation Bundles (DAB)
 
+The optional preflight reports catalog context, capability availability, and
+import error types. It does not query the current user or print raw import errors.
+
 ## Optional extensions
 
 The [Streamlit app](../extensions/app/README.md) is packaged separately. Genie can be configured manually. AI Search, Model Serving, and Lakebase are outside the shipped core. Confirm availability and quotas in the target workspace before adding an optional service.
