@@ -772,10 +772,12 @@ spark.sql(
       SELECT patient_id, encounter_id, max(predicted_triage_acuity) AS predicted_triage_acuity
       FROM {prediction_table} GROUP BY patient_id, encounter_id
       HAVING count(predicted_triage_acuity) = count(*) AND min(predicted_triage_acuity) = max(predicted_triage_acuity)
+         AND max(predicted_triage_acuity) IN (1,2,3,4,5)
     ), labels AS (
       SELECT patient_id, encounter_id, max(triage_acuity) AS triage_acuity
       FROM {source_table} GROUP BY patient_id, encounter_id
       HAVING count(triage_acuity) = count(*) AND min(triage_acuity) = max(triage_acuity)
+         AND max(triage_acuity) IN (1,2,3,4,5)
     )
     SELECT p.patient_id, p.predicted_triage_acuity, t.triage_acuity AS actual_triage_acuity,
            CAST(p.predicted_triage_acuity = t.triage_acuity AS INT) AS correct, p.encounter_id
