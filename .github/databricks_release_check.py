@@ -58,6 +58,16 @@ def check_single_writer(settings, resource):
         sys.exit(f"Protected project job must retain exactly one concurrent run: {resource}")
 
 
+def check_pipeline_execution(settings, resource):
+    if not isinstance(settings, dict):
+        sys.exit(f"Missing protected pipeline settings: {resource}")
+    if (settings.get("serverless") is not True or settings.get("continuous") is not False
+            or settings.get("clusters")):
+        sys.exit(f"Free Edition pipeline must be triggered and serverless: {resource}")
+    if settings.get("channel", "CURRENT") != "CURRENT":
+        sys.exit(f"Protected pipeline must use the CURRENT runtime channel: {resource}")
+
+
 def check_compatibility(config):
     resources = config["resources"]
     if any(resources.get(key) for key in ("warehouses", "sql_warehouses")):
@@ -108,12 +118,7 @@ def check_compatibility(config):
                 seen.add(package)
 
     for key, pipeline in resources.get("pipelines", {}).items():
-        if (
-            pipeline.get("serverless") is not True
-            or pipeline.get("continuous") is not False
-            or pipeline.get("clusters")
-        ):
-            sys.exit(f"Free Edition pipeline must be triggered and serverless: {key}")
+        check_pipeline_execution(pipeline, key)
 
 
 def check_plan(plan):
@@ -130,6 +135,12 @@ def check_plan(plan):
             sys.exit(f"Expected deployed resource binding is missing or changed: {resource}")
         if entry.get("action") not in {"skip", "update"}:
             sys.exit(f"Expected deployed resource requires separate review: {resource}")
+        if resource.startswith("pipelines."):
+            settings = entry["remote_state"]
+            if entry["action"] == "update":
+                proposed = entry.get("new_state")
+                settings = proposed.get("value") if isinstance(proposed, dict) else None
+            check_pipeline_execution(settings, resource)
 
     for resource, entry in sorted(entries.items()):
         action = entry.get("action")
@@ -339,8 +350,7 @@ def smoke_check(summary, config):
             check_job_schedule(settings, target, resource)
         if kind == "pipelines":
             live = databricks_get(kind, identity)["spec"]
-            if live.get("serverless") is not True or live.get("continuous") is not False:
-                sys.exit(f"Live pipeline is not triggered and serverless: {resource}")
+            check_pipeline_execution(live, resource)
         print(f"Verified {resource}")
 
 

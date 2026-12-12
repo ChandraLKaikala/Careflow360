@@ -11,6 +11,8 @@ compute and does not start a job or pipeline run.
 
 The existing job and pipeline are bound to `ci`. Pipeline deployment mode comes from the bundle target. Development targets retain development behavior and keep their schedules paused and can be run manually. The bound `ci` target keeps its existing enabled daily schedule. Run **CareFlow360 repository checks** manually on `main` to deploy on demand. Automatic deployment on pushes to `main` requires the repository opt-in below. If the workflow is blocked, follow the [reviewed manual deployment from main](DATABRICKS_WORKSPACE_SYNC.md#step-2--deploy-the-existing-bundle-from-github-main).
 
+The protected triggered pipeline uses the Databricks CURRENT runtime channel. The release check rejects Preview in the resolved bundle, saved plan, and live pipeline readback. A missing channel uses the Databricks CURRENT default.
+
 ## One-time setup
 
 1. Use Databricks CLI 1.30.0. Authenticate to the Free Edition workspace as the
