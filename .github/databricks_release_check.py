@@ -211,7 +211,26 @@ def check_job_timeouts(live, expected, resource):
             sys.exit(f"Live timeout retry policy differs from the deployment target: {resource}/{key}")
 
 
-def check_job_entrypoints(observed, expected, resource, *, saved_plan=False):
+NOTEBOOK_RESOURCE_NAME = re.compile(r"\$\{resources\.(schemas|volumes|experiments)\.([A-Za-z0-9_-]+)\.name\}")
+
+
+def resolved_notebook_parameters(parameters, resources, mismatch):
+    if (not isinstance(parameters, dict)
+            or any(not isinstance(key, str) or not isinstance(value, str) for key, value in parameters.items())):
+        mismatch()
+    resolved = {}
+    for key, value in parameters.items():
+        if match := NOTEBOOK_RESOURCE_NAME.fullmatch(value):
+            kind, resource = match.groups()
+            name = resources.get(kind, {}).get(resource, {}).get("name")
+            if not isinstance(name, str) or not name or "${" in name:
+                mismatch()
+            value = name
+        resolved[key] = value
+    return resolved
+
+
+def check_job_entrypoints(observed, expected, resource, *, saved_plan=False, resources=None):
     """The same task keys can point to different executable targets."""
     label = "Saved plan" if saved_plan else "Live job"
 
@@ -256,8 +275,19 @@ def check_job_entrypoints(observed, expected, resource, *, saved_plan=False):
             mismatch(key)
         if kind == "notebook_task":
             path = target_entry.get("notebook_path")
+            raw_parameters = target_entry.get("base_parameters", {})
+            target_parameters = resolved_notebook_parameters(raw_parameters, resources or {}, lambda: mismatch(key))
+            actual_parameters = actual_entry.get("base_parameters", {})
+            if saved_plan:
+                # Updates can retain the exact bundle expression until apply.
+                if (isinstance(actual_parameters, dict) and actual_parameters.keys() == raw_parameters.keys()
+                        and all(actual_parameters[name] in (raw_parameters[name], target_parameters[name])
+                                for name in raw_parameters)):
+                    actual_parameters = target_parameters
             if (not isinstance(path, str) or not path or path != actual_entry.get("notebook_path")
-                    or target_entry.get("source", "WORKSPACE") != actual_entry.get("source", "WORKSPACE")):
+                    or target_entry.get("source", "WORKSPACE") != actual_entry.get("source", "WORKSPACE")
+                    or not isinstance(target_parameters, dict) or not isinstance(actual_parameters, dict)
+                    or target_parameters != actual_parameters):
                 mismatch(key)
         elif kind == "pipeline_task":
             target_id = resolve_pipeline(target_entry.get("pipeline_id"), key)
@@ -277,7 +307,8 @@ def check_saved_job_entrypoints(plan, config):
             continue
         entry = plan["plan"][f"resources.{resource}"]
         observed = (entry.get("new_state") or {}).get("value") if entry["action"] == "update" else entry.get("remote_state")
-        check_job_entrypoints(observed, config["resources"]["jobs"][key], resource, saved_plan=True)
+        resources = config["resources"]
+        check_job_entrypoints(observed, resources["jobs"][key], resource, saved_plan=True, resources=resources)
 
 
 def smoke_check(summary, config):
@@ -291,7 +322,7 @@ def smoke_check(summary, config):
             settings = live["settings"]
             target = config["resources"]["jobs"][key]
             check_job_timeouts(settings, target, resource)
-            check_job_entrypoints(settings, target, resource)
+            check_job_entrypoints(settings, target, resource, resources=config["resources"])
             live_schedule = settings.get("schedule", {})
             target_schedule = target["schedule"]
             fields = ("pause_status", "quartz_cron_expression", "timezone_id")
