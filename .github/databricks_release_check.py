@@ -321,6 +321,7 @@ def check_saved_job_entrypoints(plan, config):
         resources = config["resources"]
         check_job_entrypoints(observed, resources["jobs"][key], resource, saved_plan=True, resources=resources)
         check_job_schedule(observed, config["resources"]["jobs"][key], resource)
+        check_job_timeouts(observed, config["resources"]["jobs"][key], resource)
 
 
 def smoke_check(summary, config):
