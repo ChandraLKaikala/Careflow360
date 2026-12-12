@@ -29,22 +29,37 @@ class TrainingCutoffProvenanceTests(unittest.TestCase):
         self.assertEqual(history, {"backdated", "unknown-ingest", "same-cutoff", "future-only"})
         self.assertEqual(snapshot, {"available", "same-cutoff"})
 
-    def test_job_requires_an_aware_bounded_start_and_versioned_source(self):
+    def attempt_resolver(self):
         helpers = nodes_from_source(ML_PATH, {"resolve_model_attempt", "require_model_source_revision"}, {
             "datetime": datetime, "timedelta": timedelta, "timezone": timezone, "re": re,
         })
+        return helpers["resolve_model_attempt"]
+
+    def test_job_consumes_exact_managed_utc_milliseconds_and_versioned_source(self):
         now = datetime(2026, 12, 12, 10, tzinfo=timezone.utc)
-        resolve = helpers["resolve_model_attempt"]
+        resolve = self.attempt_resolver()
         revision = "b235" * 16
-        self.assertEqual(resolve("2026-12-12T05:00:00-05:00", "17", revision, now), now)
-        self.assertEqual(resolve("2026-12-12T10:05:00Z", "17", revision, now).isoformat(),
-                         "2026-12-12T10:05:00+00:00")
+        failed_job_epoch = "1797114760981"  # start_time from Jobs run 86448698722133
+        expected = datetime(2026, 12, 12, 22, 32, 40, 981000, tzinfo=timezone.utc)
+        self.assertEqual(resolve("", "17", revision, expected + timedelta(days=2), start_ms=failed_job_epoch), expected)
+        self.assertEqual(resolve("2026-12-12T22:32:40", "17", revision, expected, start_ms=failed_job_epoch), expected)
+        self.assertEqual(resolve("", "17", revision, now, start_ms=str(int(now.timestamp() * 1000) + 300_000)),
+                         now + timedelta(minutes=5))
+        for start in ("", "1797114760", "1797114760981.0", "-1797114760981", "{{job.start_time.timestamp_ms}}",
+                      "100000000000", str(int(now.timestamp() * 1000) + 300_001)):
+            with self.subTest(start=start), self.assertRaisesRegex(ValueError, "job_started_at_ms"):
+                resolve("2026-12-12T10:00:00Z", "17", revision, now, start_ms=start)
+        for bad in ("interactive-unversioned", "a" * 63, "z" * 64, "0" * 64):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "source revision"):
+                resolve("", "17", bad, expected, start_ms=failed_job_epoch)
+
+    def test_manual_run_requires_explicit_offset_and_cannot_use_job_milliseconds(self):
+        now = datetime(2026, 12, 12, 10, tzinfo=timezone.utc)
+        resolve = self.attempt_resolver()
+        self.assertEqual(resolve("2026-12-12T05:00:00-05:00", None, "interactive-unversioned", now), now)
         self.assertEqual(resolve("", None, "interactive-unversioned", now), now)
         for start in ("2026-12-12T10:00:00", "2026-12-12", "unresolved", "2026-12-12T10:05:01Z"):
             with self.subTest(start=start), self.assertRaisesRegex(ValueError, "job_started_at"):
-                resolve(start, "17", revision, now)
-        with self.assertRaisesRegex(ValueError, "job_started_at"):
-            resolve("", "17", revision, now)
-        for bad in ("interactive-unversioned", "a" * 63, "z" * 64, "0" * 64):
-            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "source revision"):
-                resolve("2026-12-12T10:00:00Z", "17", bad, now)
+                resolve(start, None, "interactive-unversioned", now)
+        with self.assertRaisesRegex(ValueError, "job_started_at_ms"):
+            resolve("", None, "interactive-unversioned", now, start_ms=str(int(now.timestamp() * 1000)))

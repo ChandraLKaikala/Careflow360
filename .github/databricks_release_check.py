@@ -91,7 +91,8 @@ def check_compatibility(config):
         if key == "careflow360_job":
             trainer = next((task for task in tasks if task.get("task_key") == "train_triage_model"), {})
             parameters = trainer.get("notebook_task", {}).get("base_parameters", {})
-            if (parameters.get("job_started_at") != "{{job.start_time.iso_datetime}}"
+            if (parameters.get("job_started_at_ms") != "{{job.start_time.timestamp_ms}}"
+                    or "job_started_at" in parameters
                     or parameters.get("scoring_job_run_id") != "{{job.run_id}}"):
                 sys.exit("CareFlow must bind training provenance to the Databricks job start and run ID.")
             revision = parameters.get("model_code_revision")
