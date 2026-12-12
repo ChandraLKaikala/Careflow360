@@ -47,7 +47,7 @@ variables:
     description: SHA-256 of the deployed triage notebook source (including its pinned environment).
     # Hash of the LF repo blob (git show HEAD:src/notebooks/04_train_triage_model.py | sha256sum),
     # matching what CI hashes on Linux. A Windows checkout with CRLF would hash different bytes.
-    default: "a0087ebb2999280eb375ccf0be06885aa233a250e9b661eb5d5710c35d52df43"
+    default: "476e4f97775747df938b943d4a63568e65720cdf61c4446253f10fcf47f5c030"
 
 # This dashboard has an existing standalone Workspace instance.
 sync:
