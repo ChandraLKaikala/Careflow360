@@ -797,32 +797,93 @@ print(f"Model analytics views refreshed in {catalog}.{schema}")
 # in Bronze. Legacy timestamp-only predictions keep their original lineage.
 history_table = f"{catalog}.{schema}.triage_vital_prediction_history"
 revision_keys = [*encounter_keys, "vital_event_id"]
+
+
+def vital_revision_queries(table):
+    keys = ", ".join([*encounter_keys, "event_id"])
+    measurements = ", ".join(measurement_features)
+    payload = f"event_ts, {measurements}, fall_detected, source"
+    missing_keys = " OR ".join(f"{key} IS NULL OR TRIM({key}) = ''" for key in (*encounter_keys, "event_id"))
+    eligible = f"event_ts <= _ingest_ts + INTERVAL 5 MINUTES AND NOT ({missing_keys})"
+    payloads = f"SELECT DISTINCT {keys}, {payload} FROM {table} WHERE {eligible}"
+    conflicts = f"SELECT {keys} FROM ({payloads}) AS payloads GROUP BY {keys} HAVING COUNT(*) > 1"
+    integrity = f"""
+        SELECT (SELECT COUNT(*) FROM {table} WHERE {missing_keys}) AS invalid_keys,
+               (SELECT COUNT(*) FROM ({conflicts}) AS conflicts) AS conflicting_keys
+    """
+    feature_aliases = ", ".join(f"{feature} AS vital_{feature}" for feature in measurement_features)
+    canonical = f"""
+        WITH conflicts AS ({conflicts}), ranked AS (
+            SELECT {keys}, event_ts, _ingest_ts, {measurements},
+                   ROW_NUMBER() OVER (PARTITION BY {keys} ORDER BY _ingest_ts, _source_file, event_ts) AS ordinal
+            FROM {table} AS bronze
+            WHERE {eligible} AND NOT EXISTS (
+                SELECT 1 FROM conflicts
+                WHERE conflicts.patient_id = bronze.patient_id AND conflicts.encounter_id = bronze.encounter_id
+                  AND conflicts.event_id = bronze.event_id
+            )
+        )
+        SELECT patient_id, encounter_id, event_id AS vital_event_id, event_ts AS latest_vital_ts,
+               _ingest_ts, {feature_aliases}
+        FROM ranked WHERE ordinal = 1
+    """
+    return integrity, canonical
+
+
+def vital_history_integrity_query(table):
+    keys = ", ".join(revision_keys)
+    invalid = " OR ".join(f"{key} IS NULL OR TRIM({key}) = ''" for key in revision_keys)
+    return f"""
+        WITH keyed AS (SELECT {keys} FROM {table} WHERE vital_event_id IS NOT NULL)
+        SELECT (SELECT COUNT(*) FROM keyed WHERE {invalid}) AS invalid_keys,
+               (SELECT COUNT(*) FROM (SELECT {keys} FROM keyed GROUP BY {keys} HAVING COUNT(*) > 1) AS duplicates)
+                 AS duplicate_keys
+    """
+
+
+def write_vital_revision_batch(spark, history_table, source, staged):
+    view = "careflow_new_vital_revisions"
+    source.createOrReplaceTempView(view)
+    if not spark.catalog.tableExists(history_table):
+        spark.sql(f"CREATE TABLE {history_table} USING DELTA AS SELECT * FROM {view}")
+        committed = spark.table(history_table).count()
+        if committed != staged:
+            raise RuntimeError("Unexpected vital history table creation row count")
+        return committed
+    equality = " AND ".join(f"t.{key} = s.{key}" for key in revision_keys)
+    row = spark.sql(f"""
+        MERGE INTO {history_table} AS t USING {view} AS s ON {equality}
+        WHEN NOT MATCHED THEN INSERT *
+    """).first()
+    metrics = row.asDict() if row is not None and hasattr(row, "asDict") else row
+    inserted = metrics.get("num_inserted_rows") if metrics is not None else None
+    if type(inserted) is not int or not 0 <= inserted <= staged:
+        raise RuntimeError("Unexpected vital history MERGE result")
+    return inserted
+
+
+measurement_features = [
+    "heart_rate", "spo2", "systolic_bp", "diastolic_bp", "temperature_c", "respiratory_rate",
+]
+integrity_query, eligible_query = vital_revision_queries(f"{catalog}.{pipeline_schema}.bronze_vitals")
+source_integrity = spark.sql(integrity_query).first()
+dbutils.jobs.taskValues.set(key="vital_revision_invalid_source_keys", value=source_integrity["invalid_keys"])
+dbutils.jobs.taskValues.set(key="vital_revision_conflicting_source_keys", value=source_integrity["conflicting_keys"])
+if source_integrity["conflicting_keys"]:
+    raise RuntimeError(f"Conflicting Bronze vital revision keys: {source_integrity['conflicting_keys']}")
 if spark.catalog.tableExists(history_table):
     required = {"scoring_job_run_id": "STRING", "vital_event_id": "STRING", "raw_max_probability": "DOUBLE",
                 "feature_snapshot_ts": "TIMESTAMP", "intake_event_id": "STRING", "feature_inputs_ingested_at": "TIMESTAMP"}
     missing = [f"{key} {typ}" for key,typ in required.items() if key not in spark.table(history_table).columns]
     if missing:
         spark.sql(f"ALTER TABLE {history_table} ADD COLUMNS ({', '.join(missing)})")
+    history_integrity = spark.sql(vital_history_integrity_query(history_table)).first()
+    if history_integrity["invalid_keys"] or history_integrity["duplicate_keys"]:
+        raise RuntimeError("Vital prediction history contains invalid or duplicate event keys")
 
-measurement_features = [
-    "heart_rate", "spo2", "systolic_bp", "diastolic_bp", "temperature_c", "respiratory_rate",
-]
-vital_order = Window.partitionBy("patient_id", "encounter_id", "event_id").orderBy(
-    F.col("_ingest_ts"), F.col("_source_file"), F.col("event_ts"),
-)
 revision_intake = intake_facts.select(*encounter_keys, "intake_event_id", "triage_ts",
                                      F.col("_ingest_ts").alias("intake_ingested_at"), *features)
-vital_events = (
-    spark.table(f"{catalog}.{pipeline_schema}.bronze_vitals")
-    .dropna(subset=["event_ts", "_ingest_ts", "event_id", *encounter_keys])
-    .where(F.col("event_ts") <= F.col("_ingest_ts") + F.expr("INTERVAL 5 MINUTES"))
-    .withColumn("_ordinal", F.row_number().over(vital_order))
-    .where(F.col("_ordinal") == 1)
-    .select(*encounter_keys, F.col("event_id").alias("vital_event_id"),
-            F.col("event_ts").alias("latest_vital_ts"), "_ingest_ts",
-            *[F.col(feature).alias(f"vital_{feature}") for feature in measurement_features])
-    .join(revision_intake, encounter_keys, "inner")
-)
+vital_events = spark.sql(eligible_query).join(revision_intake, encounter_keys, "inner")
 for feature in measurement_features:
     vital_events = vital_events.withColumn(feature, F.coalesce(F.col(f"vital_{feature}"), F.col(feature)))
 vital_events = vital_events.withColumn("shock_index", F.try_divide(F.col("heart_rate"), F.col("systolic_bp")))
@@ -836,7 +897,8 @@ def remaining_vital_revisions():
     return vital_events
 
 
-revision_scored = 0
+revision_staged = 0
+revision_committed = 0
 for batch_index in range(max_scoring_batches):
     revision_rows = (
         remaining_vital_revisions()
@@ -853,20 +915,16 @@ for batch_index in range(max_scoring_batches):
         break
     if batch.duplicated(revision_keys).any():
         raise RuntimeError("Duplicate vital-event keys in scoring input")
+    revision_staged += len(batch)
     updates = lineage_predictions(batch, revision_rows.schema)
-    if spark.catalog.tableExists(history_table):
-        equality = " AND ".join(f"t.{key} = s.{key}" for key in revision_keys)
-        (DeltaTable.forName(spark, history_table).alias("t").merge(updates.alias("s"), equality)
-         .whenNotMatchedInsertAll().execute())
-    else:
-        updates.createOrReplaceTempView("careflow_new_vital_revisions")
-        spark.sql(f"CREATE TABLE {history_table} USING DELTA AS SELECT * FROM careflow_new_vital_revisions")
-    revision_scored += len(batch)
+    revision_committed += write_vital_revision_batch(spark, history_table, updates, len(batch))
     if len(batch) < max_local_rows:
         break
 deferred_revisions = remaining_vital_revisions().count()
+dbutils.jobs.taskValues.set(key="vital_revisions_staged", value=revision_staged)
+dbutils.jobs.taskValues.set(key="vital_revisions_committed", value=revision_committed)
 dbutils.jobs.taskValues.set(key="vital_revisions_deferred", value=deferred_revisions)
-print(f"Vital revisions written: {revision_scored}; eligible revisions remaining: {deferred_revisions}")
+print(f"Vital revisions staged: {revision_staged}; committed: {revision_committed}; deferred: {deferred_revisions}")
 
 # Compare recent synthetic intake with the preceding three weeks, retaining
 # each window's sample size. Legacy rows have unknown score times and lineage.
