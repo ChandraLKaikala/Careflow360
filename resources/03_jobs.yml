@@ -85,7 +85,7 @@ resources:
               max_local_rows: "4000"
               max_scoring_batches: "2"
               replay_run_id: "{{tasks.generate_sample_events.values.run_id}}"
-              job_started_at: "{{job.start_time.iso_datetime}}"
+              job_started_at_ms: "{{job.start_time.timestamp_ms}}"
 
         - task_key: validate_project
           timeout_seconds: 600

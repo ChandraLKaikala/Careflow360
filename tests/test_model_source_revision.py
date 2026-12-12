@@ -67,7 +67,7 @@ class ModelSourceRevisionTests(unittest.TestCase):
         next_commit = deepcopy(configuration)
         next_commit["bundle"]["git"]["commit"] = "def"
         release["check_compatibility"](next_commit)
-        for parameter in ("job_started_at", "scoring_job_run_id"):
+        for parameter in ("job_started_at_ms", "scoring_job_run_id"):
             missing_job_identity = deepcopy(configuration)
             tasks = missing_job_identity["resources"]["jobs"]["careflow360_job"]["tasks"]
             training_task = next(task for task in tasks if task["task_key"] == "train_triage_model")

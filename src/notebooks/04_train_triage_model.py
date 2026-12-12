@@ -53,10 +53,18 @@ def require_model_source_revision(revision):
         raise ValueError("A SHA-256 model source revision is required")
 
 
-def resolve_model_attempt(start, job_run_id, revision, now):
+def resolve_model_attempt(start, job_run_id, revision, now, *, start_ms=""):
+    if job_run_id:
+        if not re.fullmatch(r"[0-9]{13}", start_ms):
+            raise ValueError("job_started_at_ms must be Databricks job start in Unix milliseconds")
+        cutoff = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=int(start_ms))
+        if not datetime(2000, 1, 1, tzinfo=timezone.utc) <= cutoff <= now + timedelta(minutes=5):
+            raise ValueError("job_started_at_ms is outside the supported job start range")
+        require_model_source_revision(revision)
+        return cutoff
+    if start_ms:
+        raise ValueError("job_started_at_ms requires a Databricks job run ID")
     if not start:
-        if job_run_id:
-            raise ValueError("job_started_at is required for a Databricks Job run")
         return now
     try:
         cutoff = datetime.fromisoformat(start[:-1] + "+00:00" if start.endswith("Z") else start)
@@ -67,8 +75,6 @@ def resolve_model_attempt(start, job_run_id, revision, now):
     cutoff = cutoff.astimezone(timezone.utc)
     if cutoff > now + timedelta(minutes=5):
         raise ValueError("job_started_at exceeds the allowed five minutes of clock skew")
-    if job_run_id:
-        require_model_source_revision(revision)
     return cutoff
 
 
@@ -81,7 +87,8 @@ pipeline_schema = widget("pipeline_schema", schema.removesuffix("_gold"))
 replay_run_id = widget("replay_run_id", "").strip()
 scoring_job_run_id = widget("scoring_job_run_id", "").strip() or None
 attempt_time = resolve_model_attempt(widget("job_started_at", "").strip(), scoring_job_run_id,
-                                     model_code_revision, datetime.now(timezone.utc))
+                                     model_code_revision, datetime.now(timezone.utc),
+                                     start_ms=widget("job_started_at_ms", "").strip())
 if replay_run_id and not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", replay_run_id):
     raise ValueError("Invalid replay_run_id")
 max_scoring_batches = int(widget("max_scoring_batches", "2"))
