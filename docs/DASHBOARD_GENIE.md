@@ -13,7 +13,7 @@ For an isolated manual quickstart, the [sample SQL](../sql/dashboard_queries.sql
 The live **CareFlow360 Hospital Operations Agent** uses seven Gold tables. Its
 [versioned Genie configuration](../extensions/genie/careflow_space.json) includes
 instructions, sample questions, example SQL, joins and eight benchmark questions.
-Prediction comparisons match both patient and encounter. MLflow records accuracy
+The ICU policy example returns the document ID, title, source, and text in the same result so Genie can cite the matching row. Prediction comparisons match both patient and encounter. MLflow records accuracy
 for each training run.
 
 Bundle sync copies the JSON into Workspace. To update the live agent, apply the

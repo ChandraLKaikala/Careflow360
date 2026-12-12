@@ -334,6 +334,15 @@
         "sql": [
           "SELECT p.patient_id, p.encounter_id, p.triage_acuity AS actual, t.predicted_triage_acuity AS predicted, CASE WHEN p.triage_acuity = t.predicted_triage_acuity THEN 'correct' ELSE 'incorrect' END AS match_status FROM workspace.careflow360_gold.patient_360 p JOIN workspace.careflow360_gold.triage_predictions t ON p.patient_id = t.patient_id AND p.encounter_id = t.encounter_id"
         ]
+      },
+      {
+        "id": "dcf2daf39af743ff9c5ae44204b47cf4",
+        "question": [
+          "What does the synthetic ICU Capacity Escalation policy say the operations lead reviews?"
+        ],
+        "sql": [
+          "SELECT document_id, title, source, text FROM workspace.careflow360_gold.policy_chunks WHERE document_id = 'POL-001' ORDER BY chunk_id"
+        ]
       }
     ],
     "join_specs": [
