@@ -1029,11 +1029,22 @@ GROUP BY p.model_version, p.model_run_id
 # Stratification preserves model-version changes and population shifts as separate dimensions.
 spark.sql(f"""
 CREATE OR REPLACE VIEW {catalog}.{schema}.triage_output_distribution AS
-WITH grouped AS (
+WITH observations AS (
+ SELECT DISTINCT patient_id, encounter_id, feature_snapshot_ts, model_version, model_run_id,
+        arrival_mode, sex, predicted_triage_acuity,
+        CASE WHEN NOT isnan(raw_max_probability) AND raw_max_probability BETWEEN 0 AND 1
+             THEN raw_max_probability END AS confidence
+ FROM {prediction_table}
+ WHERE feature_snapshot_ts <= current_timestamp()
+   AND length(trim(patient_id)) > 0 AND length(trim(encounter_id)) > 0
+), keyed AS (
+ SELECT *, count(*) OVER (PARTITION BY patient_id, encounter_id) AS observations_per_encounter
+ FROM observations
+), grouped AS (
  SELECT date(feature_snapshot_ts) AS feature_date,model_version,model_run_id,arrival_mode,sex,predicted_triage_acuity,
-        count(*) AS encounters, count_if(raw_max_probability IS NULL) AS unknown_confidence,
-        avg(raw_max_probability) AS mean_uncalibrated_probability
- FROM {prediction_table} WHERE feature_snapshot_ts <= current_timestamp()
+        count(*) AS encounters, count_if(confidence IS NULL) AS unknown_confidence,
+        avg(confidence) AS mean_uncalibrated_probability
+ FROM keyed WHERE observations_per_encounter = 1 AND predicted_triage_acuity IN (1,2,3,4,5)
  GROUP BY ALL)
 SELECT *, try_divide(encounters,sum(encounters) OVER
  (PARTITION BY feature_date,model_version,model_run_id,arrival_mode,sex)) AS predicted_class_share
