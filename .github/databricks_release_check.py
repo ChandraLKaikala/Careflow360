@@ -300,6 +300,17 @@ def check_job_entrypoints(observed, expected, resource, *, saved_plan=False, res
             mismatch(key)
 
 
+def check_job_schedule(observed, expected, resource):
+    actual_schedule = observed.get("schedule")
+    target_schedule = expected.get("schedule")
+    fields = ("pause_status", "quartz_cron_expression", "timezone_id")
+    if (not isinstance(actual_schedule, dict) or not isinstance(target_schedule, dict)
+            or any(not isinstance(target_schedule.get(field), str)
+                   or not target_schedule[field]
+                   or actual_schedule.get(field) != target_schedule[field] for field in fields)):
+        sys.exit(f"Protected job schedule differs from the deployment target: {resource}")
+
+
 def check_saved_job_entrypoints(plan, config):
     for resource in PROTECTED_RESOURCES:
         kind, key = resource.split(".", 1)
@@ -309,6 +320,7 @@ def check_saved_job_entrypoints(plan, config):
         observed = (entry.get("new_state") or {}).get("value") if entry["action"] == "update" else entry.get("remote_state")
         resources = config["resources"]
         check_job_entrypoints(observed, resources["jobs"][key], resource, saved_plan=True, resources=resources)
+        check_job_schedule(observed, config["resources"]["jobs"][key], resource)
 
 
 def smoke_check(summary, config):
@@ -323,11 +335,7 @@ def smoke_check(summary, config):
             target = config["resources"]["jobs"][key]
             check_job_timeouts(settings, target, resource)
             check_job_entrypoints(settings, target, resource, resources=config["resources"])
-            live_schedule = settings.get("schedule", {})
-            target_schedule = target["schedule"]
-            fields = ("pause_status", "quartz_cron_expression", "timezone_id")
-            if any(live_schedule.get(field) != target_schedule[field] for field in fields):
-                sys.exit(f"Live job schedule differs from the deployment target: {resource}")
+            check_job_schedule(settings, target, resource)
         if kind == "pipelines":
             live = databricks_get(kind, identity)["spec"]
             if live.get("serverless") is not True or live.get("continuous") is not False:
