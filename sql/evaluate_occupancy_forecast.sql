@@ -48,7 +48,8 @@ WITH settings AS (
 ), bad_days AS (
   SELECT snapshot_day FROM assigned GROUP BY snapshot_day,bed_id HAVING sum(assignments)>1
   UNION
-  SELECT a.snapshot_day FROM assigned a LEFT ANTI JOIN capacities c ON a.department=c.department
+  SELECT a.snapshot_day FROM assigned a LEFT JOIN capacities c ON a.department=c.department
+  WHERE c.department IS NULL
   UNION
   SELECT c.snapshot_day FROM captured c LEFT JOIN occupied o
     ON o.snapshot_day=c.snapshot_day AND o.department=c.department
@@ -56,7 +57,7 @@ WITH settings AS (
 ), census AS (
   SELECT c.snapshot_day, c.department, c.occupied_beds
   FROM captured c JOIN complete_days d USING(snapshot_day)
-  LEFT ANTI JOIN bad_days b ON b.snapshot_day=c.snapshot_day
+  WHERE NOT EXISTS (SELECT 1 FROM bad_days b WHERE b.snapshot_day=c.snapshot_day)
 ), rolling AS (
   SELECT *, avg(occupied_beds) OVER window_days AS trailing,
             count(*) OVER window_days AS trailing_days
@@ -82,7 +83,8 @@ WITH settings AS (
 )
 SELECT * FROM metrics
 UNION ALL
-SELECT 'no_eligible_origins', 'All departments', 0, 0,
+SELECT CASE WHEN first_day IS NULL OR end_day IS NULL OR datediff(end_day,first_day) NOT BETWEEN 1 AND 90
+            THEN 'invalid_window' ELSE 'no_eligible_origins' END, 'All departments', 0, 0,
        CAST(NULL AS DOUBLE), CAST(NULL AS DOUBLE), CAST(NULL AS DOUBLE)
-WHERE NOT EXISTS (SELECT 1 FROM metrics)
+FROM settings WHERE NOT EXISTS (SELECT 1 FROM metrics)
 ORDER BY method, department
