@@ -40,3 +40,20 @@ class GeniePolicyGrounding(unittest.TestCase):
         self.assertIn("Cite exact document_id, title, and source", instructions)
         self.assertIn("Omit policy citations when no matching row was found", instructions)
         self.assertIn("Decline diagnosis, treatment, personal medical advice", instructions)
+
+    def test_policy_few_shot_query_returns_citation_fields_with_source_text(self):
+        spec = json.loads((ROOT / "extensions/genie/careflow_space.json").read_text(encoding="utf-8"))
+        matches = [query for item in spec["instructions"]["example_question_sqls"]
+                   if "operations lead reviews" in " ".join(item["question"]).lower()
+                   for query in item["sql"]]
+        self.assertEqual(len(matches), 1)
+        query = matches[0].replace("workspace.careflow360_gold.", "")
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE policy_chunks(chunk_id TEXT, document_id TEXT, title TEXT, source TEXT, text TEXT)")
+            db.executemany("INSERT INTO policy_chunks VALUES(?, ?, ?, ?, ?)", [
+                ("POL-001-c1", "POL-001", "ICU Capacity Escalation", "synthetic_demo_policy", "Grounded detail."),
+                ("POL-002-c1", "POL-002", "Another synthetic policy", "synthetic_demo_policy", "Unrelated detail."),
+            ])
+            result = db.execute(query)
+            self.assertEqual([column[0] for column in result.description], ["document_id", "title", "source", "text"])
+            self.assertEqual(result.fetchall(), [("POL-001", "ICU Capacity Escalation", "synthetic_demo_policy", "Grounded detail.")])
