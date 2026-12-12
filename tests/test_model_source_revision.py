@@ -25,6 +25,24 @@ class ModelSourceRevisionTests(unittest.TestCase):
         self.assertEqual(self.parameters["model_code_revision"], "${var.model_code_revision}")
         self.assertEqual(self.revision, sha256(SOURCE.read_bytes()).hexdigest())
 
+    def test_current_careflow_has_an_intentional_parent_deadline(self):
+        release = runpy.run_path(str(ROOT / ".github/databricks_release_check.py"))
+        name = "jobs.careflow360_job"
+        budget = release["configured_job_budget"](self.job, name)
+        self.assertEqual(budget["attempt_envelope_seconds"], 6000)
+        self.assertEqual(budget["job_deadline_seconds"], 3000)
+        self.assertEqual(budget["critical_path"], (
+            "generate_sample_events", "refresh_lakehouse", "create_presentation_views",
+            "train_triage_model", "validate_project", "maintenance",
+        ))
+        self.assertIn("maintenance", budget["auto_optimized_tasks"])
+        release["check_job_timeouts"](self.job, deepcopy(self.job), name)
+        for limit in ({"timeout_seconds": 1501}, {"max_retries": 1}):
+            candidate = deepcopy(self.job)
+            next(task for task in candidate["tasks"] if task["task_key"] == "train_triage_model").update(limit)
+            with self.subTest(limit=limit), self.assertRaisesRegex(SystemExit, "attempt envelope exceeds"):
+                release["check_job_timeouts"](candidate, candidate, name)
+
     def test_temporal_shadow_uses_training_source_revision(self):
         script = (ROOT / "scripts/submit_temporal_training_check.py").read_text(encoding="utf-8")
         self.assertIn("revision = sha256(source_bytes).hexdigest()", script)

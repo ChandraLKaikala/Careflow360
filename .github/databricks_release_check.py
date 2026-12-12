@@ -23,6 +23,8 @@ PROTECTED_RESOURCES = {
     "volumes.landing_volume": ("full_name", "workspace.careflow360.landing"),
     "experiments.triage_experiment": ("experiment_id", "1064656254159989"),
 }
+CAREFLOW_JOB_DEADLINE_SECONDS = 3000
+CAREFLOW_ATTEMPT_ENVELOPE_SECONDS = 6000
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -182,48 +184,110 @@ def databricks_get(kind, identity):
     return data
 
 
+def task_timing(task, resource):
+    location = f"{resource}/{task['task_key']}"
+    timeout = task.get("timeout_seconds")
+    if type(timeout) is not int or timeout <= 0:
+        sys.exit(f"Invalid task timeout: {location}")
+    retries = task.get("max_retries", 0)
+    interval = task.get("min_retry_interval_millis", 0)
+    retry_on_timeout = task.get("retry_on_timeout", False)
+    disable_auto_optimization = task.get("disable_auto_optimization", False)
+    if (type(retries) is not int or retries < 0 or type(interval) is not int or interval < 0
+            or type(retry_on_timeout) is not bool or type(disable_auto_optimization) is not bool):
+        sys.exit(f"Invalid task retry metadata: {location}")
+    return timeout, retries, interval, retry_on_timeout, disable_auto_optimization
+
+
+def configured_job_budget(job, resource):
+    """Calculate configured attempt costs. Serverless auto-retries may add attempts."""
+    deadline = job.get("timeout_seconds")
+    if type(deadline) is not int or deadline <= 0:
+        sys.exit(f"Invalid job timeout: {resource}")
+    tasks = job.get("tasks")
+    if not isinstance(tasks, list) or not tasks:
+        sys.exit(f"Missing task timeout metadata: {resource}")
+
+    timing, graph, costs = {}, {}, {}
+    for task in tasks:
+        key = task.get("task_key") if isinstance(task, dict) else None
+        if not isinstance(key, str) or not key.strip() or key in timing:
+            sys.exit(f"Invalid or duplicate task timeout metadata: {resource}")
+        if any(field in task for field in ("for_each_task", "run_job_task", "condition_task")):
+            sys.exit(f"Unsupported task shape for timeout validation: {resource}/{key}")
+        timing[key] = task_timing(task, resource)
+        timeout, retries, interval, _, _ = timing[key]
+        # A non-timeout failure may happen immediately before the attempt deadline.
+        costs[key] = timeout + retries * max(timeout, (interval + 999) // 1000)
+        dependencies = task.get("depends_on", [])
+        if (not isinstance(dependencies, list)
+                or any(not isinstance(dep, dict) or set(dep) != {"task_key"}
+                       or not isinstance(dep["task_key"], str) or not dep["task_key"].strip()
+                       for dep in dependencies)):
+            sys.exit(f"Invalid task dependency metadata: {resource}/{key}")
+        parents = sorted(dep["task_key"] for dep in dependencies)
+        if len(parents) != len(set(parents)):
+            sys.exit(f"Duplicate task dependency: {resource}/{key}")
+        run_if = task.get("run_if", "ALL_SUCCESS")
+        if run_if not in ("ALL_SUCCESS", "AT_LEAST_ONE_SUCCESS", "NONE_FAILED", "ALL_DONE",
+                          "AT_LEAST_ONE_FAILED", "ALL_FAILED"):
+            sys.exit(f"Invalid task dependency condition: {resource}/{key}")
+        graph[key] = (parents, run_if)
+
+    for key, (parents, _) in graph.items():
+        if any(parent not in graph for parent in parents):
+            sys.exit(f"Unknown task dependency: {resource}/{key}")
+    active, paths = set(), {}
+
+    def calculate(key):
+        if key in active:
+            sys.exit(f"Task dependency cycle: {resource}/{key}")
+        if key not in paths:
+            active.add(key)
+            duration, prefix = max((calculate(parent) for parent in graph[key][0]), default=(0, ()))
+            paths[key] = (duration + costs[key], (*prefix, key))
+            active.remove(key)
+        return paths[key]
+
+    envelope, critical_path = max(calculate(key) for key in graph)
+    return {
+        "job_deadline_seconds": deadline,
+        "attempt_envelope_seconds": envelope,
+        "critical_path": critical_path,
+        "task_budget_seconds": costs,
+        "task_timing": timing,
+        "task_graph": graph,
+        "auto_optimized_tasks": sorted(task["task_key"] for task in tasks
+                                       if "notebook_task" in task and not task.get("disable_auto_optimization", False)),
+    }
+
+
 def check_job_timeouts(live, expected, resource):
-    def positive_timeout(settings):
-        value = settings.get("timeout_seconds")
-        return type(value) is int and value > 0
-    if (not positive_timeout(expected) or not positive_timeout(live)
-            or live["timeout_seconds"] != expected["timeout_seconds"]):
-        sys.exit(f"Invalid or changed job timeout: {resource}")
+    planned = configured_job_budget(expected, resource)
+    actual = configured_job_budget(live, resource)
+    if planned["job_deadline_seconds"] != actual["job_deadline_seconds"]:
+        sys.exit(f"Changed job timeout: {resource}")
     if "max_concurrent_runs" in expected:
         check_single_writer(expected, resource)
         check_single_writer(live, resource)
     if "enabled" in expected.get("queue", {}) and live.get("queue", {}).get("enabled") is not expected["queue"]["enabled"]:
         sys.exit(f"Live job queue differs from the deployment target: {resource}")
-
-    def task_map(settings):
-        tasks = settings.get("tasks")
-        if not isinstance(tasks, list) or not tasks:
-            sys.exit(f"Missing task timeout metadata: {resource}")
-        result = {}
-        for task in tasks:
-            key = task.get("task_key") if isinstance(task, dict) else None
-            if (not isinstance(key, str) or not key.strip() or key in result
-                    or not positive_timeout(task) or type(task.get("retry_on_timeout", False)) is not bool):
-                sys.exit(f"Invalid or duplicate task timeout metadata: {resource}")
-            result[key] = task
-        return result
-    planned, actual = task_map(expected), task_map(live)
-    if set(planned) != set(actual):
+    if set(planned["task_timing"]) != set(actual["task_timing"]):
         sys.exit(f"Live task timeout set differs from the deployment target: {resource}")
-    def dependencies(task):
-        return sorted((item["task_key"], item.get("outcome") or "") for item in task.get("depends_on", []))
-
-    for key, task in planned.items():
-        observed = actual[key]
-        if (dependencies(observed) != dependencies(task)
-                or observed.get("run_if", "ALL_SUCCESS") != task.get("run_if", "ALL_SUCCESS")):
-            sys.exit(f"Live task dependencies differ from the deployment target: {resource}/{key}")
-        if observed.get("max_retries", 0) != task.get("max_retries", 0):
-            sys.exit(f"Live task retry count differs from the deployment target: {resource}/{key}")
-        if observed["timeout_seconds"] != task["timeout_seconds"]:
-            sys.exit(f"Live task timeout differs from the deployment target: {resource}/{key}")
-        if observed.get("retry_on_timeout", False) != task.get("retry_on_timeout", False):
-            sys.exit(f"Live timeout retry policy differs from the deployment target: {resource}/{key}")
+    if planned["task_graph"] != actual["task_graph"]:
+        sys.exit(f"Live task dependencies differ from the deployment target: {resource}")
+    for key, timing in planned["task_timing"].items():
+        if actual["task_timing"][key] != timing:
+            sys.exit(f"Live task timeout or retry policy differs from the deployment target: {resource}/{key}")
+    if resource == "jobs.careflow360_job":
+        deadline = planned["job_deadline_seconds"]
+        envelope = planned["attempt_envelope_seconds"]
+        if deadline > CAREFLOW_JOB_DEADLINE_SECONDS:
+            sys.exit(f"Job timeout exceeds CareFlow's reviewed {CAREFLOW_JOB_DEADLINE_SECONDS}s deadline: {resource}")
+        if envelope > CAREFLOW_ATTEMPT_ENVELOPE_SECONDS:
+            sys.exit(f"Configured attempt envelope exceeds CareFlow's reviewed {CAREFLOW_ATTEMPT_ENVELOPE_SECONDS}s: {resource}")
+        print(f"Verified {resource} deadline {deadline}s and configured attempt envelope {envelope}s. "
+              f"Serverless auto-optimization is not disabled on {len(planned['auto_optimized_tasks'])} notebook tasks.")
 
 
 NOTEBOOK_RESOURCE_NAME = re.compile(r"\$\{resources\.(schemas|volumes|experiments)\.([A-Za-z0-9_-]+)\.name\}")
