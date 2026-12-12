@@ -42,14 +42,20 @@ class HospitalFlowBoundaries(unittest.TestCase):
                   ('p','post','2026-12-09 08:00','2026-12-09 09:00',1.0,'[later Surgery transfer only]'),
                   ('p','open','2026-12-09 13:00',NULL,NULL,'[present]'),
                   ('x','invalid','2026-12-09 10:00','2026-12-09 08:00',NULL,'[present]'),
-                  ('z','future','2026-12-11 11:00',NULL,NULL,'[future admission]');
+                  ('z','future','2026-12-11 11:00',NULL,NULL,'[future admission]'),
+                  ('w','bad-discharge','2026-12-09 10:00','2026-12-11 08:00',46.0,'[future discharge]'),
+                  ('g','blank-department','2026-12-09 10:00',NULL,NULL,'[missing department]'),
+                  ('d','duplicate','2026-12-09 10:00',NULL,NULL,'[one]'),
+                  ('d','duplicate','2026-12-09 11:00',NULL,NULL,'[two]');
                 INSERT INTO adt VALUES
                   ('p','ok','A01_ADMIT','2026-12-09 10:00','ED'),
                   ('p','ok','A02_TRANSFER','2026-12-09 11:00','ICU'),
                   ('p','post','A01_ADMIT','2026-12-09 08:00','ED'),
                   ('p','open','A01_ADMIT','2026-12-09 13:00','ED'),
                   ('x','invalid','A01_ADMIT','2026-12-09 10:00','ED'),
-                  ('x','invalid','A01_ADMIT','2026-12-09 10:00','ICU');
+                  ('x','invalid','A01_ADMIT','2026-12-09 10:00','ICU'),
+                  ('w','bad-discharge','A01_ADMIT','2026-12-09 10:00','ED'),
+                  ('g','blank-department','A01_ADMIT','2026-12-09 10:00','  ');
                 INSERT INTO triage VALUES
                   ('p','ok','2026-12-09 09:45'),('p','ok','2026-12-09 10:12'),
                   ('p','post','2026-12-09 10:00'),('p','open','2026-12-11 08:00'),
@@ -61,6 +67,6 @@ class HospitalFlowBoundaries(unittest.TestCase):
             query = query.replace("timestampdiff(MINUTE, ", "minutes(")
             result = db.execute(query).fetchall()
         self.assertEqual(result, [
-            (None, 1, 0, None, None, 0, None),
-            ("ED", 3, 2, 1.0, 1.0, 1, 12.0),
+            (None, 2, 0, None, None, 0, None),
+            ("ED", 4, 2, 1.0, 1.0, 1, 12.0),
         ])
