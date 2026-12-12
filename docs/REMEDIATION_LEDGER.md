@@ -4,7 +4,6 @@ The [remediation ledger](remediation-ledger.tsv) covers CareFlow360, DrugSafety3
 
 The December 12, 2026 import matched all 226 numbered entries from the available backlog upload against the issue. The issue adds three reported defects and 13 runtime checks, some of which overlap numbered requirements. 19 additional defects are tracked separately. The separate 1,000+ item source referenced in the master request was unavailable. These 261 rows are the known subset.
 
-
 ## Protected integration evidence
 
 The December 12, 2026 reconciliation verifies that all 45 previously `CI_PASSED` rows are now `MERGED`. The 45 rows reference 50 distinct feature PRs. GitHub reports each feature PR merged, and each exact reviewed head is reachable from the protected integration commit. The required job passed on each exact merged revision. Deployment jobs were skipped. Earlier runtime results remain tied to the revisions and surfaces they exercised.
