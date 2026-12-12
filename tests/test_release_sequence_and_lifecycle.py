@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ast
 import pathlib
+import re
 import types
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -279,12 +280,17 @@ class WeeklyReleaseManifestTests(unittest.TestCase):
         client.search_runs.return_value=[interrupted,last]
         env={"client":client,"experiment":types.SimpleNamespace(experiment_id="1"),
              "full_model_name":"cat.gold.demo","mlflow":tracking,"features":["f"],"pd":pd,
-             "release_candidate_or_keep_incumbent":release}
-        resume=nodes_from_source(ML_PATH,{"resume_training_decision"},env)["resume_training_decision"]
+             "release_candidate_or_keep_incumbent":release,"re":re}
+        resume=nodes_from_source(ML_PATH,{"resume_training_decision", "require_model_source_revision"},env)["resume_training_decision"]
         latest={"careflow_release_key":"weekly-2026-12-13"}
         self.assertIs(resume(champion,latest),champion)
         release.assert_not_called()
         last.data.tags={"verification_artifact":"complete","careflow_training_manifest":"prior"}
+        with self.assertRaisesRegex(ValueError, "source revision"):
+            resume(champion, latest)
+        tracking.artifacts.load_dict.assert_not_called()
+        release.assert_not_called()
+        last.data.tags["careflow_model_code_revision"] = "ab" * 32
         tracking.artifacts.load_dict.return_value={"rows":[{"f":2}],"predictions":[1],
                                                    "probabilities":[[.8,.2]],"classes":[1,2]}
         self.assertIs(resume(champion,latest),release.return_value)

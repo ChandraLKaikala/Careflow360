@@ -53,7 +53,7 @@ def confidence_coverage(labels, probabilities, classes):
 TEMPORAL_CHECK = '''
 # A true later-time evaluation on eligible patient IDs that were never available at training cutoff.
 cutoff = F.lit(attempt_time)
-before_ids = intake_facts.where((F.col("triage_ts") <= cutoff) & (F.col("_ingest_ts") <= cutoff)).select("patient_id").distinct()
+before_ids = training_intake_facts.select("patient_id").distinct()
 after = intake_facts.where((F.col("triage_ts") > cutoff) & (F.col("_ingest_ts") > cutoff)).join(before_ids, ["patient_id"], "left_anti")
 future = after.orderBy("triage_ts","patient_id","encounter_id").limit(4001).toPandas()
 assert 100 <= len(future) <= 4000
