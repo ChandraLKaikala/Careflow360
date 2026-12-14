@@ -1,5 +1,24 @@
 # CareFlow360 validation report — December 14, 2026
 
+**Remaining-work follow-up:** starting main `f073e067bdfd0fe45bd5bf4ea8627fcd9f2dc595`; source/test commit `990cc4444f32a87f45ce02a8e9c9c2c4dcd8dac8` on `audit/2026-12-14-careflow-bounded-state-safeguards`. The owner merged [PR174](https://github.com/ChandraLKaikala/Careflow360/pull/174) at 09:52:28 UTC on December 14. The audit agents did not merge or deploy. Observed main CI [49258832129](https://github.com/ChandraLKaikala/Careflow360/actions/runs/49258832129) succeeded with deployment skipped; it predates this follow-up. Existing audit results below are retained historical evidence. [Follow-up evidence](docs/audit/2026-12-14/bounded-state-followup.json) records exact new commands, source hashes and limits.
+
+## Follow-up validation at the new source commit
+
+| Exact command using the `PY` interpreter defined below | Exit | Observed result |
+| --- | ---: | --- |
+| `PY -m unittest discover -s tests -v` | 0 | 276 executions / 267 distinct IDs, 276 passed, 0 failed/skipped; 14.705 s |
+| `SPARK_LOCAL_IP=127.0.0.1 PY tests/integration/check_stream_checkpoint_compatibility.py --evidence-json /workspace/scratch/643f3d67d927/audit_evidence/CARE_CF008_FINAL_CHECKPOINT.json` | 0 | One actual local Spark program: state eviction, restart, incompatible-checkpoint rejection, additive schema, old/new timestamp duplicate behavior, late recovery and retained identity conflicts |
+| `SPARK_LOCAL_IP=127.0.0.1 PY tests/integration/check_bounded_state_downstream.py --evidence-json /workspace/scratch/643f3d67d927/audit_evidence/CARE_CF008_FINAL_DOWNSTREAM.json` | 0 | One actual local Spark program: eight streams, sixteen updates, twelve equal output schemas/multisets, revised-vital and encounter isolation, canonical ADT interval ordering |
+
+The complete existing unit suite ran once after source freeze; targeted development runs are not added to these totals. Existing helper/security/Delta/ML evidence below is reused because those dependencies and executable sources did not change. Native tests remain **BLOCKED**, not skipped local test cases. This follow-up adds six distinct unit methods to the prior suite. The existing integration program was extended and one downstream integration program was added.
+
+[bounded-state-followup.json](docs/audit/2026-12-14/bounded-state-followup.json) contains exact commands/environment, the unique-ID count/digest and duplicate IDs, source/protected digests, state metrics, output counts, and normalized log hashes. Retained logs include six expected baseline assertion failures, the actual baseline empty comparison exiting0, and one initial new-fixture failure (`Row.__END_AT` access) corrected to keyed access. The final fixture passed; no production code was changed to hide the harness error. Expected `StateSchemaNotCompatible` traces remain visible in the passing negative test.
+
+Native Delta initial-snapshot ordering, AUTO CDC intervals, deployed modules, effective grants, dashboard/Genie execution, model-registry behavior and Free Edition resource usage were not established. The local downstream fixture applies declared row predicates as filters and uses the actual canonical presentation SQL for intervals; it does not emulate native AUTO CDC acceptance.
+
+
+A separate reviewer read all six changed source/test files (1,713 current lines), reran 14 focused cases plus 57 subtests, and checked five additional negative cases. All passed; all reviewed hashes match the source commit. [Independent receipt](docs/audit/2026-12-14/independent-bounded-state-review.json). Native execution was outside that review.
+
 **Corrected source/test commit:** `aa2077bd9a96d654e3258d09b91c0214af9c48ff` (tree `5d7a458ff1f49cd709fa6cf04b5d953a04e857e8`). Remote source-equivalent commit: `4b830945ed65c686113721f1980ffbb71576aaa8`, with the identical Git tree. Audit evidence/reports are a subsequent commit; runtime source hashes are unchanged.
 
 ## Identity and environments

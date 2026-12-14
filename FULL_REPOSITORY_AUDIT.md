@@ -1,10 +1,23 @@
 # CareFlow360 full repository audit — December 14, 2026
 
+**Remaining-work follow-up:** starting main `f073e067bdfd0fe45bd5bf4ea8627fcd9f2dc595`; source/test commit `990cc4444f32a87f45ce02a8e9c9c2c4dcd8dac8` on `audit/2026-12-14-careflow-bounded-state-safeguards`. The owner merged [PR174](https://github.com/ChandraLKaikala/Careflow360/pull/174) at 09:52:28 UTC on December 14. The audit agents did not merge or deploy. Observed main CI [49258832129](https://github.com/ChandraLKaikala/Careflow360/actions/runs/49258832129) succeeded with deployment skipped; it predates this follow-up. Existing audit results below are retained historical evidence. [Follow-up evidence](docs/audit/2026-12-14/bounded-state-followup.json) records exact new commands, source hashes and limits.
+
+## Remaining-work outcome
+
+**CF-008: IMPLEMENTED — NATIVE VERIFICATION REQUIRED.** The active legacy profile is unchanged and can still accumulate state. Its existing isolated candidate now has complete local migration/recovery fixtures and stronger evidence tooling. **CF-009 (P1): FIXED AND VERIFIED** for the read-only certification defects described in the finding registry. Totals now: **9 findings, 8 corrected in source, 1 active migration blocked; P0 0 / P1 3 / P2 5 / P3 1**.
+
+The final follow-up suite passed **276 executions / 267 distinct test IDs**, with zero failures/skips, plus **two local generated Spark programs**. All four streams restarted per profile, replayed IDs stayed suppressed, revised vitals retained prior history, and all eleven Silver/Gold outputs plus normalized ADT history matched in schema and row multiplicity. A beyond-watermark ID reuse emitted twice in bounded state versus once in legacy; the retained Bronze payload-conflict query rejected it. A genuine late recovery added one candidate-only event and deliberately remained blocked instead of weakening parity. Local state measurements do not establish native memory/DBU savings.
+
+No migration, candidate creation or native run occurred. Both native pipelines must be idle/triggered against the same frozen physical Bronze tables. Deployed-source exports, native Delta event-order seeding/AUTO CDC, two unchanged-source updates, repeat/late recovery, current grants, consumer rollback and Free Edition capacity remain required. See the updated recovery and deployment guides. Historical December 10 pilot counts are not acceptance for this commit.
+
+
+A separate reviewer read all six changed source/test files (1,713 current lines), reran 14 focused cases plus 57 subtests, and checked five additional negative cases. All passed; all reviewed hashes match the source commit. [Independent receipt](docs/audit/2026-12-14/independent-bounded-state-review.json). Native execution was outside that review.
+
 **Corrected source/test commit:** `aa2077bd9a96d654e3258d09b91c0214af9c48ff` (tree `5d7a458ff1f49cd709fa6cf04b5d953a04e857e8`). Remote source-equivalent commit: `4b830945ed65c686113721f1980ffbb71576aaa8`, with the identical Git tree. Audit evidence/reports are a subsequent commit; runtime source hashes are unchanged.
 
 ## Outcome and evidence boundary
 
-Seven verified source/document defects were corrected on `audit/2026-12-14-careflow360`. One existing, locally demonstrated streaming-state limitation remains blocked on an approved native migration. No default-branch merge, deployment, live resource update, model alias change, permission change, checkpoint operation or historical-data deletion occurred.
+Seven verified source/document defects were corrected on `audit/2026-12-14-careflow360`. One existing, locally demonstrated streaming-state limitation remains blocked on an approved native migration. The audit agents performed no merge, deployment, live resource update, model alias change, permission change, checkpoint operation or historical-data deletion; the later owner merge is recorded above.
 
 The reviewed default branch was **main**, exact commit **`5f900465aec7085f9190d2de9eb5e2fb8b3dcc58`**. The checkout was clean before the isolated review branch was created. There were **161 tracked files, 24,194 physical text lines, 19 Databricks source notebooks and 91 cells**. All were UTF-8 text; no tracked binary required a separate extraction tool.
 
@@ -35,7 +48,7 @@ Line numbers below refer to the reviewed baseline. [findings.json](docs/audit/20
 | CF-007 | P3 | README, guides and four presentation notebooks; exact locations in finding registry | Counts, grains, preflight provisioning, RAG/AI/clinical and historical-evidence claims corrected. Dated history retained explicitly as history |
 | CF-008 | P2 | `src/pipelines/02_silver.py:34–76` | Legacy event-ID-only state retained 3 keys/evicted 0 versus isolated candidate 1/2. Existing compatibility preserved; approved native migration remains blocked |
 
-Counts: **P0 0, P1 2, P2 5, P3 1; 8 confirmed findings/limitations, 7 corrected, 1 blocked**. No P0 defect was confirmed; this does not certify live permissions or prove absence of undiscovered vulnerabilities. Suspicions, optional work and access blockers below are not counted as confirmed new defects.
+Initial-audit counts before CF-009: **P0 0, P1 2, P2 5, P3 1; 8 confirmed findings/limitations, 7 corrected, 1 blocked**. No P0 defect was confirmed; this does not certify live permissions or prove absence of undiscovered vulnerabilities. Suspicions, optional work and access blockers below are not counted as confirmed new defects.
 
 ## Data engineering, streaming and reliability
 
@@ -61,7 +74,7 @@ The optional app validates host/resource identifiers before credential acquisiti
 
 Gitleaks 8.30.1 found no CareFlow findings in reachable Git history or the scanned checkout. Hash-locked app dependencies (51), shared Delta test dependencies (6), local test environment (45) and three direct model runtime pins had no known advisories in the recorded scan. Actual managed-runtime transitive dependencies and external live secrets were not inspected. No secret values appear in reports. See [root-review-and-validation.json](docs/audit/2026-12-14/root-review-and-validation.json) for exact scopes/commands/digests; final root scans may additionally seal the committed artifacts.
 
-The main branch is reported protected by GitHub metadata; the integration received HTTP 403 for detailed protection settings. Empty visible rulesets do not prove absence of rules. Workflow pins, limited permissions, deployment authorization, release plan checks and dependency auditing were reviewed; local helper tests passed. No push-triggered deployment was executed.
+The main branch is reported protected by GitHub metadata; the integration received HTTP 403 for detailed protection settings. Empty visible rulesets do not prove absence of rules. Workflow pins, limited permissions, deployment authorization, release plan checks and dependency auditing were reviewed; local helper tests passed. The observed owner-merge push run skipped deployment; no statement is made about other runs or unread repository variables.
 
 ## Compatibility, isolation and performance
 

@@ -1,8 +1,29 @@
 # CareFlow360 final acceptance report
 
+**Remaining-work follow-up:** starting main `f073e067bdfd0fe45bd5bf4ea8627fcd9f2dc595`; source/test commit `990cc4444f32a87f45ce02a8e9c9c2c4dcd8dac8` on `audit/2026-12-14-careflow-bounded-state-safeguards`. The owner merged [PR174](https://github.com/ChandraLKaikala/Careflow360/pull/174) at 09:52:28 UTC on December 14. The audit agents did not merge or deploy. Observed main CI [49258832129](https://github.com/ChandraLKaikala/Careflow360/actions/runs/49258832129) succeeded with deployment skipped; it predates this follow-up. Existing audit results below are retained historical evidence. [Follow-up evidence](docs/audit/2026-12-14/bounded-state-followup.json) records exact new commands, source hashes and limits.
+
+## Remaining-work acceptance
+
+| Criterion | Requested classification | Evidence / exact remaining action |
+| --- | --- | --- |
+| CF-009 safe receipt/plan corrections | FIXED AND VERIFIED | Baseline reproduction plus final complete 276-execution suite; actual mocked CLI entry points; no native claim |
+| CF-008 offline state/recovery/downstream safeguards | IMPLEMENTED — NATIVE VERIFICATION REQUIRED | Two local Spark programs; eviction/restart/late conflict and twelve output schema/row comparisons |
+| CF-008 active migration and bounded legacy state | BLOCKED | Existing operator/checkpoint unchanged; separate approved isolated runtime, full native retained-history parity/recovery and consumer lifecycle required |
+| Late history with a genuine newly recovered event | BLOCKED | Candidate-only1/live-only0 intentionally fails equality; approve exact reconciliation after native evidence, never waive unexplained differences |
+| Migration readiness / consumer cutover | BLOCKED | No deployed-source export match, current source UUID/version readback, two native updates, view/grant rollback or quota feasibility proof |
+| Protected source/model/resources | FIXED AND VERIFIED | No changes to active pipeline/model/bundle/resource bytes; documented IDs, seven tasks and schedule preserved |
+| Current native runtime and dashboard/Genie/App permissions | BLOCKED | Admin-disabled connector discovery; conflicting single dashboard metadata availability is not permission to continue or credential/ACL proof |
+| Current GitHub auto-deploy variables/environment policy | BLOCKED | Observed main CI deployment skipped, but exact variable values/effective protected-environment policy remain unread |
+| Historical pilot and previous CI results | NOT APPLICABLE | Retained prior evidence; not a substitute for current-source native acceptance |
+
+Findings now total **9: 8 corrected in repository source, CF-008 active migration blocked**. Severity counts are **P0 0 / P1 3 / P2 5 / P3 1**. New final validation is **276 passing executions / 267 distinct IDs**, zero failures/skips, plus two generated Spark programs. Earlier 341-execution results below belong to the initial audit and are not counted as a new rerun. Native executions remain **0**. No item is classified MIGRATION READY because its required native and operational evidence is absent.
+
+
+A separate reviewer read all six changed source/test files (1,713 current lines), reran 14 focused cases plus 57 subtests, and checked five additional negative cases. All passed; all reviewed hashes match the source commit. [Independent receipt](docs/audit/2026-12-14/independent-bounded-state-review.json). Native execution was outside that review.
+
 **Corrected source/test commit:** `aa2077bd9a96d654e3258d09b91c0214af9c48ff` (tree `5d7a458ff1f49cd709fa6cf04b5d953a04e857e8`). Remote source-equivalent commit: `4b830945ed65c686113721f1980ffbb71576aaa8`, with the identical Git tree. Audit evidence/reports are a subsequent commit; runtime source hashes are unchanged.
 
-Baseline `5f900465aec7085f9190d2de9eb5e2fb8b3dcc58`; branch `audit/2026-12-14-careflow360`. Status reflects the reviewed repository and evidence recorded on December 14, 2026. **Repository remediation is reviewable; full native/deployment acceptance is BLOCKED.** No default-branch merge or live change was performed.
+Baseline `5f900465aec7085f9190d2de9eb5e2fb8b3dcc58`; branch `audit/2026-12-14-careflow360`. Status reflects the reviewed repository and evidence recorded on December 14, 2026. **Repository remediation is reviewable; full native/deployment acceptance is BLOCKED.** The audit agents performed no default-branch merge or live change; the later owner merge is recorded above.
 
 ## Acceptance matrix
 
@@ -47,10 +68,10 @@ Baseline `5f900465aec7085f9190d2de9eb5e2fb8b3dcc58`; branch `audit/2026-12-14-ca
 
 ## Totals and remaining actions
 
-Confirmed findings/limitations: **8** (P0 0, P1 2, P2 5, P3 1). Corrected safely: **7**. Remaining confirmed limitation: **CF-008**, which needs migration approval and native acceptance. Other risks in the full audit are classified limitations/suspicions/access blockers, not fabricated confirmed defects.
+Initial-audit findings/limitations before this follow-up: **8** (P0 0, P1 2, P2 5, P3 1). Corrected safely: **7**. Remaining confirmed limitation: **CF-008**, which needs migration approval and native acceptance. Other risks in the full audit are classified limitations/suspicions/access blockers, not fabricated confirmed defects.
 
 Final test executions: **341 passed / 0 failed / 0 skipped**. Additional checks: four Spark programs and one synthetic ML experiment passed. Expected failing baseline regressions and the authenticated CLI blocker remain in the validation report. Native executions during this audit: **0**.
 
 The user does not need to answer a question for the completed source corrections. To continue toward deployment acceptance, restore authorized read-only workspace access, review existing resource/source/security evidence, approve a concrete bound deployment plan and separately scoped consumer publication if desired, and authorize the isolated generated native checks. Any streaming migration, data/retention change, permission change, merge or live deployment remains a separate approval.
 
-See [FULL_REPOSITORY_AUDIT.md](FULL_REPOSITORY_AUDIT.md), [VALIDATION_REPORT.md](VALIDATION_REPORT.md), [DEPLOYMENT_SAFETY_CHECKLIST.md](DEPLOYMENT_SAFETY_CHECKLIST.md) and [ROLLBACK_PLAN.md](ROLLBACK_PLAN.md). The review branch's final commit is the immutable reference for these artifacts; no pull request was created by this primary reviewer.
+See [FULL_REPOSITORY_AUDIT.md](FULL_REPOSITORY_AUDIT.md), [VALIDATION_REPORT.md](VALIDATION_REPORT.md), [DEPLOYMENT_SAFETY_CHECKLIST.md](DEPLOYMENT_SAFETY_CHECKLIST.md) and [ROLLBACK_PLAN.md](ROLLBACK_PLAN.md). PR174 was created by the audit coordinator and merged by the owner as recorded above. This follow-up is on a separate review branch; its current source commit is recorded above.

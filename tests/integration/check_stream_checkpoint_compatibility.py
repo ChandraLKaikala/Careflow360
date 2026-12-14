@@ -1,5 +1,5 @@
 """Exercise CareFlow state with PySpark 3.5+ and local disposable checkpoints."""
-import ast, json
+import argparse, ast, hashlib, json, os, platform, runpy
 from pathlib import Path
 from shutil import copytree
 from tempfile import TemporaryDirectory
@@ -7,7 +7,7 @@ from pyspark.errors import StreamingQueryException
 from pyspark.sql import SparkSession, functions as F
 
 
-def main():
+def main(evidence_path=None):
     root_dir = Path(__file__).resolve().parents[2]
     spark=SparkSession.builder.master("local[1]").appName("careflow-transition").config("spark.ui.enabled","false").config("spark.sql.shuffle.partitions","1").config("spark.sql.session.timeZone","UTC").getOrCreate()
     spark.sparkContext.setLogLevel("ERROR")
@@ -19,6 +19,12 @@ def main():
     nodes=[item for item in silver.body if (isinstance(item,ast.FunctionDef) and item.name in names)
            or (isinstance(item,ast.Assign) and ast.unparse(item.targets[0]) == "VALID_EVENT_KEYS")]
     exec(compile(ast.Module(body=nodes,type_ignores=[]),"careflow_silver","exec"),scope)
+    identity_query = runpy.run_path(str(root_dir / "scripts/verify_bounded_state_candidate.py"))["event_identity_query"]
+    evidence = {"execution": "LOCAL_GENERATED_SPARK_NOT_NATIVE_DATABRICKS", "python": platform.python_version(),
+                "spark": spark.version, "profiles": {}, "source_sha256": {
+                    name: hashlib.sha256((root_dir / name).read_bytes()).hexdigest()
+                    for name in ("src/pipelines/02_silver.py", "scripts/verify_bounded_state_candidate.py",
+                                 "tests/integration/check_stream_checkpoint_compatibility.py")}}
 
     def timed(eid,hour,ingest_hour=None):
         return {"event_id":eid,"patient_id":"patient","encounter_id":"encounter",
@@ -72,6 +78,9 @@ def main():
             published = spark.read.json(str(processed)).select("event_id").collect()
             assert sorted(row.event_id for row in published) == ["original", "valid_late", "watermark_advance"]
             print(f"{profile} after watermark advance has {total} retained keys and {removed} evicted keys", flush=True)
+            evidence["profiles"][profile] = {"rows_retained": total, "rows_evicted": removed,
+                "memory_used_bytes": metrics[-1]["memoryUsedBytes"],
+                "state_metric_scope": "Disposable local checkpoint at the recorded watermark advance; not native quota/cost evidence"}
             if profile == "legacy":
                 # Test the rejected in-place switch on disposable copies, then
                 # prove the original checkpoint can consume the same input.
@@ -115,6 +124,65 @@ def main():
                 }, output
                 print("Bounded checkpoint resumed after adding a nullable payload field", flush=True)
 
+            # A repeated old timestamp after the state horizon is dropped, as
+            # is a previously unseen valid late record. Retained Bronze must
+            # distinguish the harmless replay from the genuinely missing row.
+            before_late = sorted(row.event_id for row in spark.read.json(str(processed)).collect())
+            write(incoming, 6, [timed("original", "2026-12-10T12:00:00Z", "2026-12-14T13:30:00Z"),
+                                timed("late_recovery", "2026-12-10T10:00:00Z", "2026-12-14T13:30:00Z")])
+            late_metrics = run(scope["deduplicated_event_stream"]("bronze_fixture"))
+            after_late = sorted(row.event_id for row in spark.read.json(str(processed)).collect())
+            assert after_late == before_late
+            dropped = sum(item.get("numRowsDroppedByWatermark", 0) for item in late_metrics)
+            assert dropped >= 2, late_metrics
+
+            # Rehearse a fresh state from retained history in event-time order.
+            # The file source emulates ordered initial ingestion; it does not
+            # certify native Delta withEventTimeOrder or managed AUTO CDC.
+            retained = spark.read.schema(schema + ", source_note STRING").json(str(incoming))
+            legal = retained.where(contract).where(scope["VALID_EVENT_KEYS"])
+            ordered = sorted((row.asDict() for row in legal.collect()),
+                             key=lambda row: (row["event_ts"], row["event_id"], row["_ingest_ts"]))
+            history = root / "ordered-history"
+            history.mkdir()
+            for number, row in enumerate(ordered):
+                path = history / f"{number:04}.json"
+                path.write_text(json.dumps(row, default=lambda value: value.isoformat()) + "\n")
+                os.utime(path, (1000 + number, 1000 + number))
+            historical_stream = (spark.readStream.schema(schema + ", source_note STRING")
+                                 .option("maxFilesPerTrigger", 1).json(str(history)))
+            historical_stream.createOrReplaceTempView("bronze_history_fixture")
+            scope["STATE_PROFILE"] = "isolated_v2"
+            try:
+                run(scope["deduplicated_event_stream"]("bronze_history_fixture"),
+                    root / "history-checkpoint", root / "history-output")
+            finally:
+                scope["STATE_PROFILE"] = profile
+            recovered = spark.read.json(str(root / "history-output")).select("event_id")
+            recovered_ids = sorted(row.event_id for row in recovered.collect())
+            assert recovered_ids == sorted([*before_late, "late_recovery"]), recovered_ids
+            live_ids = spark.read.json(str(processed)).select("event_id")
+            assert recovered.exceptAll(live_ids).count() == 1
+            assert live_ids.exceptAll(recovered).count() == 0
+            evidence["profiles"][profile].update(late_rows_dropped=dropped, recovered_event="late_recovery",
+                recovery_candidate_only=1, recovery_live_only=0,
+                recovery_acceptance="BLOCKED_PARITY_DIFFERENCE_REQUIRES_EXPLICIT_RECONCILIATION")
+
+            # Reusing an ID with a newer timestamp after eviction is not an
+            # identical delivery. Bounded state may emit it; permanent Bronze
+            # identity reconciliation must reject the changed payload.
+            write(incoming, 7, [timed("original", "2026-12-14T14:00:00Z")])
+            run(scope["deduplicated_event_stream"]("bronze_fixture"))
+            emitted = spark.read.json(str(processed)).where("event_id = 'original'").count()
+            assert emitted == (1 if profile == "legacy" else 2), emitted
+            all_retained = spark.read.schema(schema + ", source_note STRING").json(str(incoming))
+            all_retained.createOrReplaceTempView("retained_bronze_fixture")
+            repeated, conflicts = spark.sql(identity_query("retained_bronze_fixture", all_retained.columns)).first()
+            assert repeated == 1 and conflicts == 1, (repeated, conflicts)
+            evidence["profiles"][profile].update(beyond_window_reused_id_emissions=emitted,
+                retained_identity_conflicts=conflicts, conflicting_reuse_acceptance="REJECTED")
+            print(f"{profile}: old replay dropped; retained late event recovered only in fresh state; changed-time ID conflict rejected", flush=True)
+
     check("legacy")
     check("isolated_v2")
     scope["STATE_PROFILE"]="isolated_v2"
@@ -126,8 +194,16 @@ def main():
     ordered=events.orderBy(scope["adt_sequence"]()).select("event_type").collect()
     assert [row.event_type for row in ordered]==["A01_ADMIT","A02_TRANSFER","A03_DISCHARGE"]
     print("Isolated struct sequence orders equal-time events admit → transfer → discharge",flush=True)
+    evidence["equal_time_adt_sequence"] = [row.event_type for row in ordered]
+    evidence["native_limit"] = "Managed Delta seeding, AUTO CDC intervals, effective grants, checkpoint ownership and native resource telemetry require separately authorized isolated execution."
+    if evidence_path:
+        with evidence_path.open("x", encoding="utf-8") as output:
+            json.dump(evidence, output, indent=2)
+            output.write("\n")
     spark.stop()
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--evidence-json", type=Path)
+    main(parser.parse_args().evidence_json)

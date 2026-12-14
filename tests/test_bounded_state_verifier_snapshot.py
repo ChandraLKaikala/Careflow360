@@ -1,0 +1,118 @@
+"""Exercise the real verifier entry point with bounded read-only CLI fixtures."""
+from pathlib import Path
+import json
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import verify_bounded_state_candidate as verifier
+
+
+class CandidateSnapshotEvidence(unittest.TestCase):
+    def run_verification(self, mode):
+        source_reads, update_reads, commands = {}, {}, []
+        candidate_id = "11111111-1111-1111-1111-111111111111"
+
+        def response(command, **options):
+            commands.append(command)
+            action = command[1:3]
+            if action == ["pipelines", "get"]:
+                legacy = command[3] == verifier.LEGACY_PIPELINE_ID
+                result = {"pipeline_id": command[3], "state": "IDLE", "spec": {
+                    "catalog": "workspace", "schema": "careflow360" if legacy else "careflow_probe_state_v2", "continuous": False,
+                    "configuration": {} if legacy else {"careflow.streaming_state_profile": "isolated_v2",
+                                                         "careflow.bronze_source_schema": "careflow360"}}}
+            elif action == ["pipelines", "list-updates"]:
+                pipeline = command[3]
+                update_reads[pipeline] = update_reads.get(pipeline, 0) + 1
+                update = ("88888888-8888-8888-8888-888888888888" if pipeline == verifier.LEGACY_PIPELINE_ID
+                          else "22222222-2222-2222-2222-222222222222")
+                if mode == "legacy_changed" and pipeline == verifier.LEGACY_PIPELINE_ID and update_reads[pipeline] > 1:
+                    update = "99999999-9999-9999-9999-999999999999"
+                result = {"updates": [{"state": "COMPLETED", "full_refresh": False, "update_id": update}]}
+            elif action == ["tables", "get"]:
+                table = command[3]
+                if ".bronze_" in table:
+                    stream = table.rsplit(".bronze_", 1)[1]
+                    source_reads[stream] = source_reads.get(stream, 0) + 1
+                    identity = f"{verifier.STREAMS.index(stream) + 1:08d}-1111-1111-1111-111111111111"
+                    if mode == "source_recreated" and stream == "adt" and source_reads[stream] > 2:
+                        identity = "99999999-9999-9999-9999-999999999999"
+                    result = {"full_name": table, "table_id": identity, "data_source_format": "DELTA",
+                              "columns": [{"name": "event_id", "type_text": "string"},
+                                          {"name": "event_ts", "type_text": "timestamp"}]}
+                elif table.endswith("patient_location_history"):
+                    kind = "struct<event_ts:timestamp,adt_precedence:int,event_id:string>" if "_state_v2." in table else "timestamp"
+                    result = {"columns": [{"name": "event_id", "type_text": "string"},
+                                          {"name": "__START_AT", "type_text": kind},
+                                          {"name": "__END_AT", "type_text": kind}]}
+                else:
+                    result = {"columns": [{"name": "event_id", "type_text": "string"}]}
+            elif action == ["api", "post"]:
+                self.assertEqual(command[3], "/api/2.0/sql/statements")
+                sql = json.loads(options["input"])["statement"].strip()
+                self.assertTrue(sql.startswith(("SELECT", "DESCRIBE HISTORY ")))
+                if sql.startswith("DESCRIBE HISTORY "):
+                    row = ["5"]
+                elif "count_if(occurrences" in sql:
+                    row = ["1", "1"] if mode == "conflict" else ["0", "0"]
+                else:
+                    row = ["0", "0", "0", "0"] if mode == "empty" else ["2", "2", "0", "0"]
+                result = {"status": {"state": "SUCCEEDED"},
+                          "statement_id": "55555555-5555-5555-5555-555555555555",
+                          "manifest": {"truncated": False, "total_row_count": 1, "total_chunk_count": 1},
+                          "result": {"data_array": [row]}}
+            else:
+                self.fail(f"Unexpected or mutating CLI action: {action}")
+            return SimpleNamespace(stdout=json.dumps(result))
+
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "verification.json"
+            arguments = ["verify", "--warehouse-id", "fixture-warehouse", "--candidate-schema", "careflow_probe_state_v2",
+                         "--candidate-pipeline-id", candidate_id, "--output", str(output)]
+            if mode == "duplicate_receipt":
+                previous = Path(directory) / "previous.json"
+                previous.write_text('{"format_version":2,"format_version":2}')
+                arguments.extend(["--previous-verification", str(previous)])
+            with patch.object(sys, "argv", arguments), patch.object(verifier.subprocess, "run", side_effect=response), \
+                 patch("builtins.print"):
+                if mode in ("source_recreated", "legacy_changed"):
+                    with self.assertRaisesRegex(RuntimeError, "changed during verification"):
+                        verifier.main()
+                    self.assertFalse(output.exists())
+                    return
+                code = verifier.main()
+            result = json.loads(output.read_text())
+            self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+            if mode == "valid":
+                self.assertEqual(code, 0)
+                verifier.validate_receipt(result)
+                self.assertEqual(len(set(result["source_table_ids"].values())), 4)
+            else:
+                self.assertEqual(code, 1)
+                self.assertEqual(result["verification_status"], "FAIL")
+                with self.assertRaises(ValueError):
+                    verifier.validate_receipt(result)
+            self.assertGreater(len(commands), 25)
+
+    def test_first_complete_comparison_is_private_and_fully_certified(self):
+        self.run_verification("valid")
+
+    def test_empty_conflicting_or_duplicate_evidence_cannot_be_a_success_receipt(self):
+        for mode in ("empty", "conflict", "duplicate_receipt"):
+            with self.subTest(mode=mode):
+                self.run_verification(mode)
+
+    def test_same_version_source_replacement_or_legacy_update_change_aborts(self):
+        for mode in ("source_recreated", "legacy_changed"):
+            with self.subTest(mode=mode):
+                self.run_verification(mode)
+
+
+if __name__ == "__main__":
+    unittest.main()

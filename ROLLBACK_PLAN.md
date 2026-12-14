@@ -1,5 +1,16 @@
 # CareFlow360 rollback plan
 
+**Remaining-work follow-up:** starting main `f073e067bdfd0fe45bd5bf4ea8627fcd9f2dc595`; source/test commit `990cc4444f32a87f45ce02a8e9c9c2c4dcd8dac8` on `audit/2026-12-14-careflow-bounded-state-safeguards`. The owner merged [PR174](https://github.com/ChandraLKaikala/Careflow360/pull/174) at 09:52:28 UTC on December 14. The audit agents did not merge or deploy. Observed main CI [49258832129](https://github.com/ChandraLKaikala/Careflow360/actions/runs/49258832129) succeeded with deployment skipped; it predates this follow-up. Existing audit results below are retained historical evidence. [Follow-up evidence](docs/audit/2026-12-14/bounded-state-followup.json) records exact new commands, source hashes and limits.
+
+## Follow-up source and migration rollback
+
+The new receipt/preparation changes are repository-only. Revert source commit `990cc4444f32a87f45ce02a8e9c9c2c4dcd8dac8` through a new review commit if needed; do not reuse old format1 receipts to authorize migration. Retain the new failure evidence and keep the current legacy pipeline/source/default/checkpoints intact. Reverting tooling does not restore or alter workspace data.
+
+For a later approved migration, keep writers and direct pipeline updates stopped in the approved maintenance window; revalidate the fresh prepared artifact and all twelve captured view identities, definitions, owners and grants. Apply only explicitly approved view SQL, checking each result. If any view fails, restore **only already-applied** views using their exact captured inverse definitions in reverse application order. The plan's `rollback_order` is the full inverse order; do not execute changes for a consumer that was not switched. Recheck each object's ID/owner/grants/schema and complete legacy-result parity. Leave all sources/candidates/checkpoints/evidence intact.
+
+Resume the original bound schedule only after the legacy producer and original presentation routing are confirmed healthy and no writer conflict remains. A candidate that recovered a previously dropped late event cannot be treated as identical by suppressing the extra row; preserve both snapshots and require an approved reconciliation decision. An invalid checkpoint-format switch is never repaired by deleting the checkpoint. Native cutover, rollback, source export equality and consumer availability are still untested for this commit.
+
+
 **Corrected source/test commit:** `aa2077bd9a96d654e3258d09b91c0214af9c48ff` (tree `5d7a458ff1f49cd709fa6cf04b5d953a04e857e8`). Remote source-equivalent commit: `4b830945ed65c686113721f1980ffbb71576aaa8`, with the identical Git tree. Audit evidence/reports are a subsequent commit; runtime source hashes are unchanged.
 
 Baseline source: `5f900465aec7085f9190d2de9eb5e2fb8b3dcc58`. Audit branch: `audit/2026-12-14-careflow360`. No live deployment, data mutation or permission change occurred during this audit, so no workspace rollback is currently necessary.
