@@ -401,8 +401,11 @@ def verify_run_context(cli, contract, run_id):
         raise ValueError("This run did not complete the approved Bronze-only task")
     for expected_task in settings["tasks"]:
         actual = tasks[expected_task["task_key"]]
+        if type(actual.get("disabled", False)) is not bool:
+            raise ValueError("Actual run task enablement must be an explicit boolean")
         for key, default in (("depends_on", []), ("run_if", "ALL_SUCCESS"), ("max_retries", 0),
-                             ("retry_on_timeout", False), ("timeout_seconds", 0), ("environment_key", None)):
+                             ("retry_on_timeout", False), ("disabled", False),
+                             ("timeout_seconds", 0), ("environment_key", None)):
             if actual.get(key, default) != expected_task.get(key, default):
                 raise ValueError("Actual run dependencies, retry policy, environment or time budget differ")
         kind = "pipeline_task" if "pipeline_task" in expected_task else "notebook_task"
@@ -625,7 +628,8 @@ def build_lifecycle_plan(cutover, native, job, bronze_vitals, existing_candidate
                 or any(not isinstance(item, dict) or set(item) != {"task_key"} for item in dependencies)
                 or len(dependencies) != len(expected_dependencies[task["task_key"]])
                 or {item["task_key"] for item in dependencies} != expected_dependencies[task["task_key"]]
-                or task.get("run_if", "ALL_SUCCESS") != "ALL_SUCCESS"):
+                or task.get("run_if", "ALL_SUCCESS") != "ALL_SUCCESS"
+                or task.get("disabled", False) is not False):
             raise ValueError("The original success-dependent seven-task graph must remain intact")
     if any(item.get("name") in {"pipeline_schema", "bounded_state_contract", "bounded_job_run_id", "verified_consumer_retention"}
            for item in before.get("parameters", [])):
@@ -638,6 +642,9 @@ def build_lifecycle_plan(cutover, native, job, bronze_vitals, existing_candidate
     tasks["create_presentation_views"]["retry_on_timeout"] = False
     tasks["train_triage_model"]["notebook_task"]["base_parameters"]["pipeline_schema"] = second["candidate_schema"]
     tasks["maintenance"]["notebook_task"]["base_parameters"]["verified_consumer_retention"] = "false"
+    # OPTIMIZE also advances a retained legacy Delta version. Keep this seventh
+    # task defined but paused for the lifecycle; the exact inverse restores it.
+    tasks["maintenance"]["disabled"] = True
     tasks["create_presentation_views"]["notebook_task"]["base_parameters"]["bounded_job_run_id"] = "{{job.run_id}}"
     contract["job_settings_sha256"] = job_settings_fingerprint(proposed)
     contract["sha256"] = canonical_digest(contract)

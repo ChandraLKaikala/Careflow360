@@ -135,10 +135,31 @@ class BoundedLifecycleTests(unittest.TestCase):
         self.assertEqual(training["pipeline_schema"], "careflow_probe_state_v2")
         self.assertEqual(training["model_code_revision"], old["train_triage_model"]["notebook_task"]["base_parameters"]["model_code_revision"])
         self.assertEqual(by_key["maintenance"]["notebook_task"]["base_parameters"]["verified_consumer_retention"], "false")
+        self.assertTrue(by_key["maintenance"]["disabled"])
         self.assertTrue(plan["alias_sql"].endswith("FROM workspace.careflow360.bronze_vitals"))
         self.assertEqual(plan["inverse_views"], [c["rollback_sql"] for c in reversed(inputs[0]["changes"])])
         self.assertNotIn("DROP", plan["alias_sql"] + " ".join(plan["inverse_views"]))
         self.assertLess(len(by_key["create_presentation_views"]["notebook_task"]["base_parameters"]["bounded_state_contract"]), 65536)
+
+    def test_lifecycle_pauses_compaction_that_would_advance_frozen_legacy_versions(self):
+        node = next(n for n in ast.parse((ROOT / "src/notebooks/10_maintenance.py").read_text()).body
+                    if getattr(n, "name", None) == "maintain_tables")
+        name = "workspace.careflow360.silver_adt"
+        statements = []
+        def sql(statement):
+            statements.append(statement)
+            return SimpleNamespace(collect=lambda: [])
+        scope = {"TABLES": [name], "delta_detail": lambda _: ("generated-delta-identity", 32),
+                 "consumer_retention_verified": False, "spark": SimpleNamespace(sql=sql),
+                 "PIPELINE": "workspace.careflow360"}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), "actual_maintenance", "exec"), scope)
+        scope["maintain_tables"]()
+        self.assertEqual(statements, [f"OPTIMIZE {name}"])
+        plan = lifecycle.build_lifecycle_plan(*fixture(), now=NOW)
+        proposed = next(t for t in plan["apply_job_settings"]["new_settings"]["tasks"] if t["task_key"] == "maintenance")
+        inverse = next(t for t in plan["inverse_job_settings"]["new_settings"]["tasks"] if t["task_key"] == "maintenance")
+        self.assertTrue(proposed["disabled"])
+        self.assertNotIn("disabled", inverse)
 
     def test_concurrent_or_unsafely_ordered_job_cannot_prepare_a_lifecycle(self):
         for changed in ("concurrency", "dependencies", "failure_run"):
@@ -197,13 +218,17 @@ class BoundedLifecycleTests(unittest.TestCase):
         next(t for t in original["tasks"] if t["task_key"] == "refresh_lakehouse")["state"] = {"result_state": "SUCCESS"}
         for key, field, value in (("train_triage_model", "pipeline_schema", "careflow360"),
                                   ("maintenance", "verified_consumer_retention", "true"),
+                                  ("maintenance", "disabled", False),
+                                  ("maintenance", "disabled", 1),
+                                  ("maintenance", "disabled", None),
+                                  ("maintenance", "disabled", "true"),
                                   ("create_presentation_views", "max_retries", 1),
                                   ("create_presentation_views", "bounded_state_contract", "{}"),
                                   ("validate_project", "schema", "unrelated_landing")):
             with self.subTest(task=key, field=field):
                 run = copy.deepcopy(original)
                 task = next(t for t in run["tasks"] if t["task_key"] == key)
-                if field == "max_retries":
+                if field in {"max_retries", "disabled"}:
                     task[field] = value
                 else:
                     task["notebook_task"]["base_parameters"][field] = value
