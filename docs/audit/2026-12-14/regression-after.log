@@ -1,0 +1,85 @@
+test_arrival_encounters_do_not_count_repeated_triage_events (__main__.ConsumptionGrainTests.test_arrival_encounters_do_not_count_repeated_triage_events) ... ok
+test_genie_alert_measure_is_active_and_join_fanout_safe (__main__.ConsumptionGrainTests.test_genie_alert_measure_is_active_and_join_fanout_safe) ... ok
+test_genie_join_cardinality_matches_actual_dataset_grains (__main__.ConsumptionGrainTests.test_genie_join_cardinality_matches_actual_dataset_grains) ... ok
+test_prediction_distribution_counts_return_visits (__main__.ConsumptionGrainTests.test_prediction_distribution_counts_return_visits) ... ok
+test_missing_rejection_evidence_blocks_each_layout (__main__.ReleaseAssetTests.test_missing_rejection_evidence_blocks_each_layout) ... ok
+test_zero_rejections_is_valid_for_each_layout (__main__.ReleaseAssetTests.test_zero_rejections_is_valid_for_each_layout) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.025s
+
+OK
+Validating CareFlow360 split layout, catalog=workspace
+workspace.careflow360_bronze.triage: nonempty
+workspace.careflow360_bronze.vitals: nonempty
+workspace.careflow360_bronze.adt: nonempty
+workspace.careflow360_bronze.chief_complaints: nonempty
+workspace.careflow360_silver.triage: nonempty
+workspace.careflow360_silver.triage_quarantine: nonempty
+workspace.careflow360_silver.vitals: nonempty
+workspace.careflow360_silver.adt: nonempty
+workspace.careflow360_silver.chief_complaints: nonempty
+workspace.careflow360_silver.patient_location_history: nonempty
+workspace.careflow360_gold.patient_360: nonempty
+workspace.careflow360_gold.hospital_command_center: nonempty
+workspace.careflow360_gold.department_hourly: nonempty
+workspace.careflow360_gold.live_alerts: nonempty
+workspace.careflow360_gold.triage_training: nonempty
+workspace.careflow360_gold.triage_predictions: nonempty
+workspace.careflow360_gold.policy_chunks: nonempty
+Validating CareFlow360 unified layout, catalog=workspace
+workspace.careflow360.bronze_triage: nonempty
+workspace.careflow360.bronze_vitals: nonempty
+workspace.careflow360.bronze_adt: nonempty
+workspace.careflow360.bronze_chief_complaints: nonempty
+workspace.careflow360.silver_triage: nonempty
+workspace.careflow360.silver_triage_quarantine: nonempty
+workspace.careflow360.silver_vitals: nonempty
+workspace.careflow360.silver_adt: nonempty
+workspace.careflow360.silver_chief_complaints: nonempty
+workspace.careflow360.silver_patient_location_history: nonempty
+workspace.careflow360.gold_patient_360: nonempty
+workspace.careflow360.gold_hospital_command_center: nonempty
+workspace.careflow360.gold_department_hourly: nonempty
+workspace.careflow360.gold_live_alerts: nonempty
+workspace.careflow360.gold_triage_training: nonempty
+workspace.careflow360.gold_triage_predictions: nonempty
+workspace.careflow360.gold_policy_chunks: nonempty
+Validating CareFlow360 split layout, catalog=workspace
+workspace.careflow360_bronze.triage: nonempty
+workspace.careflow360_bronze.vitals: nonempty
+workspace.careflow360_bronze.adt: nonempty
+workspace.careflow360_bronze.chief_complaints: nonempty
+workspace.careflow360_silver.triage: nonempty
+workspace.careflow360_silver.triage_quarantine: nonempty
+workspace.careflow360_silver.event_rejections: empty
+workspace.careflow360_silver.vitals: nonempty
+workspace.careflow360_silver.adt: nonempty
+workspace.careflow360_silver.chief_complaints: nonempty
+workspace.careflow360_silver.patient_location_history: nonempty
+workspace.careflow360_gold.patient_360: nonempty
+workspace.careflow360_gold.hospital_command_center: nonempty
+workspace.careflow360_gold.department_hourly: nonempty
+workspace.careflow360_gold.live_alerts: nonempty
+workspace.careflow360_gold.triage_training: nonempty
+workspace.careflow360_gold.triage_predictions: nonempty
+workspace.careflow360_gold.policy_chunks: nonempty
+Validating CareFlow360 unified layout, catalog=workspace
+workspace.careflow360.bronze_triage: nonempty
+workspace.careflow360.bronze_vitals: nonempty
+workspace.careflow360.bronze_adt: nonempty
+workspace.careflow360.bronze_chief_complaints: nonempty
+workspace.careflow360.silver_triage: nonempty
+workspace.careflow360.silver_triage_quarantine: nonempty
+workspace.careflow360.silver_event_rejections: empty
+workspace.careflow360.silver_vitals: nonempty
+workspace.careflow360.silver_adt: nonempty
+workspace.careflow360.silver_chief_complaints: nonempty
+workspace.careflow360.silver_patient_location_history: nonempty
+workspace.careflow360.gold_patient_360: nonempty
+workspace.careflow360.gold_hospital_command_center: nonempty
+workspace.careflow360.gold_department_hourly: nonempty
+workspace.careflow360.gold_live_alerts: nonempty
+workspace.careflow360.gold_triage_training: nonempty
+workspace.careflow360.gold_triage_predictions: nonempty
+workspace.careflow360.gold_policy_chunks: nonempty

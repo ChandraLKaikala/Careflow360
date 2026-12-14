@@ -1,0 +1,11 @@
+{
+  "source_commit": "aa2077bd9a96d654e3258d09b91c0214af9c48ff",
+  "source_tree": "5d7a458ff1f49cd709fa6cf04b5d953a04e857e8",
+  "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+  "branch": "audit/2026-12-14-careflow360",
+  "scope": "Local source/config/test commit; reports/evidence follow. No remote merge/deploy.",
+  "independent_file_hashes_match": true,
+  "remote_source_equivalent_commit": "4b830945ed65c686113721f1980ffbb71576aaa8",
+  "remote_git_tree": "5d7a458ff1f49cd709fa6cf04b5d953a04e857e8",
+  "remote_tree_equals_local": true
+}

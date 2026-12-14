@@ -1,0 +1,52 @@
+# CareFlow360 deployment safety checklist
+
+**Corrected source/test commit:** `aa2077bd9a96d654e3258d09b91c0214af9c48ff` (tree `5d7a458ff1f49cd709fa6cf04b5d953a04e857e8`). Remote source-equivalent commit: `4b830945ed65c686113721f1980ffbb71576aaa8`, with the identical Git tree. Audit evidence/reports are a subsequent commit; runtime source hashes are unchanged.
+
+This is a review checklist, not deployment authorization. Audit branch `audit/2026-12-14-careflow360` is based on `5f900465aec7085f9190d2de9eb5e2fb8b3dcc58`. No live mutation was performed.
+
+## Protected source contract
+
+| Item | Source/documented value | Current verification |
+| --- | --- | --- |
+| Active bundle target | `ci`, production mode, Git branch `main` | Source checked; live state BLOCKED |
+| Existing job | `484367296292508`, CareFlow360 Daily Incremental Pipeline | Source guard/document agreement; current API readback BLOCKED |
+| Existing pipeline | `dde7c33b-8715-4666-8f6b-ad2af0848966`, CareFlow360_DAB_Pipeline | Source guard/document agreement; current API readback BLOCKED |
+| Schedule | `0 0 2 * * ?`, UTC, enabled in base/ci contract | Source unchanged; no schedule update |
+| Task graph | Seven tasks; model and policy branch after views; validator then maintenance | Parsed job YAML semantically unchanged |
+| Concurrency/queue | One concurrent job run; queue enabled | Source checked; no global external writer lock |
+| Pipeline mode | Serverless, CURRENT channel, triggered; normal incremental refresh | Source unchanged; native settings BLOCKED |
+| Checkpoint-owned tables | Nine streaming tables with `pipelines.reset.allowed=false` | Source unchanged; no checkpoint touched |
+| Pipeline/landing | `workspace.careflow360`, landing volume `landing` | Source unchanged; live grants/assets BLOCKED |
+| Presentation schemas | `careflow360_bronze`, `careflow360_silver`, `careflow360_gold` | Source unchanged |
+| Dev/free | Separate pipeline/presentation schemas, experiment suffixes and bundle roots; PAUSED | Source checked; do not create additional live duplicates |
+| Model notebook digest | `59051d324200d5c5cc83bc3a2b9014c3378d1af97612e67415eb3b92a0c0c7fe` | Exact Git blob/current bytes/bundle variable match |
+| Model environment | Version 6; MLflow-skinny[databricks]3.18.1, SDK0.174.0, sklearn1.7.2 | Pins unchanged; actual managed transitives BLOCKED |
+| Standalone dashboard | Historical ID `01f1d736e970117691b85864cd342c10` | Export excluded from bundle; current publication/credentials BLOCKED |
+| Genie/app | Independently managed configuration and optional app bundle | No live updates; effective IDs/grants/resource bindings require readback |
+
+Root evidence confirms byte-identical main bundle, UC/pipeline resources, model and Bronze/Silver sources, plus semantic equality of job YAML. [Receipt](docs/audit/2026-12-14/root-review-and-validation.json).
+
+## Before any approved core deployment
+
+- Restore authorized read-only Databricks access; do not work around an administrator-disabled connector.
+- Read existing job/pipeline settings, effective schedule, active runs, bundle state and deployment owner/root. Compare actual deployed source with the reviewed commit and exact model digest.
+- Confirm seven tasks, dynamic run/start/replay parameters, one concurrent run, triggered pipeline and checkpoint properties. Inspect last successful/failed updates and unresolved backlog.
+- Use the project-pinned CLI 1.30.0. Authenticated `bundle validate -t ci` and a concrete saved `bundle plan -t ci` must succeed. Offline schema validation is insufficient.
+- Confirm the plan retains the **same job/pipeline/resource IDs** and proposes no create/destroy/replacement of existing managed resources. Stop on an unbound or drifted plan.
+- Confirm exact approved Git source and branch protections/required checks. This audit did not merge or authorize deployment from the review branch.
+- Preserve current settings, published dashboard revision and source commit as rollback evidence. Keep existing checkpoints, historical tables and model artifacts intact.
+- Obtain explicit deployment approval for that reviewed plan. Coordinate shared Free Edition workload timing and active manual writers.
+
+## Consumer publication and migration prerequisites
+
+Dashboard changes are not included in the core bundle. Read its current embedded-credential identity, sharing and dataset grants; compare ten dataset outputs and rendered field bindings using aggregates. Publish only the approved export to the same dashboard ID, preserving authorized sharing. Genie needs its current space ID/ETag and benchmark answers; applying serialized JSON requires separate approval. App deployment similarly requires approved bound warehouse/table resources and least-privilege service-principal grants.
+
+CF-008 requires a separate migration decision. Do not switch legacy state operators, reset/relocate checkpoints, full-refresh streams or delete history. Use the existing fresh `_state_v2` design only with approved namespace/quota capacity, native closed-interval parity, restart/late-event checks and a consumer rollback path. The user has not approved that migration.
+
+## Post-deployment acceptance, if approved later
+
+Read back source/settings and exact model digest. Run only the approved generated cohort, repair using its original manifest, reconcile all four streams and patient/encounter prediction coverage, and verify required rejection assets. Confirm Gold count semantics, source/query dashboard parity and nonnegative/eligible occupancy evidence. Record source/runtime/Delta versions, job/pipeline run IDs, commands and failures. Observe scheduled completion separately; a passing deploy/CI run does not establish runtime acceptance.
+
+[Free Edition limits](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations) apply at account level: five concurrent job tasks, one pipeline per type, one 2X-small warehouse, bounded app lifetime/count and no SLA. Existing schedules are staggered with Retail and DrugSafety, but source schedules alone do not prove no quota overlap. No paid resource is introduced by these corrections.
+
+**Current readiness:** repository changes are reviewable; authenticated plan/native/consumer/security acceptance is BLOCKED. Outstanding approvals are core deployment, independent consumer publication, any live permission change, and any isolated state migration/runtime mutation. No approval is requested merely to complete the already-authorized source review.

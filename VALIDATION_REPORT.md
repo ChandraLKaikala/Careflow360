@@ -1,0 +1,76 @@
+# CareFlow360 validation report — December 14, 2026
+
+**Corrected source/test commit:** `aa2077bd9a96d654e3258d09b91c0214af9c48ff` (tree `5d7a458ff1f49cd709fa6cf04b5d953a04e857e8`). Remote source-equivalent commit: `4b830945ed65c686113721f1980ffbb71576aaa8`, with the identical Git tree. Audit evidence/reports are a subsequent commit; runtime source hashes are unchanged.
+
+## Identity and environments
+
+Reviewed baseline: `5f900465aec7085f9190d2de9eb5e2fb8b3dcc58`. Tests after corrections executed the bytes committed as `aa2077bd9a96d654e3258d09b91c0214af9c48ff` on `audit/2026-12-14-careflow360`; [AUDIT_COVERAGE.csv](AUDIT_COVERAGE.csv) records content hashes, and the eventual review commit seals those bytes. Source tests ran after all runtime changes; final documentation/ledger checks run separately. No test used real patients or provider data.
+
+- Baseline unit environment: Python 3.12.16, pandas 2.2.3, scikit-learn 1.8.0, PyYAML 6.0.3 ([initial environment](docs/audit/2026-12-14/environment.json)).
+- Final shared environment: `/workspace/scratch/643f3d67d927/audit-venv/bin/python`, Python 3.12.16, pandas 2.3.3, scikit-learn 1.7.2, PySpark 3.5.8, PyYAML 6.0.3; [complete freeze](docs/audit/2026-12-14/test-environment.txt).
+- Separate synthetic ML environment: `/workspace/scratch/643f3d67d927/care-eval-venv/bin/python`; MLflow-skinny 3.18.1, pandas 2.3.3, scikit-learn 1.7.2, PyYAML 6.0.2. Local registry artifacts were temporary and never uploaded to a workspace.
+- Root Delta environment: `/workspace/scratch/643f3d67d927/delta-audit-venv/bin/python`, hash-locked Delta-RS dependencies; exact shared lock SHA-256 `c3ccb2a18abe9ca4b2e6e87d0053602914f32db2d213d0513ef85318b0994e35`.
+- Repository CI declares a different Python/PyYAML environment (Python 3.11/PyYAML 6.0.2). Local success is not execution of that remote CI environment.
+- Databricks serverless environment 6, native Spark/Delta/MLflow versions and actual transitive packages were **not read from a workspace**.
+
+Captured logs preserve all messages, failures and warnings. Trailing terminal whitespace was normalized for Git; [normalization evidence](docs/audit/2026-12-14/evidence-normalization.json) retains original and normalized hashes. The synthetic environment has no pip module, so `python -m pip freeze` failed; `uv pip freeze --python /workspace/scratch/643f3d67d927/care-eval-venv/bin/python` succeeded and produced [the environment record](docs/audit/2026-12-14/synthetic-evaluation-environment.txt).
+
+All commands below ran from the Careflow360 checkout. `PY` abbreviates the final shared interpreter path above; it is notation in this report, not an undeclared command used during execution. Local Spark programs used `SPARK_LOCAL_IP=127.0.0.1`.
+
+## Final test executions
+
+| Exact command (interpreter abbreviated as described) | Exit | Executions | Result/evidence |
+| --- | ---: | ---: | --- |
+| `PY -m unittest discover -s tests -p 'test_*.py' -v` | 0 | 270 | All passed in 5.081 s; [log](docs/audit/2026-12-14/final-unit-tests.log) |
+| `PY -m unittest discover -s .github -p 'test_databricks*.py' -v` | 0 | 51 | All passed in 6.659 s; mocks/loopback HTTPS, not real auth; [log](docs/audit/2026-12-14/github-guard-tests.log) |
+| `PY -m unittest discover -s .github -p 'test_workflow_access.py' -v` | 0 | 12 | All passed in 0.016 s; [log](docs/audit/2026-12-14/workflow-access-tests.log) |
+| `/workspace/scratch/643f3d67d927/delta-audit-venv/bin/python .github/test_delta_release_acceptance.py` | 0 | 5 | All passed in 0.458 s; real local Delta-RS, not native Databricks; [log](docs/audit/2026-12-14/delta-release-acceptance.log) |
+| `SPARK_LOCAL_IP=127.0.0.1 PY tests/integration/check_gold_count_semantics.py` | 0 | 3 | All passed in 13.309 s; actual Gold function with generated Spark views; [log](docs/audit/2026-12-14/spark-counts-after.log) |
+
+**Final counted total: 341 test executions, 341 passed, 0 failed, 0 skipped.** Imported TestCase classes cause some duplicate executions in the unit suite; this is not a count of 341 distinct scenarios. The focused after-fix runs below are included in the final unit suite and are not added again.
+
+## Additional generated execution programs
+
+| Exact command | Exit | Scope and observed result |
+| --- | ---: | --- |
+| `SPARK_LOCAL_IP=127.0.0.1 PY tests/integration/check_event_rejection_traceability.py` | 0 | 13.880 s; four rejected rows retain expected reasons/identity; valid late events stay unlabelled |
+| `SPARK_LOCAL_IP=127.0.0.1 PY tests/integration/check_historical_census_backtest.py` | 0 | 15.197 s; three methods share one eligible origin/six targets; partial census excluded |
+| `SPARK_LOCAL_IP=127.0.0.1 PY tests/integration/check_model_monitoring.py` | 0 | 13.514 s; four exact Spark view queries cover future/expired, duplicate/conflicting observations and distinct runs |
+| `SPARK_LOCAL_IP=127.0.0.1 PY tests/integration/check_stream_checkpoint_compatibility.py` | 0 | 27.573 s; disposable legacy restart, additive projection, isolated bounded-state parity and tied-event sequencing |
+| `/workspace/scratch/643f3d67d927/care-eval-venv/bin/python scripts/evaluate_synthetic_triage.py` | 0 | Bounded generated cohorts and temporary local MLflow registry; no workspace/Champion access |
+
+The four Spark programs are **four program checks**, not invented unit-test counts. [spark-integration-results.json](docs/audit/2026-12-14/spark-integration-results.json) contains exact command arrays, exits and log paths. The stream test intentionally raises `StateSchemaNotCompatible` for an invalid disposable restart and then passes the expected negative assertion. Its log's suggestion to disable state checks was not followed. Resource/socket warnings and MLflow schema/serialization warnings are retained, not suppressed.
+
+The ML evaluator trained on 1,400 generated patients, held out 600 disjoint patients and found zero identity overlap. Its Random Forest scores were accuracy **0.8416666667**, balanced accuracy **0.8775427635**, macro-F1 **0.8701393397**. Majority baseline: **0.3133333333 / 0.2000000000 / 0.0954314721**. Extra Trees on the same independent cohort: **0.8383333333 / 0.8533091442 / 0.8633901623**. Class supports were 34/89/188/177/112. These measurements support retaining the current model; they do not establish a universal improvement, clinical validity or current workspace model metrics.
+
+Local alias verification advanced test version 1 to 2 and preserved 2 on a deliberately mismatched artifact. `manifest_reused_verified_version=false` is retained in [the log](docs/audit/2026-12-14/synthetic-ml-evaluation.log): this evaluator's local promotion path supplies no release replay key, so release-manifest reuse in that path is **NOT TESTED**. Existing mocked release-recovery tests are a separate evidence class. The observed 0.297 s fit time is local-only.
+
+## Baseline and negative regression evidence
+
+| Run | Exit/result | Interpretation |
+| --- | --- | --- |
+| `python -m unittest discover -s tests -p 'test_*.py' -v` before edits | 0; 261 executions passed in 4.208 s | Existing tests missed the newly reproduced consumer/empty-count defects; [baseline log](docs/audit/2026-12-14/baseline-tests.log) |
+| `python tests/test_audit_consumption_contracts.py` on baseline | 1; six tests with eight failing subtests/assertions | Expected reproduction; [before log](docs/audit/2026-12-14/regression-before.log) |
+| Same consumer command after fixes | 0; six passed | [after log](docs/audit/2026-12-14/regression-after.log) |
+| New Spark count script on baseline | 1; three tests, one failed | Four null counts on empty input; [before log](docs/audit/2026-12-14/spark-counts-before.log) |
+| `python tests/test_legacy_upgrade_provenance.py` on baseline | 1; three tests, seven subtest errors | Expected new-signature mismatch, **not** proof of the underlying defect; [log](docs/audit/2026-12-14/legacy-upgrade-before.log) |
+| Actual baseline two-argument helper probe | 0; assertions confirmed five absent model parameters/current-source marker rejection | [baseline evidence](docs/audit/2026-12-14/legacy-upgrade-baseline-evidence.json) |
+| `python tests/test_legacy_upgrade_provenance.py` after fix | 0; three passed | [after log](docs/audit/2026-12-14/legacy-upgrade-after.log) |
+
+These expected failing baseline probes are retained separately from final acceptance totals. They are not hidden or reclassified as final passing tests.
+
+## Static, format, security and platform checks
+
+`PY tests/static_validate.py` exited 0: Python AST, notebook cells, YAML and replay contracts passed ([log](docs/audit/2026-12-14/static-validation.log)). Final format/link/diff checks are recorded in `docs/audit/2026-12-14/final-artifact-checks.json`. Python compilation is parse-level evidence; notebook cells were not all executed in their intended runtime.
+
+Root reviewed shared release/schedule/workflow/installer/security helpers and recorded exact file digests and line ranges. Gitleaks 8.30.1 scanned reachable refs and the checkout with full redaction, returning zero CareFlow findings. `pip-audit` returned zero known vulnerabilities for the 51 pinned app packages, six byte-identical shared Delta packages, 45 local test packages and three direct model runtime pins. The direct-pin scan does not resolve all managed runtime transitives. Exact commands, exits, scopes and source hashes are in [root-review-and-validation.json](docs/audit/2026-12-14/root-review-and-validation.json).
+
+Offline JSON-schema validation of composed base/includes/target configuration passed all three CareFlow targets against the unmodified Databricks CLI 1.30.0 schema. It does not perform resource lookups or validate live bindings. Schema SHA-256: `e126e9fc7f934ba224ad34c050370c22b47901f99d4e304221c4998f5a0f4801`.
+
+The exact command `/workspace/scratch/643f3d67d927/audit_evidence/tmp/databricks-cli.mbnylF/databricks bundle validate -t ci -o json` exited **1**, reporting unavailable default credentials ([log](docs/audit/2026-12-14/bundle-validate.log)). This is an authentication **BLOCKER**, not a source schema failure or a passed native validation. No deployment plan was claimed.
+
+## Not executed / required native evidence
+
+Current job/pipeline identity/schedules/runs, deployed notebook byte equality, bundle bindings/plan, UC assets/grants/Delta versions, Auto Loader/CDC restart, shadow model release/promotion concurrency, dashboard rendering/embedded credentials, Genie answers, app resource permissions, account quota/DBUs and controlled native failure recovery are **BLOCKED** by workspace access and/or explicit live approval. No provider access was attempted.
+
+When access is restored, start with read-only resource/source/permission checks and save exact timestamps. Obtain approval for isolated generated runtime checks, retain current checkpoints and resources, record runtime/Delta/module digests and test the concrete approved release. A native failure must remain visible and block acceptance; local Spark/Delta-RS/mocks must not substitute for it.

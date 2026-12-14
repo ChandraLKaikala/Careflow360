@@ -1,0 +1,3 @@
+CAREFlow360 STATIC VALIDATION PASSED
+Python AST, notebook cells, YAML, and replay contracts verified.
+Databricks runtime, schedules, permissions and deployment are not tested here.

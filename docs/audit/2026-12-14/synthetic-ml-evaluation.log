@@ -1,0 +1,63 @@
+2026/12/14 03:10:58 INFO mlflow.agent.hint: Load the `mlflow-trace-instrumentation` skill at /workspace/scratch/643f3d67d927/care-eval-venv/lib/python3.12/site-packages/mlflow/assistant/skills/mlflow-trace-instrumentation/SKILL.md before writing any tracing code; it ships with this MLflow install. Set MLFLOW_DISABLE_AGENT_HINT=1 to silence this.
+2026/12/14 03:11:03 INFO mlflow.tracking.fluent: Experiment with name 'synthetic-promotion-benchmark' does not exist. Creating a new experiment.
+/workspace/scratch/643f3d67d927/care-eval-venv/lib/python3.12/site-packages/mlflow/types/utils.py:440: UserWarning: Hint: Inferred schema contains integer column(s). Integer columns in Python cannot represent missing values. If your input data contains missing values at inference time, it will be encoded as floats and will cause a schema enforcement error. The best way to avoid this problem is to infer the model schema based on a realistic data sample (training dataset) that includes missing values. Alternatively, you can declare integer columns as doubles (float64) whenever these columns may have missing values. See `Handling Integers With Missing Values <https://www.mlflow.org/docs/latest/models.html#handling-integers-with-missing-values>`_ for more details.
+  warnings.warn(
+2026/12/14 03:11:03 WARNING mlflow.sklearn: Saving scikit-learn models in the pickle or cloudpickle format requires exercising caution because these formats rely on Python's object serialization mechanism, which can execute arbitrary code during deserialization. The recommended safe alternative is the 'skops' format. For more information, see: https://scikit-learn.org/stable/model_persistence.html
+2026/12/14 03:11:06 WARNING mlflow.utils.environment: Failed to resolve installed pip version. ``pip`` will be added to conda.yaml environment spec without a version specifier.
+Successfully registered model 'isolated-triage'.
+Created version '1' of model 'isolated-triage'.
+/workspace/scratch/643f3d67d927/care-eval-venv/lib/python3.12/site-packages/mlflow/types/utils.py:440: UserWarning: Hint: Inferred schema contains integer column(s). Integer columns in Python cannot represent missing values. If your input data contains missing values at inference time, it will be encoded as floats and will cause a schema enforcement error. The best way to avoid this problem is to infer the model schema based on a realistic data sample (training dataset) that includes missing values. Alternatively, you can declare integer columns as doubles (float64) whenever these columns may have missing values. See `Handling Integers With Missing Values <https://www.mlflow.org/docs/latest/models.html#handling-integers-with-missing-values>`_ for more details.
+  warnings.warn(
+2026/12/14 03:11:06 WARNING mlflow.sklearn: Saving scikit-learn models in the pickle or cloudpickle format requires exercising caution because these formats rely on Python's object serialization mechanism, which can execute arbitrary code during deserialization. The recommended safe alternative is the 'skops' format. For more information, see: https://scikit-learn.org/stable/model_persistence.html
+2026/12/14 03:11:09 WARNING mlflow.utils.environment: Failed to resolve installed pip version. ``pip`` will be added to conda.yaml environment spec without a version specifier.
+Registered model 'isolated-triage' already exists. Creating a new version of this model...
+Created version '2' of model 'isolated-triage'.
+Registered model 'isolated-triage' already exists. Creating a new version of this model...
+Created version '3' of model 'isolated-triage'.
+{
+  "candidate": {
+    "accuracy": 0.8416666666666667,
+    "balanced_accuracy": 0.8775427634596749,
+    "f1_macro": 0.8701393396820596
+  },
+  "candidate_recall_by_class": {
+    "1": 0.9705882352941176,
+    "2": 0.9550561797752809,
+    "3": 0.8936170212765957,
+    "4": 0.6666666666666666,
+    "5": 0.9017857142857143
+  },
+  "class_support": {
+    "1": 34,
+    "2": 89,
+    "3": 188,
+    "4": 177,
+    "5": 112
+  },
+  "extra_trees_same_independent_cohort": {
+    "accuracy": 0.8383333333333334,
+    "balanced_accuracy": 0.8533091442349295,
+    "f1_macro": 0.8633901623315463
+  },
+  "fit_seconds_local": 0.297,
+  "isolated_promotion": {
+    "manifest_reused_verified_version": false,
+    "mismatched_artifact_preserved_alias": true,
+    "starting_alias": 1,
+    "verified_alias": 2
+  },
+  "majority_baseline": {
+    "accuracy": 0.31333333333333335,
+    "balanced_accuracy": 0.2,
+    "f1_macro": 0.09543147208121827
+  },
+  "patient_overlap": 0,
+  "synthetic_heart_rate_reference": {
+    "evaluation_n": 600,
+    "injected_plus_15_bpm_shift_sd": 0.7312330182841792,
+    "observed_shift_sd": -0.03412526039375114,
+    "reference_n": 1400
+  },
+  "training_patients": 1400,
+  "unseen_patients": 600
+}

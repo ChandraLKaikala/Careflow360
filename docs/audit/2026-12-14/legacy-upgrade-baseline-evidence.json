@@ -1,0 +1,10 @@
+{
+  "missing_model_parameters": [
+    "job_started_at_ms",
+    "model_code_revision",
+    "pipeline_schema",
+    "replay_run_id",
+    "scoring_job_run_id"
+  ],
+  "current_source_error": "Outdated notebook: /Workspace/Users/test/Careflow360/src/notebooks/04_train_triage_model; pull GitHub main first"
+}

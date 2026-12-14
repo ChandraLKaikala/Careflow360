@@ -1,0 +1,17 @@
+test_rejects_credential_persistence (test_workflow_access.WorkflowAccessTests.test_rejects_credential_persistence) ... ok
+test_rejects_duplicate_checkout_or_shallow_validation_history (test_workflow_access.WorkflowAccessTests.test_rejects_duplicate_checkout_or_shallow_validation_history) ... ok
+test_rejects_indirect_or_case_varied_secret_context (test_workflow_access.WorkflowAccessTests.test_rejects_indirect_or_case_varied_secret_context) ... ok
+test_rejects_lock_bypass (test_workflow_access.WorkflowAccessTests.test_rejects_lock_bypass) ... ok
+test_rejects_release_source_substitution (test_workflow_access.WorkflowAccessTests.test_rejects_release_source_substitution) ... ok
+test_rejects_secret_in_validation (test_workflow_access.WorkflowAccessTests.test_rejects_secret_in_validation) ... ok
+test_rejects_unpinned_action (test_workflow_access.WorkflowAccessTests.test_rejects_unpinned_action) ... ok
+test_rejects_unreviewed_even_if_pinned_action (test_workflow_access.WorkflowAccessTests.test_rejects_unreviewed_even_if_pinned_action) ... ok
+test_rejects_untrusted_trigger (test_workflow_access.WorkflowAccessTests.test_rejects_untrusted_trigger) ... ok
+test_rejects_workflow_level_secrets (test_workflow_access.WorkflowAccessTests.test_rejects_workflow_level_secrets) ... ok
+test_rejects_write_permission (test_workflow_access.WorkflowAccessTests.test_rejects_write_permission) ... ok
+test_tracked_workflow (test_workflow_access.WorkflowAccessTests.test_tracked_workflow) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.016s
+
+OK
