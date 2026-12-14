@@ -380,11 +380,32 @@ def verify_bound_lifecycle_job(cli, contract):
     return job["settings"]
 
 
+def require_run_phase(value, phase):
+    """Require current Jobs status; accept an agreeing legacy state if supplied."""
+    modern, legacy = value.get("status"), value.get("state")
+    if "status" not in value and "state" not in value:
+        raise ValueError("Missing lifecycle run status")
+    expected = "TERMINATED" if phase == "SUCCESS" else phase
+    if "status" in value:
+        if not isinstance(modern, dict) or modern.get("state") != expected:
+            raise ValueError("Unexpected lifecycle run status")
+        details = modern.get("termination_details")
+        if ((phase == "SUCCESS" and (not isinstance(details, dict) or details.get("code") != "SUCCESS"))
+                or (phase == "RUNNING" and details not in (None, {}))):
+            raise ValueError("Contradictory lifecycle run status")
+    if "state" in value:
+        if (not isinstance(legacy, dict) or legacy.get("life_cycle_state") != expected
+                or legacy.get("user_cancelled_or_timedout", False) is not False
+                or (phase == "SUCCESS" and legacy.get("result_state") != "SUCCESS")
+                or (phase == "RUNNING" and legacy.get("result_state") is not None)):
+            raise ValueError("Unexpected or contradictory lifecycle run state")
+
+
 def verify_run_context(cli, contract, run_id):
     if not isinstance(run_id, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", run_id):
         raise ValueError("Bounded lifecycle must run in the configured bound job context")
     settings = verify_bound_lifecycle_job(cli, contract)
-    run = cli("api", "get", f"/api/2.2/jobs/runs/get?run_id={run_id}")
+    run = cli("api", "get", f"/api/2.2/jobs/runs/get?run_id={run_id}&include_history=true")
     if (not isinstance(run, dict) or str(run.get("job_id")) != BOUND_JOB_ID
             or str(run.get("run_id")) != run_id or run.get("overriding_parameters") not in (None, {})
             or run.get("job_parameters") not in (None, []) or run.get("next_page_token")
@@ -394,11 +415,25 @@ def verify_run_context(cli, contract, run_id):
     if (len(run["tasks"]) != 7 or set(tasks) != {"generate_sample_events", "refresh_lakehouse", "create_presentation_views",
                                                "create_policy_docs", "train_triage_model", "validate_project", "maintenance"}):
         raise ValueError("The active run must contain all seven original tasks")
+    presentation = tasks["create_presentation_views"]
+    require_run_phase(run, "RUNNING")
+    require_run_phase(presentation, "RUNNING")
+    # A repair can force a disabled task to execute and reruns the presentation
+    # notebook from its beginning. Neither that nor a retry may silently submit
+    # another candidate update after an uncertain acknowledgement.
+    history = run.get("repair_history", [])
+    if (any(type(value.get("attempt_number")) is not int or value["attempt_number"] != 0
+            for value in (run, presentation))
+            or (run.get("original_attempt_run_id") is not None and str(run["original_attempt_run_id"]) != run_id)
+            or not isinstance(history, list) or len(history) > 1
+            or any(not isinstance(item, dict) or item.get("type") != "ORIGINAL" for item in history)):
+        raise ValueError("Only a verified original attempt may refresh the candidate; reconcile retries or repairs first")
     refresh = tasks.get("refresh_lakehouse", {})
     expected = {"pipeline_id": LEGACY_PIPELINE_ID, "full_refresh": False,
                 "refresh_selection": [f"{contract['catalog']}.{contract['legacy_schema']}.bronze_{s}" for s in STREAMS]}
-    if refresh.get("pipeline_task") != expected or refresh.get("state", {}).get("result_state") != "SUCCESS":
+    if refresh.get("pipeline_task") != expected:
         raise ValueError("This run did not complete the approved Bronze-only task")
+    require_run_phase(refresh, "SUCCESS")
     for expected_task in settings["tasks"]:
         actual = tasks[expected_task["task_key"]]
         if type(actual.get("disabled", False)) is not bool:
@@ -532,6 +567,7 @@ def refresh_candidate(cli, query, contract, record, *, job_run_id):
     verify_vital_alias(cli, contract)
     verify_deployed_sources(cli, contract["deployed_sources"])
     output_versions = verify_candidate_objects(cli, query, contract)
+    verify_run_context(cli, contract, job_run_id)
     completed = start_incremental(cli, contract["candidate_pipeline_id"], [], record, timeout=300)
     completed_versions = verify_candidate_objects(cli, query, contract)
     result = reconcile_retained_history(cli, query, contract)
@@ -552,7 +588,7 @@ def refresh_candidate(cli, query, contract, record, *, job_run_id):
         spec, update_id = latest_completed_update(cli, pipeline_id)
         if update_id != expected_update or canonical_digest(spec) != contract["pipeline_spec_sha256"][role]:
             raise ValueError("Pipeline update or specification drifted during reconciliation")
-    verify_bound_lifecycle_job(cli, contract)
+    verify_run_context(cli, contract, job_run_id)
     validate_contract(contract)
     record("CYCLE_VERIFIED", {"candidate_update_id": completed["update_id"], "source_snapshot": before,
                               "retained_history": result})

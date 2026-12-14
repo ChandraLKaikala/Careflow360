@@ -198,11 +198,15 @@ class BoundedLifecycleTests(unittest.TestCase):
 
     def test_run_now_overrides_cannot_bypass_persisted_task_routing(self):
         plan = lifecycle.build_lifecycle_plan(*fixture(), now=NOW)
-        run = {"job_id": int(lifecycle.BOUND_JOB_ID), "run_id": 123, "tasks": copy.deepcopy(plan["apply_job_settings"]["new_settings"]["tasks"])}
+        run = {"job_id": int(lifecycle.BOUND_JOB_ID), "run_id": 123, "attempt_number": 0,
+               "state": {"life_cycle_state": "RUNNING"},
+               "tasks": copy.deepcopy(plan["apply_job_settings"]["new_settings"]["tasks"])}
         job = {"job_id": int(lifecycle.BOUND_JOB_ID), "settings": plan["apply_job_settings"]["new_settings"]}
         def adapter(value):
             return lambda *args: job if args[:2] == ("jobs", "get") else value
-        next(t for t in run["tasks"] if t["task_key"] == "refresh_lakehouse")["state"] = {"result_state": "SUCCESS"}
+        next(t for t in run["tasks"] if t["task_key"] == "refresh_lakehouse")["state"] = {"life_cycle_state": "TERMINATED", "result_state": "SUCCESS"}
+        next(t for t in run["tasks"] if t["task_key"] == "create_presentation_views").update(
+            attempt_number=0, state={"life_cycle_state": "RUNNING"})
         lifecycle.verify_run_context(adapter(run), plan["contract"], "123")
         for extra in ({"overriding_parameters": {"notebook_params": {"pipeline_schema": "careflow360"}}},
                       {"job_parameters": [{"name": "pipeline_schema", "value": "careflow360"}]},
@@ -214,9 +218,12 @@ class BoundedLifecycleTests(unittest.TestCase):
     def test_actual_run_task_snapshot_must_match_current_lifecycle_routes_and_retry_policy(self):
         plan = lifecycle.build_lifecycle_plan(*fixture(), now=NOW)
         job = {"job_id": int(lifecycle.BOUND_JOB_ID), "settings": plan["apply_job_settings"]["new_settings"]}
-        original = {"job_id": int(lifecycle.BOUND_JOB_ID), "run_id": 123, "start_time": 1000,
+        original = {"job_id": int(lifecycle.BOUND_JOB_ID), "run_id": 123, "start_time": 1000, "attempt_number": 0,
+                    "state": {"life_cycle_state": "RUNNING"},
                     "tasks": copy.deepcopy(job["settings"]["tasks"])}
-        next(t for t in original["tasks"] if t["task_key"] == "refresh_lakehouse")["state"] = {"result_state": "SUCCESS"}
+        next(t for t in original["tasks"] if t["task_key"] == "refresh_lakehouse")["state"] = {"life_cycle_state": "TERMINATED", "result_state": "SUCCESS"}
+        next(t for t in original["tasks"] if t["task_key"] == "create_presentation_views").update(
+            attempt_number=0, state={"life_cycle_state": "RUNNING"})
         for key, field, value in (("train_triage_model", "pipeline_schema", "careflow360"),
                                   ("maintenance", "verified_consumer_retention", "true"),
                                   ("maintenance", "disabled", False),
