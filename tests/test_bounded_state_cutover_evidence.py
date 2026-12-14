@@ -8,6 +8,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+import uuid
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,6 +20,49 @@ import prepare_bounded_state_cutover as cutover
 NOW = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
 PRESENTATION = {"catalog": "workspace", "pipeline_schema": "careflow360",
                 "silver_schema": "careflow360_silver", "gold_schema": "careflow360_gold"}
+
+
+def output_metadata(table):
+    """Generated UC metadata, independent of the live workspace."""
+    schema, name = table.split(".")[1:]
+    candidate = schema == "careflow_probe_state_v2"
+    history_view = schema == "careflow360_silver"
+    streaming = name in {*(f"silver_{stream}" for stream in verification.STREAMS),
+                         "silver_patient_location_history"}
+    table_type = "VIEW" if history_view else "STREAMING_TABLE" if streaming else "MATERIALIZED_VIEW"
+    columns = [{"name": "event_id", "type_text": "string"}]
+    if name.endswith("patient_location_history"):
+        endpoint = "timestamp" if history_view else "struct<event_ts:timestamp,adt_precedence:int,event_id:string>"
+        columns += [{"name": field, "type_text": endpoint} for field in ("__START_AT", "__END_AT")]
+    result = {"full_name": table, "table_id": str(uuid.uuid5(uuid.NAMESPACE_URL, table)),
+              "table_type": table_type, "columns": columns}
+    if history_view:
+        result["view_definition"] = cutover.canonical_location_definition("workspace.careflow360.silver_adt")
+    else:
+        result.update(data_source_format="DELTA", pipeline_id=("11111111-1111-1111-1111-111111111111"
+                      if candidate else cutover.LEGACY_PIPELINE_ID))
+    return result
+
+
+def output_evidence():
+    tables = [f"workspace.{schema}.{name}" for schema in ("careflow360", "careflow_probe_state_v2")
+              for name in verification.OUTPUTS]
+    tables += ["workspace.careflow_probe_state_v2.silver_patient_location_history",
+               "workspace.careflow360_silver.patient_location_history"]
+    result = {}
+    for table in tables:
+        metadata = output_metadata(table)
+        item = {key: metadata[key] for key in ("table_id", "table_type")}
+        item["schema_sha256"] = verification.canonical_digest(
+            [[field["name"], field["type_text"]] for field in metadata["columns"]])
+        if metadata["table_type"] == "VIEW":
+            item["definition_sha256"] = verification.canonical_digest(metadata["view_definition"])
+        else:
+            item["pipeline_id"] = metadata["pipeline_id"]
+            if metadata["table_type"] == "STREAMING_TABLE":
+                item["version"] = 5
+        result[table] = item
+    return result
 
 
 def bound_job():
@@ -37,7 +81,7 @@ def bound_job():
 
 def receipt():
     return {
-        "format_version": 2, "verification_status": "PASS",
+        "format_version": 3, "verification_status": "PASS",
         "verified_at": (NOW - timedelta(minutes=2)).isoformat(),
         "catalog": "workspace", "live_schema": "careflow360",
         "live_silver_schema": "careflow360_silver", "candidate_schema": "careflow_probe_state_v2",
@@ -54,6 +98,7 @@ def receipt():
                 "configuration": {"careflow.streaming_state_profile": "isolated_v2", "careflow.bronze_source_schema": "careflow360"}}),
         },
         "reviewed_source_sha256": verification.reviewed_source_manifest(),
+        "output_snapshots": output_evidence(),
         "event_ids": {stream: {"repeated": 0, "conflicting": 0} for stream in verification.STREAMS},
         "outputs": {name: {"live": 20, "candidate": 20, "live_only": 0, "candidate_only": 0}
                     for name in (*verification.OUTPUTS, "normalized_cdc")},
@@ -61,6 +106,78 @@ def receipt():
 
 
 class CutoverEvidenceTests(unittest.TestCase):
+    def test_receipt_requires_compared_output_identities_and_versions(self):
+        incomplete = receipt()
+        del incomplete["output_snapshots"]
+        with self.assertRaises(ValueError):
+            verification.validate_receipt(incomplete, now=NOW)
+
+    def test_output_receipt_rejects_aliases_missing_types_versions_and_ownership(self):
+        stream = "workspace.careflow_probe_state_v2.silver_triage"
+        materialized = "workspace.careflow_probe_state_v2.gold_patient_360"
+        view = "workspace.careflow360_silver.patient_location_history"
+        mutations = (
+            (stream, "version", -1), (stream, "version", True), (stream, "version", 5.0),
+            (stream, "schema_sha256", "missing"),
+            (stream, "table_id", receipt()["source_table_ids"]["adt"]),
+            (materialized, "table_type", "MANAGED"),
+            (materialized, "pipeline_id", cutover.LEGACY_PIPELINE_ID),
+            (view, "definition_sha256", None),
+        )
+        for table, field, value in mutations:
+            invalid = receipt()
+            invalid["output_snapshots"][table][field] = value
+            with self.subTest(table=table, field=field, value=value), self.assertRaises(ValueError):
+                verification.validate_receipt(invalid, now=NOW)
+        for mutation in ("old_format", "missing_output", "missing_version", "unsupported_mv_version"):
+            invalid = receipt()
+            if mutation == "old_format":
+                invalid["format_version"] = 2
+            elif mutation == "missing_output":
+                del invalid["output_snapshots"][materialized]
+            elif mutation == "missing_version":
+                del invalid["output_snapshots"][stream]["version"]
+            else:
+                invalid["output_snapshots"][materialized]["version"] = 5
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                verification.validate_receipt(invalid, now=NOW)
+
+    def test_repeat_allows_only_forward_candidate_versions_with_equal_output_evidence(self):
+        first, second = receipt(), receipt()
+        second["verified_at"] = (NOW - timedelta(minutes=1)).isoformat()
+        second["candidate_update_id"] = "33333333-3333-3333-3333-333333333333"
+        candidate = "workspace.careflow_probe_state_v2.silver_triage"
+        second["output_snapshots"][candidate]["version"] = 6
+        verification.validate_repeat(first, second, now=NOW)
+        for name, field, value in (
+            ("workspace.careflow360.silver_triage", "version", 6),
+            (candidate, "version", 4),
+            (candidate, "table_id", "99999999-9999-9999-9999-999999999999"),
+            (candidate, "schema_sha256", "a" * 64),
+            ("workspace.careflow_probe_state_v2.gold_patient_360", "table_id", "99999999-9999-9999-9999-999999999999"),
+            ("workspace.careflow360_silver.patient_location_history", "definition_sha256", "a" * 64),
+        ):
+            invalid = copy.deepcopy(second)
+            invalid["output_snapshots"][name][field] = value
+            with self.subTest(table=name, field=field), self.assertRaises(ValueError):
+                verification.validate_repeat(first, invalid, now=NOW)
+
+    def test_sql_equivalence_preserves_identifier_and_alias_boundaries(self):
+        table = {"full_name": "workspace.careflow360_gold.patient_360", "table_type": "VIEW",
+                 "table_id": "synthetic-view", "owner": "synthetic-owner",
+                 "columns": [{"name": "patient_id", "type_text": "string"}]}
+        for definition in ("SELECT patient_ id FROM workspace.careflow360.gold_patient_360",
+                           "SELECT `patient_ id` FROM workspace.careflow360.gold_patient_360"):
+            with self.subTest(definition=definition), self.assertRaises(ValueError):
+                cutover.consumer_change({**table, "view_definition": definition}, {}, table["full_name"],
+                    "workspace.careflow_probe_state_v2.gold_patient_360",
+                    "workspace.careflow360.gold_patient_360")
+        valid = {**table, "view_definition": " select\n`patient_id`\tfrom WORKSPACE . careflow360 . gold_patient_360 ; "}
+        change = cutover.consumer_change(valid, {}, table["full_name"],
+            "workspace.careflow_probe_state_v2.gold_patient_360", "workspace.careflow360.gold_patient_360")
+        self.assertEqual(change["before_definition"], valid["view_definition"])
+        self.assertTrue(change["rollback_sql"].endswith(valid["view_definition"]))
+
     def test_repeat_binds_physical_sources_and_legacy_update(self):
         first = receipt()
         first.update(
@@ -285,9 +402,11 @@ class CutoverEvidenceTests(unittest.TestCase):
             elif command[1:3] == ["api", "post"]:
                 self.assertEqual(command[3], "/api/2.0/sql/statements")
                 self.assertTrue(json.loads(options["input"])["statement"].startswith("DESCRIBE HISTORY "))
+                statement = json.loads(options["input"])["statement"]
+                version = "6" if drift == "output_version" and ".careflow_probe_state_v2.silver_triage " in statement else "5"
                 value = {"statement_id": "55555555-5555-5555-5555-555555555555", "status": {"state": "SUCCEEDED"},
                          "manifest": {"truncated": False, "total_row_count": 1, "total_chunk_count": 1},
-                         "result": {"data_array": [["5"]]}}
+                         "result": {"data_array": [[version]]}}
             elif command[1:3] == ["grants", "get"]:
                 value = {}
                 if command[4] == drift_target and consumer_reads == 2 and drift == "grants":
@@ -300,13 +419,19 @@ class CutoverEvidenceTests(unittest.TestCase):
                     value = {"full_name": destination, "table_id": second["source_table_ids"][name[7:]],
                              "data_source_format": "DELTA"}
                     return SimpleNamespace(stdout=json.dumps(value))
+                if destination.split(".")[1] in {"careflow360", "careflow_probe_state_v2"}:
+                    value = output_metadata(destination)
+                    if drift == "output_identity" and destination.endswith("careflow_probe_state_v2.gold_patient_360"):
+                        value["table_id"] = "99999999-9999-9999-9999-999999999999"
+                    return SimpleNamespace(stdout=json.dumps(value))
                 definition = (cutover.canonical_location_definition("workspace.careflow360.silver_adt")
                               if name == "patient_location_history" else
                               f"SELECT event_id FROM workspace.careflow360.{layer}_{name}")
-                value = {"full_name": destination, "table_type": "VIEW", "table_id": f"id-{name}",
+                value = {"full_name": destination, "table_type": "VIEW", "table_id": str(uuid.uuid5(uuid.NAMESPACE_URL, destination)),
                          "owner": "synthetic-owner", "view_definition": definition,
                          "columns": [{"name": "event_id", "type_text": "string"}]}
                 if destination == drift_target:
+                    value.update(output_metadata(destination))
                     consumer_reads += 1
                     if consumer_reads == 2 and drift == "owner":
                         value["owner"] = "changed-owner"
@@ -344,7 +469,7 @@ class CutoverEvidenceTests(unittest.TestCase):
             self.assertEqual(plan["rollback_order"], [item["view"] for item in reversed(plan["changes"])])
             self.assertTrue(all(item["rollback_sql"].endswith(item["before_definition"])
                                 for item in plan["changes"]))
-            self.assertEqual(consumer_reads, 2)
+            self.assertEqual(consumer_reads, 4)  # Two snapshots plus two consumer reads.
             cutover.validate_plan(plan)
             # Even a recomputed checksum cannot make a different route, omitted
             # consumer, reordered rollback, or stale receipt an accepted plan.
@@ -369,13 +494,13 @@ class CutoverEvidenceTests(unittest.TestCase):
             with patch.object(sys, "argv", ["prepare", "--verify-plan", str(paths[2])]), \
                  patch.object(cutover.subprocess, "run", side_effect=AssertionError("Offline verification must not connect")):
                 cutover.main()
-            for drift in ("owner", "identity", "schema", "definition", "grants"):
+            for drift in ("owner", "identity", "schema", "definition", "grants", "output_version", "output_identity"):
                 with self.subTest(drift=drift):
                     paths[2].unlink(missing_ok=True)
                     consumer_reads = 0
                     with (patch.object(sys, "argv", arguments),
                           patch.object(cutover.subprocess, "run", side_effect=response),
-                          self.assertRaisesRegex(ValueError, "changed during preparation")):
+                          self.assertRaisesRegex(ValueError, "changed (during preparation|after parity verification)")):
                         cutover.main()
                     self.assertFalse(paths[2].exists())
         self.assertGreater(len(commands), 30)

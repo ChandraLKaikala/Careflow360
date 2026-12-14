@@ -1,0 +1,60 @@
+{
+  "reviewer": "/root; independent of repository implementation agent",
+  "checked_at_utc": "2026-12-14T12:20:35.135699+00:00",
+  "repository": "Careflow360",
+  "commit": "91927b5a2fa50e816b1867cd09825c76f43a48e0",
+  "tree": "57bab2cc2522cf8260f040a7b40060b5e105db71",
+  "status": "PASS_SOURCE_AND_TARGETED_LOCAL_SCOPE",
+  "files": [
+    {
+      "path": "scripts/verify_bounded_state_candidate.py",
+      "sha256": "d661a07bff88180cc043ef7d7cc8dfd47a35477351b6540fa9192cb1617b768a",
+      "review_scope": "Complete changed hunks and affected implementation/test/runbook context; unchanged baseline review reused"
+    },
+    {
+      "path": "scripts/prepare_bounded_state_cutover.py",
+      "sha256": "dd03c1e4be7ee37786b5e186639060b5c8f16b2e6c3858546c3972c7e1807cd9",
+      "review_scope": "Complete changed hunks and affected implementation/test/runbook context; unchanged baseline review reused"
+    },
+    {
+      "path": "tests/test_bounded_state_cutover_evidence.py",
+      "sha256": "cccd1cc1fef6afd1cc065db4693a51d64e719112571616d4a64c0fd858b3ef0f",
+      "review_scope": "Complete changed hunks and affected implementation/test/runbook context; unchanged baseline review reused"
+    },
+    {
+      "path": "tests/test_bounded_state_verifier_snapshot.py",
+      "sha256": "18d857fb1918adb8e715c3ea3391d5017447170095c4b4c3250ba9737c568a98",
+      "review_scope": "Complete changed hunks and affected implementation/test/runbook context; unchanged baseline review reused"
+    }
+  ],
+  "findings_remaining": [],
+  "tests": {
+    "command": "../audit-venv/bin/python -m pytest -q tests/test_bounded_state_cutover_evidence.py tests/test_bounded_state_verifier_snapshot.py --junitxml=../audit_evidence/care-continue-independent.xml",
+    "passed": 19,
+    "subtests_passed": 82,
+    "failed": 0,
+    "skipped": 0,
+    "deselected": 0,
+    "exit_code": 0,
+    "log": "care-continue-independent.log",
+    "junit": "care-continue-independent.xml"
+  },
+  "observations": [
+    "Format 3 requires complete identity/type/schema and ownership evidence for 24 compared relations, including nine streaming-table Delta versions and the canonical history view definition.",
+    "Verifier rejects output version/identity drift around comparisons. Preparer rereads the same output evidence and refuses a stale plan.",
+    "Two equal-output candidate updates may advance candidate stream versions monotonically; legacy identities/versions and all schemas remain fixed.",
+    "Lexical token comparison preserves alias and quoted-identifier boundaries; accepted case/whitespace/ordinary quoting differences retain exact rollback SQL.",
+    "Pipeline definitions confirm quarantine/rejections are materialized views, while four Silver streams and candidate SCD2 history are streaming tables.",
+    "Official GetTable documents pipeline_id, table_id, table_type, and columns. Streaming DML is supported; materialized-view time travel is not introduced.",
+    "No live profile, checkpoint, data, pipeline or consumer binding is changed by the planner."
+  ],
+  "limits": [
+    "Generated local Spark or CLI/SQL doubles establish only their recorded scope; native Databricks, actual retained history and live permissions remain unverified.",
+    "Final exact-reviewed-tree full CI is a separate required gate."
+  ],
+  "official_sources": [
+    "https://docs.databricks.com/api/uc-tables/v1/get-table",
+    "https://docs.databricks.com/aws/en/ldp/unity-catalog",
+    "https://docs.databricks.com/aws/en/ldp/limitations"
+  ]
+}

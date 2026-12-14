@@ -11,14 +11,17 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import verify_bounded_state_candidate as verifier
+from test_bounded_state_cutover_evidence import output_metadata
 
 
 class CandidateSnapshotEvidence(unittest.TestCase):
     def run_verification(self, mode):
         source_reads, update_reads, commands = {}, {}, []
         candidate_id = "11111111-1111-1111-1111-111111111111"
+        comparison_observed = False
 
         def response(command, **options):
+            nonlocal comparison_observed
             commands.append(command)
             action = command[1:3]
             if action == ["pipelines", "get"]:
@@ -46,23 +49,25 @@ class CandidateSnapshotEvidence(unittest.TestCase):
                     result = {"full_name": table, "table_id": identity, "data_source_format": "DELTA",
                               "columns": [{"name": "event_id", "type_text": "string"},
                                           {"name": "event_ts", "type_text": "timestamp"}]}
-                elif table.endswith("patient_location_history"):
-                    kind = "struct<event_ts:timestamp,adt_precedence:int,event_id:string>" if "_state_v2." in table else "timestamp"
-                    result = {"columns": [{"name": "event_id", "type_text": "string"},
-                                          {"name": "__START_AT", "type_text": kind},
-                                          {"name": "__END_AT", "type_text": kind}]}
                 else:
-                    result = {"columns": [{"name": "event_id", "type_text": "string"}]}
+                    result = output_metadata(table)
+                    if mode == "output_recreated" and comparison_observed and table.endswith("_state_v2.silver_triage"):
+                        result["table_id"] = "99999999-9999-9999-9999-999999999999"
+                    if mode == "history_redefined" and comparison_observed and result["table_type"] == "VIEW":
+                        result["view_definition"] += "\n;"
             elif action == ["api", "post"]:
                 self.assertEqual(command[3], "/api/2.0/sql/statements")
                 sql = json.loads(options["input"])["statement"].strip()
                 self.assertTrue(sql.startswith(("SELECT", "DESCRIBE HISTORY ")))
                 if sql.startswith("DESCRIBE HISTORY "):
-                    row = ["5"]
+                    row = ["6"] if (mode == "output_changed" and comparison_observed
+                                    and "_state_v2.silver_triage " in sql) else ["5"]
                 elif "count_if(occurrences" in sql:
                     row = ["1", "1"] if mode == "conflict" else ["0", "0"]
                 else:
                     row = ["0", "0", "0", "0"] if mode == "empty" else ["2", "2", "0", "0"]
+                    if "careflow_probe_state_v2.silver_triage" in sql:
+                        comparison_observed = True
                 result = {"status": {"state": "SUCCEEDED"},
                           "statement_id": "55555555-5555-5555-5555-555555555555",
                           "manifest": {"truncated": False, "total_row_count": 1, "total_chunk_count": 1},
@@ -81,7 +86,7 @@ class CandidateSnapshotEvidence(unittest.TestCase):
                 arguments.extend(["--previous-verification", str(previous)])
             with patch.object(sys, "argv", arguments), patch.object(verifier.subprocess, "run", side_effect=response), \
                  patch("builtins.print"):
-                if mode in ("source_recreated", "legacy_changed"):
+                if mode in ("source_recreated", "legacy_changed", "output_changed", "output_recreated", "history_redefined"):
                     with self.assertRaisesRegex(RuntimeError, "changed during verification"):
                         verifier.main()
                     self.assertFalse(output.exists())
@@ -110,6 +115,11 @@ class CandidateSnapshotEvidence(unittest.TestCase):
 
     def test_same_version_source_replacement_or_legacy_update_change_aborts(self):
         for mode in ("source_recreated", "legacy_changed"):
+            with self.subTest(mode=mode):
+                self.run_verification(mode)
+
+    def test_output_dml_replacement_or_history_redefinition_aborts(self):
+        for mode in ("output_changed", "output_recreated", "history_redefined"):
             with self.subTest(mode=mode):
                 self.run_verification(mode)
 

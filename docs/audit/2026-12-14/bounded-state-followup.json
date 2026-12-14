@@ -390,5 +390,285 @@
     "inventory_note": "Git NUL-delimited inventory handles Unicode paths; final coverage rows and all non-self hashes verified against tracked bytes.",
     "source_compile_exit_code": 0,
     "git_diff_check_exit_code": 0
+  },
+  "continue_guard_followup": {
+    "base_commit": "ef493232df3923eacf872c172e673ac3c8bf03cb",
+    "source_commit": "91927b5a2fa50e816b1867cd09825c76f43a48e0",
+    "source_tree": "57bab2cc2522cf8260f040a7b40060b5e105db71",
+    "status": "SOURCE_FIXED_AND_TARGETED_VERIFIED; NATIVE_MIGRATION_BLOCKED",
+    "findings": [
+      "CF-010",
+      "CF-011"
+    ],
+    "receipt_and_plan_format": 3,
+    "source_files": [
+      {
+        "path": "scripts/verify_bounded_state_candidate.py",
+        "sha256": "d661a07bff88180cc043ef7d7cc8dfd47a35477351b6540fa9192cb1617b768a",
+        "review_scope": "Complete changed hunks and affected implementation/test/runbook context; unchanged baseline review reused"
+      },
+      {
+        "path": "scripts/prepare_bounded_state_cutover.py",
+        "sha256": "dd03c1e4be7ee37786b5e186639060b5c8f16b2e6c3858546c3972c7e1807cd9",
+        "review_scope": "Complete changed hunks and affected implementation/test/runbook context; unchanged baseline review reused"
+      },
+      {
+        "path": "tests/test_bounded_state_cutover_evidence.py",
+        "sha256": "cccd1cc1fef6afd1cc065db4693a51d64e719112571616d4a64c0fd858b3ef0f",
+        "review_scope": "Complete changed hunks and affected implementation/test/runbook context; unchanged baseline review reused"
+      },
+      {
+        "path": "tests/test_bounded_state_verifier_snapshot.py",
+        "sha256": "18d857fb1918adb8e715c3ea3391d5017447170095c4b4c3250ba9737c568a98",
+        "review_scope": "Complete changed hunks and affected implementation/test/runbook context; unchanged baseline review reused"
+      }
+    ],
+    "before_reproduction": {
+      "starting_commit": "ef493232df3923eacf872c172e673ac3c8bf03cb",
+      "source_hashes": {
+        "scripts/verify_bounded_state_candidate.py": "f38edc8dcb5813f57e201f41f7e0d662810ce17756af8f71ea66864b9054ece2",
+        "scripts/prepare_bounded_state_cutover.py": "d185cb30c1fd43cd91a1bcda1639c8efc43a0391833b38d5ff940d89579a7b7a"
+      },
+      "scope": "Exact Python consumer_change and receipt/preparer entry points; generated SQLite values demonstrate valid SQL alias/quoted-identifier semantics only; no native execution.",
+      "normalization_probes": [
+        {
+          "before_definition": "SELECT patient_ id FROM workspace.careflow360.gold_patient_360",
+          "accepted": true,
+          "normalized_collision": true,
+          "generated_apply_sql": "ALTER VIEW workspace.careflow360_gold.patient_360 AS SELECT `patient_id` FROM workspace.careflow_probe_state_v2.gold_patient_360",
+          "original_view_value": 10,
+          "canonical_projection_value": 20
+        },
+        {
+          "before_definition": "SELECT `patient_ id` FROM workspace.careflow360.gold_patient_360",
+          "accepted": true,
+          "normalized_collision": true,
+          "generated_apply_sql": "ALTER VIEW workspace.careflow360_gold.patient_360 AS SELECT `patient_id` FROM workspace.careflow_probe_state_v2.gold_patient_360",
+          "original_view_value": 30,
+          "canonical_projection_value": 20
+        }
+      ],
+      "before_junit_suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "5",
+          "skipped": "0",
+          "tests": "18",
+          "time": "0.517",
+          "timestamp": "2026-12-14T06:11:26.323301-06:00",
+          "hostname": "86a34098ac4e"
+        }
+      ],
+      "pytest_summary": "5 failed assertions (1 main failure +4 failing subtests),2 parent cases passed,10 deselected,11 subtests passed",
+      "source_location": "prepare_bounded_state_cutover.py:106-112; verify_bounded_state_candidate.py:196-257; prepare_bounded_state_cutover.py:249-290",
+      "freshness_probes": "Real preparation entry point accepted a candidate streaming Delta version5->6 and a replaced candidate materialized-view UUID with unchanged Bronze and pipeline IDs/specifications; the newly added negative subtests failed as expected."
+    },
+    "validation_phases": [
+      {
+        "command": "PY -m pytest -q tests/test_bounded_state_cutover_evidence.py -k 'compared_output or alias_boundaries or complete_preparation' --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/CARE_ADVERSARIAL_BEFORE.xml",
+        "exit_code": 1,
+        "evidence": "bounded-state-guards-before.xml",
+        "evidence_sha256": "81e1d712b78b75fca2d9ef53f6de27b35ca7805860e112a7d4cf079f5eec80f6",
+        "passed_main_cases_reported_by_pytest": 2,
+        "passed_subtests": 11,
+        "expected_before_failure": true,
+        "junit_suites": [
+          {
+            "name": "pytest",
+            "errors": "0",
+            "failures": "5",
+            "skipped": "0",
+            "tests": "18",
+            "time": "0.517",
+            "timestamp": "2026-12-14T06:11:26.323301-06:00",
+            "hostname": "86a34098ac4e"
+          }
+        ],
+        "testcase_ids": [
+          "tests.test_bounded_state_cutover_evidence.CutoverEvidenceTests.test_complete_preparation_makes_only_reads_and_preserves_inverse_definitions",
+          "tests.test_bounded_state_cutover_evidence.CutoverEvidenceTests.test_receipt_requires_compared_output_identities_and_versions",
+          "tests.test_bounded_state_cutover_evidence.CutoverEvidenceTests.test_sql_equivalence_preserves_identifier_and_alias_boundaries"
+        ]
+      },
+      {
+        "command": "PY -m pytest -q tests/test_bounded_state_cutover_evidence.py tests/test_bounded_state_verifier_snapshot.py --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/CARE_ADVERSARIAL_TARGETED.xml",
+        "exit_code": 0,
+        "evidence": "bounded-state-guards-after.xml",
+        "evidence_sha256": "2fa817c37e93ea81f582843ff1af40880d2503c5a2bedea83f19bad6945b548c",
+        "passed_main_cases_reported_by_pytest": 19,
+        "passed_subtests": 82,
+        "expected_before_failure": false,
+        "junit_suites": [
+          {
+            "name": "pytest",
+            "errors": "0",
+            "failures": "0",
+            "skipped": "0",
+            "tests": "101",
+            "time": "0.608",
+            "timestamp": "2026-12-14T06:17:37.831438-06:00",
+            "hostname": "86a34098ac4e"
+          }
+        ],
+        "testcase_ids": [
+          "tests.test_bounded_state_cutover_evidence.CutoverEvidenceTests.test_complete_preparation_makes_only_reads_and_preserves_inverse_definitions",
+          "tests.test_bounded_state_cutover_evidence.CutoverEvidenceTests.test_consumer_plan_preserves_definition_identity_and_permissions",
+          "tests.test_bounded_state_cutover_evidence.CutoverEvidenceTests.test_history_plan_reuses_the_canonical_endpoint_definition",
+          "tests.test_bounded_state_cutover_evidence.CutoverEvidenceTests.test_incomplete_stale_conflicting_and_empty_evidence_cannot_pass",
+          "tests.test_bounded_state_cutover_evidence.CutoverEvidenceTests.test_only_the_actual_paused_bound_job_can_establish_a_freeze",
+          "tests.test_bounded_state_cutover_evidence.CutoverEvidenceTests.test_output_receipt_rejects_aliases_missing_types_versions_and_ownership",
+          "tests.test_bounded_state_cutover_evidence.CutoverEvidenceTests.test_paused_job_does_not_certify_an_active_direct_pipeline",
+          "tests.test_bounded_state_cutover_evidence.CutoverEvidenceTests.test_preparation_cannot_redirect_or_guess_consumer_schemas",
+          "tests.test_bounded_state_cutover_evidence.CutoverEvidenceTests.test_receipt_reader_rejects_duplicate_and_oversized_inputs",
+          "tests.test_bounded_state_cutover_evidence.CutoverEvidenceTests.test_receipt_rejects_missing_physical_or_legacy_identity",
+          "tests.test_bounded_state_cutover_evidence.CutoverEvidenceTests.test_receipt_requires_compared_output_identities_and_versions",
+          "tests.test_bounded_state_cutover_evidence.CutoverEvidenceTests.test_repeat_allows_only_forward_candidate_versions_with_equal_output_evidence",
+          "tests.test_bounded_state_cutover_evidence.CutoverEvidenceTests.test_repeat_binds_physical_sources_and_legacy_update",
+          "tests.test_bounded_state_cutover_evidence.CutoverEvidenceTests.test_sql_equivalence_preserves_identifier_and_alias_boundaries",
+          "tests.test_bounded_state_cutover_evidence.CutoverEvidenceTests.test_two_distinct_updates_match_same_complete_evidence",
+          "tests.test_bounded_state_verifier_snapshot.CandidateSnapshotEvidence.test_empty_conflicting_or_duplicate_evidence_cannot_be_a_success_receipt",
+          "tests.test_bounded_state_verifier_snapshot.CandidateSnapshotEvidence.test_first_complete_comparison_is_private_and_fully_certified",
+          "tests.test_bounded_state_verifier_snapshot.CandidateSnapshotEvidence.test_output_dml_replacement_or_history_redefinition_aborts",
+          "tests.test_bounded_state_verifier_snapshot.CandidateSnapshotEvidence.test_same_version_source_replacement_or_legacy_update_change_aborts"
+        ]
+      },
+      {
+        "command": "PY -m pytest -q tests/test_migration_query_bounds.py --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/CARE_ADVERSARIAL_QUERY_BOUNDS.xml",
+        "exit_code": 0,
+        "evidence": "bounded-state-query-bounds.xml",
+        "evidence_sha256": "3ba6a1f4672024ff0677bcae0899282dda7253e4c3359cc362399f7d421b9235",
+        "passed_main_cases_reported_by_pytest": 10,
+        "passed_subtests": 13,
+        "expected_before_failure": false,
+        "junit_suites": [
+          {
+            "name": "pytest",
+            "errors": "0",
+            "failures": "0",
+            "skipped": "0",
+            "tests": "23",
+            "time": "0.050",
+            "timestamp": "2026-12-14T06:19:27.651917-06:00",
+            "hostname": "86a34098ac4e"
+          }
+        ],
+        "testcase_ids": [
+          "tests.test_migration_query_bounds.QueryBounds.test_changed_statement_identity_cancels_original",
+          "tests.test_migration_query_bounds.QueryBounds.test_counts_require_nonnegative_exact_integers_and_shape",
+          "tests.test_migration_query_bounds.QueryBounds.test_deadline_cancels_and_does_not_fetch_again",
+          "tests.test_migration_query_bounds.QueryBounds.test_invalid_or_missing_result_fails_closed",
+          "tests.test_migration_query_bounds.QueryBounds.test_invalid_polling_budget_does_not_submit",
+          "tests.test_migration_query_bounds.QueryBounds.test_malformed_poll_response_cancels_last_known_unfinished_statement",
+          "tests.test_migration_query_bounds.QueryBounds.test_partial_inline_result_is_not_accepted",
+          "tests.test_migration_query_bounds.QueryBounds.test_polling_failure_cancels_and_preserves_exception",
+          "tests.test_migration_query_bounds.QueryBounds.test_successful_pending_query_finishes_without_cancel",
+          "tests.test_migration_query_bounds.QueryBounds.test_terminal_failure_does_not_attempt_cancellation"
+        ]
+      }
+    ],
+    "environment": {
+      "PY": "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+      "python": "3.12.16",
+      "pytest": "9.0.3",
+      "sqlite": "3.53.1"
+    },
+    "final_primary_tests": {
+      "main_cases": 29,
+      "subtests": 95,
+      "failed": 0,
+      "skipped": 0
+    },
+    "independent_receipt": "independent-guard-review.json",
+    "independent_cases_not_added_to_primary_total": 19,
+    "protected_source": [
+      {
+        "path": "databricks.yml",
+        "sha256": "d3e5125bfee08261cd842e6939d2aeffc17dcd7915cae26fa0a27c74cb04f129",
+        "unchanged": true
+      },
+      {
+        "path": "resources/01_uc.yml",
+        "sha256": "3f88976be712ddd2b3cc6f6a464738639b729f9a4b1cb89543c1f0dcbfbde111",
+        "unchanged": true
+      },
+      {
+        "path": "resources/02_pipeline.yml",
+        "sha256": "186e8e36f284e37636b826eb4fe13773d0b0da53bb22a1a3d8a4be626e5a8b9c",
+        "unchanged": true
+      },
+      {
+        "path": "resources/03_jobs.yml",
+        "sha256": "523e6f885f7142ca77eb9803c92d23affb825b0155c6b0966797657c1190802e",
+        "unchanged": true
+      },
+      {
+        "path": "src/notebooks/03_create_views.py",
+        "sha256": "50cb2367f74ad7e46a154fbf4e6ab929dd839f7d4f31a56b14c3cac2f70f5edb",
+        "unchanged": true
+      },
+      {
+        "path": "src/notebooks/04_train_triage_model.py",
+        "sha256": "59051d324200d5c5cc83bc3a2b9014c3378d1af97612e67415eb3b92a0c0c7fe",
+        "unchanged": true
+      },
+      {
+        "path": "src/pipelines/01_bronze.py",
+        "sha256": "10b8852f08a27804ec343eda39f7d07aea4d527760f4b9beeefb64b59a88139c",
+        "unchanged": true
+      },
+      {
+        "path": "src/pipelines/02_silver.py",
+        "sha256": "91bfe1fc0cc3e1f0cb76b46e9dbb4b1e21dde2d1d48d46a9492a868077e48f4e",
+        "unchanged": true
+      },
+      {
+        "path": "src/pipelines/03_gold.py",
+        "sha256": "93bbe9b5dcff226334c5c34e74d66692ff674f5f97c59ce2ac3715de882dfd48",
+        "unchanged": true
+      }
+    ],
+    "four_changed_python_modules_parse": "PASS",
+    "git_diff_check_exit": 0,
+    "retained_event_identity_query_ast_unchanged": true,
+    "not_reexecuted": [
+      "full unit suite",
+      "Spark/checkpoint/downstream programs",
+      "model experiment",
+      "native Databricks",
+      "live deployment"
+    ],
+    "official_sources": [
+      "https://docs.databricks.com/api/uc-tables/v1/get-table",
+      "https://docs.databricks.com/aws/en/ldp/unity-catalog",
+      "https://docs.databricks.com/aws/en/ldp/limitations",
+      "https://docs.databricks.com/aws/en/ldp/best-practices/choose-pattern"
+    ],
+    "limitations": [
+      "UC table metadata/history permissions and actual source/output snapshots require native confirmation.",
+      "A prepared artifact is read-only evidence, not a signature, permission grant, writer lock or atomic multi-view release.",
+      "Active legacy state, resources, schedules, models and checkpoints remain unchanged; migration is blocked."
+    ],
+    "failure_xml_normalization": {
+      "original_sha256": "7fa39aba7fe4b015227e82a1595e35bb460bbda047fa194d8533e633d2f4e386",
+      "committed_sha256": "81e1d712b78b75fca2d9ef53f6de27b35ca7805860e112a7d4cf079f5eec80f6",
+      "operation": "Trailing whitespace removed from four traceback lines; final newline supplied. Failure cases, assertions, counters and source text retained. Original external XML unchanged."
+    },
+    "owner_merge_and_replay": {
+      "owner_merged_pr": 175,
+      "owner_merge_utc": "2026-12-14T12:31:10Z",
+      "observed_main_commit": "8ba507cf4bdb09b290d3fb9d0e816f44c3e81754",
+      "observed_main_tree": "eab60ca50fcac7c9c7975cfd62e605afc760149c",
+      "new_review_branch": "audit/2026-12-14-careflow-output-guards",
+      "tested_source_commit": "91927b5a2fa50e816b1867cd09825c76f43a48e0",
+      "replayed_source_commit": "52a800b1f671721ed9cafed8cb2a079aa7964eba",
+      "source_tree_identical": "57bab2cc2522cf8260f040a7b40060b5e105db71",
+      "prior_report_commit": "ff783dc60dde2259b46d7321d08e932e259edc9e",
+      "replayed_report_commit": "6cbfdb634ef93f2c5b3aa79d781cea8428c85e27",
+      "report_tree_identical_before_metadata_update": "9d91f87b2e3a26b7a27177b7c00c36a958239a8e",
+      "code_or_test_changes_during_replay": false,
+      "audit_agent_merge_or_deployment": false,
+      "owner_push_and_native_state": "Separate external release evidence required; no deployment inference"
+    }
   }
 }
