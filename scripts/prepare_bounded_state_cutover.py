@@ -47,6 +47,7 @@ def validate_bound_job(job, requested_job_id, candidate_pipeline_id, *, expected
     pipelines = [task for task in tasks if "pipeline_task" in task]
     if (len(pipelines) != 1 or pipelines[0]["task_key"] != "refresh_lakehouse"
             or not isinstance(pipelines[0]["pipeline_task"], dict)
+            or set(pipelines[0]["pipeline_task"]) != {"pipeline_id", "full_refresh"}
             or pipelines[0]["pipeline_task"].get("pipeline_id") != LEGACY_PIPELINE_ID
             or pipelines[0]["pipeline_task"].get("full_refresh") is not False):
         raise ValueError("Bound job no longer targets the expected legacy pipeline")

@@ -45,7 +45,7 @@ Interactive generation limits intentional inter-batch sleeping to 300 seconds ac
 
 ## State compatibility and bounded-state pilot
 
-**Evidence boundary for this section and the historical paragraphs below:** the prior managed-pilot counts, object-preservation claims and December 10 results are retained reports from an earlier release. They were not re-executed or independently recertified for source `990cc4444f32a87f45ce02a8e9c9c2c4dcd8dac8` or current source `52a800b1f671721ed9cafed8cb2a079aa7964eba` (identical to tested `91927b5a2fa50e816b1867cd09825c76f43a48e0`). The earlier follow-up ran local generated Spark and mocked CLI fixtures; the current guard correction reran only targeted migration/query tests. Current format3 receipts, deployed-source equality, native Delta initial-snapshot ordering, AUTO CDC and live consumer rollback still require new approved native evidence. See [the recorded follow-up results](audit/2026-12-14/bounded-state-followup.json).
+**Evidence boundary for this section and the historical paragraphs below:** the prior managed-pilot counts, object-preservation claims and December 10 results are retained reports from an earlier release. They were not re-executed or independently recertified for any December 14 audit follow-up. The earlier bounded-state tests used local generated Spark and mocked CLI fixtures; subsequent guards used focused migration/query tests. The lifecycle follow-up below adds executable opt-in orchestration, local retained-history SQL cases and a real local MLflow release-replay experiment. None establishes current native acceptance. Current format3 receipts, deployed-source equality, native Delta initial-snapshot ordering, AUTO CDC and live consumer rollback still require new approved native evidence. See [VALIDATION_REPORT.md](../VALIDATION_REPORT.md) for exact execution boundaries.
 
 The existing job uses the legacy event-ID state operator and timestamp-only AUTO CDC sequence. Stateless timestamp filtering leaves the stored operator and SCD2 schema compatible. Before changing state layout, preserve the landing volume and the per-run manifests. Validate any new source field or type against a fresh checkpoint and compare source schemas, key coverage, rejects and SCD2 intervals. Unrecognized JSON fields do not change the declared Bronze schema.
 
@@ -126,7 +126,7 @@ The generated artifact is preparation, not completed migration evidence. A seque
 
 On December 10, 2026 UTC, a managed candidate ran twice against unchanged Bronze versions and matched all eleven published outputs both times, including 2,710 Patient 360 rows, 4,910 training rows and 10,084 canonical location intervals. The verifier found zero duplicate event IDs in all four Bronze snapshots. Native Lakeflow stream metrics measured 37,756 evicted keys and 5,513 retained keys across the four bounded operators. Each of the five isolated Gold consumer views switched and rolled back with identical data, owner, object ID and grants. The pilot pipeline, schema and notebooks were removed. The disposable Spark checkpoint experiment rejected the in-place operator switch with `StateSchemaNotCompatible`. The original checkpoint then consumed the same input successfully. A separate bounded-checkpoint restart accepted a nullable payload column and kept prior output rows readable with null in the new field.
 
-Keep the original managed producers, checkpoints and consumer definitions throughout rehearsal. Capture current view definitions, owner and grants before a proposed switch. Verify equivalent source snapshots and consistent schemas, then exercise `ALTER VIEW` on an isolated consumer and restore the exact captured definition. Changes to several independent views require a maintenance window because a sequence of DDL statements does not guarantee an atomic release. Coordinate a persistent candidate lifecycle and verify the candidate's ongoing input and access before routing any production consumer to it.
+Keep the original managed producers, checkpoints and consumer definitions throughout rehearsal. Capture current view definitions, owner and grants before a proposed switch. Verify equivalent source snapshots and consistent schemas, then exercise `ALTER VIEW` on an isolated consumer and restore the exact captured definition. Changes to several independent views require a maintenance window because a sequence of DDL statements does not guarantee an atomic release. The opt-in lifecycle tools below prepare the persistent job routing and exact inverse; native acceptance and explicit approval are required before applying them.
 
 For a consumer rollback, use ALTER VIEW on the same Silver presentation object and restore the captured definition selecting from the legacy managed location table. An isolated route change and rollback preserved the object ID and grants and restored the prior 9,677-row result. Internal managed state migration remains a separate cutover because the two stateful layouts are incompatible.
 
@@ -149,6 +149,84 @@ python -m unittest discover -s tests -p 'test_bounded_state*.py' -v
 ```
 
 The checkpoint fixture measures three retained/zero evicted keys for legacy versus one/two for isolated v2 at its recorded watermark advance; measured local state memory was 1,184 and 1,136 bytes. These small fixture values are not native cost forecasts. The downstream fixture runs two updates at each of four checkpoints per profile against equivalent generated inputs and checks exact schemas and row multisets for eleven Silver/Gold outputs and canonical ADT intervals. It tests returning encounters, a late transfer, equal-time discharge precedence, replay suppression, rejected input and revised vital history. Patient 360 has two patients and ML input has three encounters; existing consumption-contract tests cover dashboard/Genie definitions. Native AUTO CDC, actual model fitting/registry, published dashboard/Genie answers, effective permissions and workspace resource usage remain separate acceptance requirements.
+
+## Opt-in native acceptance and persistent lifecycle
+
+The repository now includes the optional orchestration in [`run_bounded_state_acceptance.py`](../scripts/run_bounded_state_acceptance.py), the read-only artifact preparer in [`prepare_bounded_state_lifecycle.py`](../scripts/prepare_bounded_state_lifecycle.py), and the guarded runtime in [`bounded_state_lifecycle.py`](../scripts/bounded_state_lifecycle.py). No bundled target supplies `bounded_state_contract`; the active default remains the legacy pipeline. The tools never provision a candidate, replace a pipeline graph, reset checkpoints or delete retained data. They do not grant permission to execute a migration.
+
+### Existing-resource native protocol
+
+First resolve capacity and approval. [Free Edition currently permits one pipeline per pipeline type](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations). An existing separate candidate may therefore be unavailable or unsupported in this workspace. Record that blocker; do not remove the bound pipeline, change its type or use paid capacity to make a rehearsal fit. Provisioning a separate candidate, pausing the existing schedule, running the native protocol, switching consumers and resuming the schedule each require explicit approval. Serialize all manual writers as well as job `484367296292508`.
+
+Default invocation is a local, inactive instruction only:
+
+```bash
+python scripts/run_bounded_state_acceptance.py
+```
+
+Only after approval, with an already provisioned isolated candidate and an existing permitted SQL warehouse, the executable protocol is:
+
+```bash
+python scripts/run_bounded_state_acceptance.py \
+  --execute-approved-protocol --approval-reference APPROVED_CHANGE_REFERENCE \
+  --warehouse-id EXISTING_WAREHOUSE_ID \
+  --candidate-schema YOUR_ISOLATED_SCHEMA_state_v2 \
+  --candidate-pipeline-id EXISTING_CANDIDATE_PIPELINE_ID \
+  --evidence-directory NEW_PRIVATE_DIRECTORY
+```
+
+Set an explicit `DATABRICKS_HOST` using approved authentication. CLI reads and the SDK credential provider must target that same host. The command checks the paused original seven-task job, no active job run, both triggered/idle pipelines, the candidate's `isolated_v2`/external-Bronze configuration, and exact deployed pipeline/presentation source bytes. It freezes the four original Bronze UUIDs/versions and five legacy Silver streaming outputs. The original pipeline then receives one incremental update selecting exactly the four Bronze tables. Acceptance requires native event-log proof of those four completed flows and no advancement of the retained legacy Silver streams or frozen Bronze input. If new input was accidentally admitted, the protocol stops before the candidate; it does not redefine the frozen interval.
+
+The candidate receives two incremental updates against that unchanged retained Bronze, each followed by the existing complete format3 verifier. The second comparison must confirm stable replay. The resulting private `native-acceptance.json` binds the actual update IDs, source identities/versions, selected native flows, retained legacy versions, deployed/local source hashes and both verifier receipts. It does **not** certify native adversarial late events, restart/state eviction, permissions, model execution, quotas, consumer switch or rollback; those separate acceptance gates remain open.
+
+Every update submission records its intent before one non-retrying HTTP POST. A lost acknowledgement, timeout, reset state or failed verification stops the protocol and retains the private journal and known update IDs. Reconcile that existing update through read-only evidence before any operator repair. Do not retry an uncertain submission or reset a checkpoint. Local checksums protect against accidental artifact modification; they are not signed attestations or permission grants.
+
+### Concrete persistent job and consumer plan
+
+While the bound job and all writers remain paused, prepare the existing cutover JSON from the protocol's `verification-1.json` and `verification-2.json` as above. Then generate the complete inactive job requests and SQL:
+
+```bash
+python scripts/prepare_bounded_state_lifecycle.py \
+  --warehouse-id EXISTING_WAREHOUSE_ID \
+  --cutover-plan bounded-state-cutover.json \
+  --native-acceptance NEW_PRIVATE_DIRECTORY/native-acceptance.json \
+  --output-directory NEW_PRIVATE_LIFECYCLE_DIRECTORY
+```
+
+This command rechecks current job settings, pipeline update/specification identities, all producer/consumer snapshots, deployed source, native selected flows and retained Bronze/legacy state. It rejects stale evidence, ambiguous table inventories, extra reset/refresh selections, job-level routing overrides, concurrent job configuration, or a changed success-dependent task graph. It also requires that the candidate schema contains no `bronze_vitals` relation; it will not replace a managed output or an existing view.
+
+| Existing task | Inactive plan behavior |
+| --- | --- |
+| `generate_sample_events` | Exact original task; same immutable manifests, landing volume, file cap and run identity. |
+| `refresh_lakehouse` | Same original pipeline ID, `full_refresh=false`, and only four fully qualified Bronze tables in `refresh_selection`. Original Silver operators and checkpoint state remain retained but do not run. |
+| `create_presentation_views` | Same notebook, with a bounded source/identity contract and job-run ID. Refresh the existing candidate once, reconcile full retained Bronze business payloads, then continue ordinary category/forecast work without recreating the 12 switched Silver/Gold views. Automatic task retries and timeout retries are explicitly disabled. |
+| `create_policy_docs` | Exact original task and Gold table. |
+| `train_triage_model` | Same training notebook, Git-blob digest, registered model, experiment and scoring history. Only `pipeline_schema` changes to the candidate; a new ordinary candidate `bronze_vitals` view projects the original retained Bronze table so revised-vital scoring keeps its source history. |
+| `validate_project` | Exact original landing and split presentation parameters; generated-cohort checks read the existing presentation views now backed by the candidate. |
+| `maintenance` | Original schema/landing scope; `verified_consumer_retention=false` explicitly keeps VACUUM disabled. Retained legacy state and candidate retention are not authorized for deletion. |
+
+The same seven task keys, dependencies, job ID, original pipeline ID, one-run concurrency, time budgets and paused `0 0 2 * * ?` UTC schedule remain in the generated request. The [current Jobs API](https://docs.databricks.com/api/jobs/v2/create-job) and pinned CLI 1.30.0 schema support `pipeline_task.refresh_selection`; this is not an invented task property. Both complete proposed and inverse settings pass the offline schema. Actual workspace support and flow-selection behavior still require the native receipt. No active YAML target is changed.
+
+The preparer writes `job-apply.json` and `job-inverse.json` as complete existing-job reset requests, `consumer-apply.sql` as one collision-checked candidate alias creation followed by the 12 exact `ALTER VIEW` statements, and `consumer-inverse.sql` as the exact reverse definitions. `lifecycle-plan.json` binds all artifacts. These are concrete requests for an approved operator to review and execute; the preparer does not submit them. Keep them private, preserve the current snapshot, revalidate immediately before applying, and keep the schedule paused throughout the multi-view maintenance window. A subsequent normal bundle deploy would restore default legacy routing unless this approved lifecycle is explicitly preserved and reviewed; never deploy over it blindly.
+
+At runtime the optional notebook fresh-compiles verified helper bytes, checks the actual seven-task job and run (including rejected runtime parameter overrides), confirms the completed original Bronze-only update, then checks candidate object identities, exact consumer routes, source exports and the original-Bronze alias. The candidate update is bounded by a 300-second polling budget inside the unchanged 600-second task budget. Complete retained-history comparison rejects reused event IDs with different payloads, genuine missing late events, duplicate candidate rows, revised-vital loss and field-type coercion. All source versions, retained legacy versions, producer versions, routes and update/specification identities must remain stable around that comparison. Failure blocks dependent model and validation tasks. Independent tables can still advance partially during a failed native pipeline update; this mechanism does not provide atomic cross-table publication or hide those failures.
+
+The contract is limited to 64 KiB; it is a static notebook `base_parameters` field, not a run-now override. The [Jobs run schema](https://docs.databricks.com/api/jobs/v2/get-run) documents a 1 MiB limit for the static notebook base-parameter representation. Exact workspace parameter acceptance, source-export byte preservation, notebook working directory/helper availability, SDK credentials, SQL grants and completion within the existing budgets still require native tests. No native calls were made during this repository follow-up.
+
+### Late exceptions and rollback
+
+If full retained history contains a valid event missing from candidate Silver, the runtime stops. Use the explicit late-event policy above: freeze original Bronze, preserve all existing checkpoints and consumers, and seek approval for a fresh isolated candidate seeded chronologically. The tools do not silently add candidate-only recovered events to a successful parity receipt or automatically repair an intentional historical difference.
+
+To roll back an applied lifecycle, first pause the same job and all writers. Incrementally catch up the original legacy pipeline against frozen retained Bronze using its existing checkpoint, with full refresh and reset disabled. Require fresh complete parity and source/consumer identities before executing the captured inverse views and original job settings. If late recovery or elapsed watermark history makes those outputs differ, rollback is blocked pending an explicit reconciliation decision; a stale inverse is not safe evidence. Verify view IDs, owners, grants and schemas before and after each inverse. Restore the exact original settings while still paused; resume the same 02:00 UTC schedule only after approval. Retain the now-unused candidate alias, candidate outputs, legacy tables and all checkpoints—no DROP or deletion is part of rollback.
+
+Local executable retained-history cases are available without Databricks access:
+
+```bash
+SPARK_LOCAL_IP=127.0.0.1 python tests/integration/check_bounded_lifecycle_reconciliation.py
+python -m unittest discover -s tests -p 'test_bounded_state_lifecycle.py' -v
+```
+
+The six generated Spark SQL cases cover metadata-only replay, null payloads/quality rejects, genuine late-history loss, a changed-timestamp reused ID, candidate-only rows, revised-vital loss and incompatible field types. They do not run Delta, Lakeflow, native AUTO CDC or an existing checkpoint. The separate local synthetic evaluator now tests a real MLflow release-manifest replay: the same verified model version is reused, conflicting manifest/run identities are rejected, and the Champion alias is preserved. This closes the previous **local** replay evidence gap; native model and clinical validity remain unverified.
 
 Silver filters null, empty, and space-only event identities before the existing watermark and deduplication operators. Triage quarantine uses the same identity checks, including missing encounter IDs. A disposable checkpoint replay verifies that an existing legacy checkpoint resumes with the stateless predicate. Preserve the managed checkpoint.
 

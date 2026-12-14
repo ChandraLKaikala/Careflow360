@@ -3,9 +3,10 @@ import argparse
 import ast
 import json
 import numpy as np
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 import math
+import hashlib
 import os
 import re
 import sys
@@ -55,7 +56,8 @@ def production_contract(model_source=None):
     top = {"numeric", "categorical", "features"}
     model = {"numeric_pipe", "categorical_pipe", "preprocessor", "model", "pipeline"}
     helpers = {"beats_majority_baseline", "candidate_wins_same_holdout",
-               "find_champion_version", "find_registered_release", "register_verified_candidate"}
+               "find_champion_version", "find_registered_release", "register_verified_candidate",
+               "training_release_manifest"}
     selected = [
         node for node in tree.body
         if (isinstance(node, ast.FunctionDef) and node.name in helpers)
@@ -67,6 +69,8 @@ def production_contract(model_source=None):
         and node.targets[0].id in model
     ]
     scope = globals().copy()
+    scope["model_code_revision"] = hashlib.sha256(
+        model_source.encode("utf-8") if model_source is not None else path.read_bytes()).hexdigest()
     exec(compile(ast.Module(body=selected, type_ignores=[]), str(path), "exec"), scope)
     return scope
 
@@ -115,14 +119,15 @@ def log_local_model(model, X, directory):
     return run_id
 
 
-def exercise_promotion(scope, client, name, log_model, candidate, baseline, X, predictions, replay_key=None):
+def exercise_promotion(scope, client, name, log_model, candidate, baseline, X, predictions, replay_key=None,
+                       training_manifest="validation"):
     scope["client"], scope["full_model_name"] = client, name
     weak_run = log_model(baseline)
     weak = mlflow.register_model(f"runs:/{weak_run}/model", name)
     client.set_registered_model_alias(name, "Champion", weak.version)
 
     candidate_run = log_model(candidate)
-    context = {"careflow_release_key": replay_key, "careflow_training_manifest": "validation",
+    context = {"careflow_release_key": replay_key, "careflow_training_manifest": training_manifest,
                "careflow_evaluated_champion": f"{weak.version}:{weak_run}"} if replay_key else None
     verified_predictions, probabilities = verified_probability_evidence(candidate, X)
     if not np.array_equal(verified_predictions, predictions):
@@ -130,8 +135,30 @@ def exercise_promotion(scope, client, name, log_model, candidate, baseline, X, p
     checked = scope["register_verified_candidate"](candidate_run, X, predictions, context, probabilities, candidate.classes_)
     assert checked.run_id == candidate_run
     if context:
-        reused = scope["register_verified_candidate"](candidate_run, X, predictions, context)
+        def versions():
+            return sorted((str(item.version), item.run_id) for item in
+                          client.search_model_versions(f"name = '{name}'", max_results=25))
+        before_retry = versions()
+        reused = scope["register_verified_candidate"](
+            candidate_run, X, predictions, context, probabilities, candidate.classes_)
         assert reused.version == checked.version and reused.run_id == candidate_run
+        assert versions() == before_retry, "Release replay registered another model version"
+        for retry_run, retry_context, reason in (
+            (candidate_run, {**context, "careflow_training_manifest": training_manifest + "-changed"},
+             "different training manifest"),
+            (weak_run, context, "different originating training run"),
+        ):
+            try:
+                scope["register_verified_candidate"](retry_run, X, predictions, retry_context,
+                                                      probabilities, candidate.classes_)
+            except RuntimeError as error:
+                if reason not in str(error):
+                    raise
+            else:
+                raise AssertionError("Conflicting release replay was not rejected")
+            assert versions() == before_retry, "Rejected replay changed the version inventory"
+            alias = client.get_model_version_by_alias(name, "Champion")
+            assert alias.version == checked.version and alias.run_id == candidate_run
     assert client.get_model_version_by_alias(name, "Champion").version == checked.version
 
     try:
@@ -146,11 +173,15 @@ def exercise_promotion(scope, client, name, log_model, candidate, baseline, X, p
         "starting_alias": weak.version,
         "verified_alias": checked.version,
         "manifest_reused_verified_version": bool(context),
+        "release_key": context["careflow_release_key"] if context else None,
+        "training_manifest": training_manifest if context else None,
+        "release_retry_added_versions": 0 if context else None,
+        "conflicting_manifest_and_run_rejected": bool(context),
         "mismatched_artifact_preserved_alias": True,
     }
 
 
-def local_promotion(scope, candidate, baseline, X, predictions, work):
+def local_promotion(scope, candidate, baseline, X, predictions, work, training_context):
     with TemporaryDirectory(prefix="careflow-local-registry-") as directory:
         local = Path(directory)
         uri = (local / "registry").as_uri()
@@ -163,6 +194,8 @@ def local_promotion(scope, candidate, baseline, X, predictions, work):
         return exercise_promotion(
             scope, client, "isolated-triage", lambda model: log_local_model(model, X, next(paths)),
             candidate, baseline, X, predictions,
+            replay_key=training_context["careflow_release_key"],
+            training_manifest=training_context["careflow_training_manifest"],
         )
 
 
@@ -296,6 +329,7 @@ def evaluate(pinned_version, model_source=None, validation_id=None, experiment_p
         with TemporaryDirectory(prefix="careflow-local-model-") as directory:
             report["isolated_promotion"] = local_promotion(
                 scope, candidate, baseline, X, predictions, Path(directory),
+                scope["training_release_manifest"](training, candidate, "force", datetime.now(timezone.utc)),
             )
     if pinned_version:
         assert remote.get_model_version_by_alias(model, "Champion").version == pinned_version

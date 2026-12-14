@@ -192,7 +192,9 @@ def reviewed_source_manifest():
     """Identify local reviewed bytes; this does not authenticate deployed code."""
     root = Path(__file__).resolve().parents[1]
     paths = ("scripts/verify_bounded_state_candidate.py", "scripts/prepare_bounded_state_cutover.py",
-             "src/pipelines/02_silver.py", "src/pipelines/03_gold.py", "src/notebooks/03_create_views.py")
+             "scripts/bounded_state_lifecycle.py", "scripts/run_bounded_state_acceptance.py",
+             "scripts/prepare_bounded_state_lifecycle.py", "src/pipelines/02_silver.py",
+             "src/pipelines/03_gold.py", "src/notebooks/03_create_views.py")
     return [{"path": path, "sha256": hashlib.sha256((root / path).read_bytes()).hexdigest()} for path in paths]
 
 
