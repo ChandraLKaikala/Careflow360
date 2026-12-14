@@ -27,6 +27,7 @@ import verify_bounded_state_candidate as verifier
 def fixture():
     settings = yaml.safe_load((ROOT / "resources/03_jobs.yml").read_text())["resources"]["jobs"]["careflow360_job"]
     replacements = {"${var.catalog}": "workspace", "${resources.pipelines.hospital_pipeline.id}": lifecycle.LEGACY_PIPELINE_ID,
+                    "${resources.volumes.landing_volume.name}": "landing",
                     "${resources.schemas.pipeline_schema.name}": "careflow360",
                     "${resources.schemas.bronze_schema.name}": "careflow360_bronze",
                     "${resources.schemas.silver_schema.name}": "careflow360_silver",

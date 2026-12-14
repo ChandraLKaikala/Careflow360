@@ -17,7 +17,7 @@ import sys
 from verify_bounded_state_candidate import (
     BOUND_JOB_ID, LEGACY_PIPELINE_ID, OUTPUTS, STREAMS, canonical_digest, column,
     identifier, latest_completed_update, read_query, read_receipt, table_identity,
-    output_snapshot, validate_repeat,
+    output_snapshot, validate_pipeline_routing, validate_repeat,
 )
 
 
@@ -72,6 +72,23 @@ def validate_bound_job(job, requested_job_id, candidate_pipeline_id, *, expected
     if (len({item["name"] for item in relevant}) != len(relevant)
             or any(item.get("default") != expected_presentation[item["name"]] for item in relevant)):
         raise ValueError("Job parameter overrides change the verified consumer routing")
+
+
+def validate_generator_landing(job, configuration, catalog, schema):
+    """The approved Bronze probe must read the existing generator's landing path."""
+    task = next(task for task in job["settings"]["tasks"] if task["task_key"] == "generate_sample_events")
+    notebook = task.get("notebook_task")
+    parameters = notebook.get("base_parameters") if isinstance(notebook, dict) else None
+    if (not isinstance(parameters, dict) or parameters.get("catalog") != catalog or parameters.get("schema") != schema
+            or not isinstance(parameters.get("volume"), str)
+            or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", parameters["volume"])
+            or configuration.get("careflow.landing_volume", "landing") != parameters["volume"]):
+        raise ValueError("Effective Bronze landing path differs from the bound generator routing")
+    expected = {"catalog": catalog, "schema": schema, "volume": parameters["volume"]}
+    overrides = [item for item in job["settings"].get("parameters", []) if item.get("name") in expected]
+    if (len({item["name"] for item in overrides}) != len(overrides)
+            or any(item.get("default") != expected[item["name"]] for item in overrides)):
+        raise ValueError("Job parameter overrides change the verified generator landing path")
 
 
 def normalized_grants(response):
@@ -280,20 +297,13 @@ def main():
         if (legacy_update != second["legacy_update_id"]
                 or canonical_digest(legacy_spec) != second["pipeline_spec_sha256"]["legacy"]):
             raise ValueError("Production pipeline changed after parity verification")
-        legacy_configuration = legacy_spec.get("configuration", {})
-        if (legacy_spec.get("catalog") != second["catalog"] or legacy_spec.get("schema") != second["live_schema"]
-                or legacy_configuration.get("careflow.streaming_state_profile", "legacy") != "legacy"
-                or legacy_configuration.get("careflow.bronze_source_schema")):
-            raise ValueError("Production pipeline configuration changed")
+        legacy_configuration = validate_pipeline_routing(legacy_spec, second["catalog"], second["live_schema"], "legacy", "")
+        validate_generator_landing(job, legacy_configuration, second["catalog"], second["live_schema"])
         spec, candidate_update = latest_completed_update(cli, second["candidate_pipeline_id"])
         if (candidate_update != second["candidate_update_id"]
                 or canonical_digest(spec) != second["pipeline_spec_sha256"]["candidate"]):
             raise ValueError("Candidate update or specification changed after parity verification")
-        configuration = spec.get("configuration", {})
-        if (spec.get("catalog") != second["catalog"] or spec.get("schema") != second["candidate_schema"]
-                or configuration.get("careflow.streaming_state_profile") != "isolated_v2"
-                or configuration.get("careflow.bronze_source_schema") != second["live_schema"]):
-            raise ValueError("Candidate pipeline configuration changed")
+        validate_pipeline_routing(spec, second["catalog"], second["candidate_schema"], "isolated_v2", second["live_schema"])
         for stream in STREAMS:
             name = f"{second['catalog']}.{second['live_schema']}.bronze_{stream}"
             if table_identity(cli("tables", "get", name), name) != second["source_table_ids"][stream]:

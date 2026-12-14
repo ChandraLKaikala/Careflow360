@@ -21,11 +21,11 @@ from bounded_state_lifecycle import (
     start_incremental, source_bindings, verify_deployed_sources,
     single_update_post,
 )
-from prepare_bounded_state_cutover import validate_bound_job
+from prepare_bounded_state_cutover import validate_bound_job, validate_generator_landing
 from verify_bounded_state_candidate import (
     BOUND_JOB_ID, LEGACY_PIPELINE_ID, STREAMS, UUID, canonical_digest, identifier,
     latest_completed_update, read_query, read_receipt, reviewed_source_manifest,
-    validate_receipt, validate_repeat,
+    validate_pipeline_routing, validate_receipt, validate_repeat,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,12 +93,11 @@ def preflight(cli, reference):
         (legacy, reference["live_schema"], "legacy", ""),
         (candidate, reference["candidate_schema"], "isolated_v2", reference["live_schema"]),
     ):
-        config = spec.get("configuration", {})
-        if (spec.get("catalog") != reference["catalog"] or spec.get("schema") != schema
-                or spec.get("serverless") is not True
-                or config.get("careflow.streaming_state_profile", "legacy") != profile
-                or config.get("careflow.bronze_source_schema", "") != bronze):
-            raise ValueError("Pipeline source/target/profile/serverless configuration differs")
+        config = validate_pipeline_routing(spec, reference["catalog"], schema, profile, bronze)
+        if spec.get("serverless") is not True:
+            raise ValueError("Pipeline serverless configuration differs")
+        if profile == "legacy":
+            validate_generator_landing(job, config, reference["catalog"], reference["live_schema"])
     bindings = []
     for role, spec, paths in (
         ("legacy", legacy, ["src/pipelines/01_bronze.py", "src/pipelines/02_silver.py", "src/pipelines/03_gold.py"]),
