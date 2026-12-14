@@ -1,160 +1,117 @@
-# CareFlow360 — Hospital Operations Analytics Platform
+# CareFlow360 — Synthetic Hospital Operations Analytics
 
-> **Existing workspace:** The scheduled job and Lakeflow pipeline are managed by the bound `ci` bundle target. The seven-task job completed the run scheduled for December 10, 2026 at 02:00 UTC (run `944276009678458`). Use synthetic or approved public data for this demo. See the [workspace runbook](docs/DATABRICKS_WORKSPACE_SYNC.md).
+CareFlow360 demonstrates how to turn generated hospital events into a governed lakehouse, operational dashboards and a reproducible triage classification experiment on Databricks. Its scheduled workload performs a **daily triggered refresh**, followed by bounded batch scoring. The data and labels are synthetic; this is not a clinically validated monitoring or decision-support system.
 
-**End-to-end output acceptance checklist:** [Live workspace verification and CI scope](docs/END_TO_END_VERIFICATION.md).
+**Existing deployment:** the bound `ci` target declares job `484367296292508`, pipeline `dde7c33b-8715-4666-8f6b-ad2af0848966` and a daily **02:00 UTC** schedule. Preserve these bindings. `dev` and `free` are separate, paused targets. The [workspace runbook](docs/DATABRICKS_WORKSPACE_SYNC.md) explains how to update existing resources without creating duplicates.
 
-**Update the scheduled deployment:** Merge reviewed changes to GitHub `main` and follow the [CI/CD guide](docs/DATABRICKS_CI_CD.md). Preview the bound `ci` plan with the workflow’s `plan` operation. Use the documented manual deployment when GitHub deployment is disabled.
+**Verification:** the [December 14, 2026 audit](FULL_REPOSITORY_AUDIT.md) independently checks source and local generated-data behavior. Workspace access was unavailable during that audit. Earlier run IDs, row counts, dashboard publications and model versions in the documentation remain dated historical records, not current runtime acceptance. See the [validation report](VALIDATION_REPORT.md) and [final acceptance report](FINAL_ACCEPTANCE_REPORT.md).
 
+## What the project does
 
-## Overview
-CareFlow360 is a **synthetic hospital operations analytics platform** built on Databricks, demonstrating a medallion lakehouse architecture with ML predictions, optional AI/Genie analytics, and a **daily refreshed** command center dashboard. The core job is triggered, not a continuously running real-time hospital telemetry system.
+The generator publishes immutable, run-scoped JSON batches for triage, vital signs, admission/discharge/transfer events and complaints. Lakeflow Spark Declarative Pipelines incrementally ingest those files, validate and deduplicate events, retain rejection evidence and build operational aggregates. Presentation views expose stable names and explicit grains. A Random Forest model predicts the generator's synthetic acuity classes and records the model and source event used for each prediction. Dashboards, optional Genie configuration and a separate Streamlit app consume curated data.
 
-> **⚠️ Disclaimer:** All data is synthetic. This is a portfolio/demo project, NOT a clinical system.
+This demonstrates incremental processing, event history, data-quality investigation, reproducible model releases and source-to-consumer reconciliation. Synthetic performance and alert thresholds do not establish medical validity or hospital business benefit.
 
-## Architecture — Medallion Lakehouse
+## Architecture and lineage
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                    Databricks Unity Catalog                      │
-├──────────────────┬──────────────────┬───────────────────────────┤
-│  Bronze Schema   │  Silver Schema   │  Gold Schema              │
-│  (Raw)           │  (Cleansed)      │  (Analytics)              │
-│                  │                  │                           │
-│  4 views         │  6 views         │  7 views + 3 tables       │
-│  - triage        │  - triage        │  - patient_360            │
-│  - vitals        │  - triage_quar.  │  - hospital_command_ctr    │
-│  - adt           │  - vitals        │  - department_hourly       │
-│  - chief_compl.  │  - adt           │  - live_alerts             │
-│                  │  - chief_compl.  │  - triage_training        │
-│                  │  - patient_loc.  │  - triage_model_quality  │
-│                  │                  │  - triage_pred._current  │
-│                  │                  │  - triage_predictions (T) │
-│                  │                  │  - policy_chunks (T)      │
-│                  │                  │  - complaint_categs. (T)  │
-├──────────────────┴──────────────────┴───────────────────────────┤
-│  Schema: 15 SDP datasets + 3 notebook-managed physical tables   │
-└─────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    A["Generator and immutable run manifest"] --> B["Volume: four JSON event streams"]
+    B --> C["Bronze: explicit schemas and ingestion metadata"]
+    C --> D["Silver: accepted events, rejections and CDC history"]
+    C --> E["Gold: late-event ADT reconciliation"]
+    D --> E
+    E --> F["Presentation views and occupancy ledgers"]
+    D --> G["Canonical encounter intake and MLflow"]
+    C --> G
+    G --> H["Intake and vital-revision predictions"]
+    F --> I["Dashboard, optional Genie and app"]
+    H --> I
 ```
 
-See the [data dictionary](docs/DATA_DICTIONARY.md) for dataset keys, lineage, and refresh behavior.
+The source declares **16 pipeline datasets: nine streaming tables and seven materialized views**. The split-schema bundle also declares **23 unique presentation/monitoring views** and **seven notebook-managed physical Gold tables**. These are source counts, not a claim about the currently deployed workspace. The [data dictionary](docs/DATA_DICTIONARY.md) distinguishes layers, identities and grains.
 
-## Optional SQL Command Center App
+| Component | What and why | How it runs |
+| --- | --- | --- |
+| Generator | Repeatable synthetic populations and source evidence | Run ID, validated count, immutable staged files and manifest, append-only landing publication |
+| Bronze | Four typed event streams and arrival provenance | Auto Loader; `_ingest_ts` and `_source_file`; invalid required keys/times are dropped with expectation evidence |
+| Silver | Accepted events, quarantine, rejection evidence and location history | Four event streams, two rejection materialized views and one checkpoint-owned AUTO CDC table |
+| Gold pipeline | Patient snapshot, command-center counts, hourly flow, synthetic alerts and event-grain features | Five materialized views refreshed by the triggered pipeline |
+| Presentation | Stable consumer views and occupancy evidence | Notebook 03 creates 20 views; notebook 04 adds three monitoring views |
+| ML | Predict synthetic acuity classes 1–5 and preserve scoring lineage | Weekly/bootstrap fit, approved model-version inference, bounded historical backlog drain |
+| Policy documents | Six fabricated policies prepared as traceable chunks | Delta upsert with Change Data Feed; no implemented vector retrieval/generation service |
+| Consumers | Explore aggregate operational data | Independently managed dashboard; optional Genie and separate app deployment |
 
-The [Databricks Streamlit App](extensions/app/README.md)
-provides an aggregate-only operations overview with validated Unity Catalog
-resource bindings, a 2-minute result cache, and 7-day/100-group bounded
-alert and ADT flow queries. This extension is **not deployed by GitHub CI**,
-and it must use only synthetic/public data, never patient PHI.
+## Daily workflow
 
-## Components
+The seven tasks remain:
 
-### 1. SDP Pipeline (Spark Declarative Pipelines)
-- **Bronze layer** (`01_bronze.py`): Auto-ingests schema-enforced JSON from the landing volume
-- **Silver layer** (`02_silver.py`): Cleanses, deduplicates, computes derived columns (shock_index, pulse_pressure), quarantines bad records
-- **Gold layer** (`03_gold.py`): Aggregates patient 360, command center KPIs, hourly department flow, live alerts, training features. The separate views notebook (`03_create_views.py`) exposes 19 presentation views, including `triage_model_quality` (historical agreement) and `triage_predictions_current` (current-encounter predictions)
+1. Generate new synthetic events.
+2. Refresh the existing pipeline incrementally, with `full_refresh: false`.
+3. Create presentation views and update occupancy evidence.
+4. Train or reuse the triage model and score eligible encounters.
+5. Prepare policy chunks, in parallel with the model task.
+6. Validate required assets, manifests, event identities, patient growth and predictions.
+7. Run guarded Delta maintenance.
 
-### 2. ML Model — Triage Acuity Predictor
-- **Algorithm**: scikit-learn RandomForestClassifier (96 trees, depth 12, at most 2 CPU workers)
-- **Training**: deterministic, feature-projected sampling capped at 4,000 synthetic encounters; one replay capped at 2,000 patients and 50 batches to respect Free Edition quotas
-- **Evaluation**: held-out **patient groups**, not random encounters; logs accuracy, balanced accuracy, macro-F1, and majority-class baselines to MLflow. A retrain must beat the dummy macro-F1 and not underperform its balanced accuracy before registration/promotion; A candidate must also improve at least one of the incumbent’s two decision metrics without regressing the other on the same holdout. Ties retain the incumbent.
-- **Features**: Vital signs, demographics, arrival info, GCS, pain score, shock index
-- **Target**: Synthetic acuity classes 1–5. No accuracy percentage is assumed: inspect the current MLflow run's measured held-out metrics.
-- **Registration**: Unity Catalog model under the configured Gold schema, typically `workspace.careflow360_gold.triage_acuity_model` with `Champion` alias
-- **Batch scoring**: the daily task loads the exact approved Unity Catalog version. New predictions record model version, MLflow source run, Databricks scoring job run, source intake event ID and input ingestion time. Revised-vital features retain the vital event ID and distinguish measurement time from when all source inputs were ingested. The [categorical input report](sql/monitor_triage_categorical_drift.sql) compares the recent population with the preceding three weeks within each model lineage. A bounded separate history captures identifiable vital events, including eligible late Bronze events. The [revision sensitivity query](sql/evaluate_vital_revision_sensitivity.sql) compares each event’s class and confidence with the same-model intake prediction. Retraining runs Sundays UTC or on bootstrap and uses a retry-safe release manifest. A retry recovers a single durable training attempt even behind later failed attempts. A retried promotion verifies that the current Champion still matches the model used for its holdout comparison. See the [model and analytics runbook](docs/MODEL_OPERATIONS.md).
-- **Optional model comparison**: [`09_compare_free_edition_models.py`](src/notebooks/09_compare_free_edition_models.py) benchmarks majority-class, Logistic Regression, Random Forest, Extra Trees, and histogram gradient boosting on distinct train/validation/test **patient groups**. It is a manual CPU-only experiment (2,000 rows by default), **does not register or promote models**, and is **not run by the daily job**. Compare validation macro-F1, held-out test macro-F1, and fit time before considering a model replacement. A larger model is not inherently better on synthetic tabular data.
-- **Training reproducibility**. The managed job binds the UTC processing cutoff and the exact checked notebook source digest. Historical training selects the earliest encounter intake visible at that cutoff. The scoring backlog continues to use all eligible intake history.
-- **Vital revision integrity**. Identical Bronze replays are eligible once. Conflicting event payloads stop the revision writer for investigation. The job records staged, committed and deferred revisions separately.
+The job allows one concurrent run. Scheduled generation chooses **50–150 patients**, records the resolved count, and reuses the original files and population on repair. Manual generation supports 50–2,000 patients and at most 50 batches. A committed replay is not regenerated under the same run ID. The [recovery guide](docs/REPLAY_RECOVERY.md) explains staging, lost acknowledgements and repair.
 
-### 3. Analytics and optional AI (`07_ai_functions.py`)
-- **Default, Free Edition-safe:** standard Spark SQL KPI queries, a clearly labeled moving-average baseline and aggregate complaint-keyword groups; no foundation-model endpoint required.
-- **Optional:** AI_CLASSIFY, AI_EXTRACT, AI_FORECAST and AI_QUERY may be explored in a separate notebook only when workspace features and model access permit. Their results are **not** required by the daily core job.
-- These are synthetic portfolio demonstrations, not clinical classifiers or validated patient forecasts.
+Nine checkpoint-owned streaming tables prohibit full refresh. The legacy deduplication state can grow: a one-day event-time watermark with event-ID-only `dropDuplicates` does not prove bounded state. A separate bounded-state candidate requires an approved isolated migration; existing checkpoints must remain intact.
 
-### 4. RAG Policy Documents
-- 6 synthetic hospital policy documents chunked for semantic search
-- Topics: ICU escalation, ED surge, bed assignment, discharge, data quality, synthetic data use
+## Triage model and evaluation
 
-### 5. Genie Space — Natural Language Q&A
-- **7 gold tables** accessible via natural language
-- **8 text instructions** (triage scale, departments, alert thresholds, event types, ML, shock index, time zone, policies)
-- **5 SQL example queries** for common question patterns
-- **10 knowledge snippets** (3 joins, 4 filters, 3 measures)
-- **15 column descriptions** with clinical context
-- **Entity matching** on 14 categorical columns
-- **10 starter questions** + **8 benchmark questions** (8/8 passing)
+The implemented algorithm is `RandomForestClassifier` with **96 trees**, depth **12**, minimum leaf size **2**, balanced class weights and at most **two CPU workers**. Preprocessing is fitted inside the scikit-learn pipeline. Training selects the earliest valid Silver intake per patient/encounter visible by the processing cutoff, then deterministically caps the sample at 4,000 rows.
 
-### 6. Dashboards — Hospital Command Center
-- The published **CareFlow360 Hospital Operations Dashboard** summarizes synthetic arrivals, prediction distribution, model agreement and complaint categories. See the [dashboard guide](docs/DASHBOARD_GENIE.md).
-- Dashboard revisions are managed inside Databricks, not by this DAB source.
-- The [tracked dashboard definition](dashboards/careflow_hospital_operations.json) is a reference export for the standalone workspace dashboard. Bundle deployment excludes it.
-- Published with embedded credentials
+Evaluation holds out complete patient groups. It records accuracy, balanced accuracy, macro-F1, per-class support/recall and majority-class baseline metrics. A candidate needs at least 20 held-out observations per class, must pass baseline gates, and is compared with the incumbent on the same holdout. Promotion requires a decision-metric improvement without regression in the other decision metric and bounded per-class recall regression. Ties retain the incumbent. An incumbent may previously have trained on some comparison patients; this is an acknowledged limitation, not a prospective clinical trial.
 
-## Engineering review and Free Edition limitations
+MLflow records the notebook source SHA-256 and pinned environment. Registration verifies the actual saved artifact before changing `Champion`; retry release manifests and an incumbent check guard promotion. The job's single-writer setting matters because the alias API is not a general compare-and-swap lock for independent external writers.
 
-See [the notebook-by-notebook Free Edition audit](docs/FREE_EDITION_NOTEBOOK_AUDIT.md) for the source/cell inventory, CPU-model rationale, current offline validation coverage, operational caveats, and safe deployment runbook. GitHub CI does **not** validate live Databricks runtime, MLflow registry, streaming checkpoint migrations, or existing job state.
+Daily inference pins the approved numeric model version. Intake predictions are insert-only at `(patient_id, encounter_id)` grain and include eligible historical encounters no longer current in Patient 360. Vital-revision history is keyed by patient, encounter and vital event ID; conflicting event payloads stop that writer. The default task drains at most two batches of 4,000 rows for each scoring path, reports deferred work and prioritizes the current replay.
 
-## DAB Configuration
-- `databricks.yml`: Main bundle config (schema=careflow360)
-- `resources/01_uc.yml`: Unity Catalog schemas (4 schemas)
-- `resources/02_pipeline.yml`: SDP pipeline definition
-- `resources/03_jobs.yml`: Job orchestration (view creation, ML training, policy docs, validation, Delta maintenance — 7 tasks)
+The [model runbook](docs/MODEL_OPERATIONS.md) explains lineage, release recovery, numeric/categorical drift, prediction distributions, revised-vital sensitivity and prospective occupancy errors. Dashboard model agreement can include training observations; it differs from held-out MLflow evaluation.
 
-## UC Governance
-- Tags: `domain=healthcare`, `layer=bronze/silver/gold`, `classification=raw/cleansed/analytics`
+### Optional model comparison
 
-## File Structure
-```
-Careflow360/
-├── databricks.yml              # Main DAB config
-├── QUICKSTART.md               # Unified-quickstart walkthrough (careflow360_dev)
-├── resources/                  # DAB resources (UC schemas, pipeline, 7-task job)
-├── src/
-│   ├── pipelines/              # 01_bronze / 02_silver / 03_gold pipeline sources
-│   └── notebooks/              # 00_preflight … 09_compare_free_edition_models
-├── sql/                        # Unified-quickstart SQL (setup, dashboard queries, Genie benchmarks, validation)
-├── tests/                      # Offline contract tests + static_validate.py (CI)
-├── extensions/app/             # Optional Streamlit command center app
-├── docs/                       # Architecture, audits, verification, interview prep
-└── presentations/              # Portfolio presentation notebooks
-```
+[`09_compare_free_edition_models.py`](src/notebooks/09_compare_free_edition_models.py) compares majority-class, Logistic Regression, Random Forest, Extra Trees and histogram gradient boosting on distinct train/validation/test patient groups. It is a manual CPU-only experiment, defaults to 2,000 rows, and neither registers models nor changes `Champion`. It is excluded from the daily job.
 
-## Technologies
-- Databricks (Free Edition)
-- Unity Catalog
-- Spark Declarative Pipelines (SDP)
-- MLflow
-- AI/BI Dashboard (Lakeview)
-- AI/BI Genie Space
-- Declarative Automation Bundles (DAB)
-- SQL AI Functions (ai_classify, ai_extract, ai_forecast)
+## Dashboard, Genie and optional application
 
-## License
-Portfolio/demo project. All data is synthetic.
+The [Hospital Operations dashboard export](dashboards/careflow_hospital_operations.json) contains **10 datasets and 18 layout widgets**. It is excluded from core bundle synchronization and represents an independently managed workspace asset. Arrival charts count distinct patient/encounter pairs; historical prediction charts count encounters. The static v19 chart is explicitly a dated recorded synthetic evaluation.
 
-## 🔄 Daily Incremental Pipeline (Added 2026-10-03)
+The [Genie configuration](extensions/genie/careflow_space.json) references seven Gold assets and contains one text-instruction object, six SQL examples, three joins, four filters, three measures, ten starter questions and eight benchmark definitions. Definitions and offline contract tests do not establish current answer accuracy. Active-alert measures count distinct admitted patients to resist join fan-out. See the [consumer guide](docs/DASHBOARD_GENIE.md).
 
-### Automated Data Growth (after deploying updated GitHub code)
+Earlier documentation records a dashboard published with embedded credentials. Its current credentials, sharing scope and effective dataset permissions could not be inspected during this audit. Review those read-only before considering publication; no live access settings were changed.
 
-- **Schedule defined in GitHub:** Daily at 2:00 AM UTC
-- **Existing Databricks job ID:** `484367296292508` runs the seven tasks declared in `resources/03_jobs.yml`.
-- **Maintenance:** the seventh task checks 13 owned Delta tables weekly, compacts tables with 32 or more files, and gates `VACUUM RETAIN 168 HOURS` on verified Lakeflow flows, landing backlog and consumer recovery. The nine checkpoint-owned streams disallow full refresh. The [replay and maintenance runbook](docs/REPLAY_RECOVERY.md) also describes how to verify an isolated bounded-state candidate across Silver and Gold.
-- **New patient count per scheduled run:** a random 50–150 patients (`num_patients: "random"`; the generator notebook resolves it within its unchanged 50–2000 guard and publishes the actual count through the run manifest and job task values)
-- **Unique keys:** `P<job_run_id>-<patient_number>` for every new batch, preventing reuse of legacy patient IDs
-- **Ingestion:** append-only JSON landing files; Bronze and Silver retain events; Patient 360 materialized view gains a row for every unseen patient ID
-- **ML predictions:** insert-only Delta MERGE on `(patient_id, encounter_id)` preserves earlier predictions and inserts predictions for previously unscored current encounters.
-- **Validation:** the seven-task job reads the immutable per-run manifest, verifies every event stream's row counts through Bronze and Silver, and requires exactly the run's actual new-patient count in Gold Patient 360 and predictions
+The optional [Streamlit app](extensions/app/README.md) provides aggregate SQL queries with validated resource bindings, a two-minute cache and seven-day/100-group query bounds. Its service-principal access and deployment are separate from the core bundle. Never supply real patient information.
 
-**Historical sample:** On November 3, 2026, Gold Patient 360 and current predictions both reached 1,000 patients across the observed 600 → 700 → 800 → 900 → 1,000 increments.
+## Optional AI and policy scope
 
-The bound job runs bundle-uploaded notebook source under `.bundle/careflow360/ci`. See [workspace synchronization](docs/DATABRICKS_WORKSPACE_SYNC.md) and [end-to-end acceptance checks](docs/END_TO_END_VERIFICATION.md).
+Notebook 07 executes standard SQL examples, keyword grouping and a moving-average baseline. Notebook 11 can classify up to 50 previously unclassified synthetic complaints when the workspace supports the required AI function and the operator enables it. Neither is a daily dependency. `AI_EXTRACT`, `AI_FORECAST`, model serving and a full retrieval-augmented generation service are not implemented core features.
 
----
+Notebook 05 prepares six synthetic policy documents and preserves stable chunk/table identities. Policy lookup in Genie is SQL over those chunks. Chunk preparation and Change Data Feed alone do not provide embedding, retrieval, answer generation or retrieval-quality evaluation.
 
-For detailed changes, see [CHANGELOG.md](CHANGELOG.md)
+## Setup, governance and deployment
 
-## GitHub Actions deployment
+Start with the [isolated quickstart](QUICKSTART.md) in a new learning workspace. For the existing deployment, use the [bound bundle CI/CD guide](docs/DATABRICKS_CI_CD.md), inspect its plan, and obtain deployment approval. A successful GitHub workflow is evidence of its checks, not proof that Databricks tasks ran successfully.
 
-See the [Databricks deployment runbook](docs/DATABRICKS_CI_CD.md) for bundle adoption and automated deployment from `main`.
+The bundle declares four schemas and intended layer tags. Effective grants and live bindings require workspace verification. Maintenance checks 13 owned tables weekly, compacts when at least 32 files exist, and permits `VACUUM RETAIN 168 HOURS` only with explicit consumer-retention approval and refreshed pipeline/backlog evidence. The audit did not execute maintenance or alter retention.
 
-The synthetic scoring backlog includes historical encounters that have left Patient 360. Weekly release decisions and prospective occupancy forecast errors are retained for repeatable evaluation. See [model operations and independent cohort results](docs/MODEL_OPERATIONS.md).
+Free Edition quotas constrain concurrent tasks, pipeline instances, warehouses and apps. The [deployment safety checklist](DEPLOYMENT_SAFETY_CHECKLIST.md) records source bindings and remaining checks. Do not create an additional active pipeline merely to test in a shared workspace.
+
+## Repository guide
+
+| Location | Purpose |
+| --- | --- |
+| `databricks.yml`, `resources/` | Isolated targets, schemas, pipeline and seven-task workflow |
+| `src/pipelines/` | Bronze, Silver and Gold pipeline sources |
+| `src/notebooks/` | Eleven notebooks: preflight, generator, views, ML, policies, validation, examples, legacy upgrade, comparison, maintenance, optional classifier |
+| `sql/` | Seventeen SQL files for setup, consumption, reconciliation and monitoring; verify each script's schema |
+| `tests/`, `.github/` | Offline contracts, generated Spark checks and release/deployment guards |
+| `extensions/` | Optional Streamlit application and Genie configuration |
+| `docs/`, `presentations/` | Architecture, notebook walkthroughs, operations and interview material |
+
+Read the [architecture](docs/ARCHITECTURE.md), [notebook explanations](docs/EVERY_NOTEBOOK_EXPLAINED.md), [step-by-step guide](docs/SUMMARY_EACH_STEP.md), [change history](CHANGELOG.md), and [end-to-end acceptance runbook](docs/END_TO_END_VERIFICATION.md) for further detail.
+
+## License and intended use
+
+This is a synthetic portfolio/demo project. See [LICENSE](LICENSE). Public third-party data requires separate permission/license review and a reviewed adapter; it is not downloaded or redistributed by this repository.

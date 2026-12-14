@@ -62,7 +62,7 @@ def load_make_plan():
     target = next(n for n in tree.body
                   if isinstance(n, ast.FunctionDef) and n.name == "make_plan")
     global_vars = {
-        "copy": copy, "posixpath": posixpath, "PIPELINE_ID": PIPELINE_ID,
+        "copy": copy, "posixpath": posixpath, "re": re, "PIPELINE_ID": PIPELINE_ID,
         "JOB_NAME": "CareFlow360 Daily Incremental Pipeline",
         "CRON": "0 0 2 * * ?",
         "SCHEMA": "careflow360",
@@ -302,7 +302,7 @@ class MaintenanceUpgradePlanTests(unittest.TestCase):
                                             "create_presentation_views",
                                             "train_ml_model")),
                       self._old_tasks()):
-            plan = planner(start, self._paths())
+            plan = planner(start, self._paths(), "a" * 64)
             self.assertEqual(len(plan), 7)
             tasks = {t["task_key"]: t for t in plan}
             self.assertEqual(tasks["maintenance"]["depends_on"],
@@ -318,7 +318,7 @@ class MaintenanceUpgradePlanTests(unittest.TestCase):
                 {"catalog": "workspace", "pipeline_schema": "careflow360",
                  "gold_schema": "careflow360_gold"})
             self.assertEqual(plan[-1]["task_key"], "maintenance")
-            self.assertEqual(planner(plan, self._paths()), plan,
+            self.assertEqual(planner(plan, self._paths(), "a" * 64), plan,
                              "Rerunning the upgrade must not add tasks")
 
     def test_upgrader_checks_maintenance_notebook_markers(self):

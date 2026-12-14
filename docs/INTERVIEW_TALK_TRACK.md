@@ -1,20 +1,28 @@
-# Interview Talk Track
+# Interview talk track
 
 ## 60-second explanation
 
-“I built CareFlow360, a synthetic hospital operations lakehouse with a daily triggered refresh on Databricks. Historical public data is replayed as event micro-batches to simulate ADT, ED triage, chief-complaint and bedside-monitoring feeds. Lakeflow Spark Declarative Pipelines ingest the data with Auto Loader into Bronze, enforce quality and event-time deduplication in Silver, and use AUTO CDC to maintain SCD Type 2 patient-location history. Gold materialized views power a Patient 360, hospital command center, operational alert view and ML feature table. MLflow tracks a multiclass triage experiment and registers a Unity Catalog model. The existing job and pipeline use a bound deployment bundle. The repository includes an optional Streamlit app.”
+“I built CareFlow360 as a synthetic hospital operations lakehouse on Databricks. A run-scoped generator publishes immutable event batches and a manifest. Lakeflow ingests four event streams into Bronze, applies quality and deduplication rules in Silver, and builds five Gold operational views. A seven-task daily job also creates presentation views, scores a synthetic triage model, prepares policy chunks and reconciles the run. I used patient-group evaluation, exact source/model lineage and bounded scoring to make the ML path repeatable. I kept optional Genie, model comparisons and the Streamlit app outside the core workload. The main lessons were preserving checkpoint compatibility, defining patient versus encounter grains, and proving repairs with generated-data tests.”
 
-## Architecture decisions worth explaining
+## Decisions worth explaining
 
-- The scheduled generator creates synthetic incremental events and publishes a per-run manifest.
-- Event time and ingestion time are separate.
-- Bronze preserves source semantics; Silver owns quality/dedup/state; Gold serves domain use cases.
-- AUTO CDC is used for mutable patient-location state/history rather than hand-written merge logic.
-- Operational alerts are deliberately labeled synthetic/non-clinical.
-- The scheduled job uses Delta and Unity Catalog. Lakebase is an optional extension.
-- An optional Genie space can use curated Gold presentation tables with aggregate-only operational instructions.
-- DAB separates code and environment-specific values such as catalog, warehouse ID and model version.
+| Decision | Reason and tradeoff |
+| --- | --- |
+| Immutable per-run manifests | A retry must reuse the same population and files; staging/publication evidence makes partial failure recoverable |
+| Separate event and ingestion time | Late arrivals must not enter a historical training cutoff merely because their event date is old |
+| Explicit grains | Patient 360 is per patient, predictions per encounter and training features per event; joins and counts must respect those differences |
+| Retain legacy checkpoint state | A bounded-state optimization requires an isolated migration, not an in-place state-schema edit |
+| Canonical intake plus patient-group holdout | Avoid within-run encounter duplication and patient leakage; synthetic labels still limit external validity |
+| Small CPU Random Forest | Bounded fitting and batch scoring fit the intended Free Edition workload; replacement needs measured improvement |
+| Exact artifact and source provenance | A metric from an in-memory candidate does not prove the registered artifact or promoted alias is equivalent |
+| Independent consumer deployment | Dashboard, Genie and app credentials/bindings require their own review; bundle success does not publish or validate them |
 
-## Production changes
+## Be precise about what was verified
 
-For a real hospital deployment, replace event replay with approved HL7/FHIR/device integrations; use organization-approved PHI controls, networking, identity and audit policies; add source contracts, observability, recovery procedures, CI/CD, tests, model validation, bias/drift review and appropriate clinical governance.
+Quote measured local tests from the [validation report](../VALIDATION_REPORT.md), including the tested revision and environment. Do not present historical native runs as the current audit's execution, and do not call synthetic agreement clinical accuracy. The repository prepares policy chunks; it does not implement a complete RAG service. Lakebase, live model serving and real hospital feeds are outside the implemented core.
+
+## Questions to expect
+
+Explain how a partially published generator run resumes; why the legacy event-ID dedup state can grow; why a second encounter must retain its own prediction; how an incumbent comparison can overlap the incumbent's old training data; and why a failed downstream validation can coexist with already committed upstream Delta outputs.
+
+For a real hospital, source integration, privacy controls, clinical validation, prospective evaluation, access governance and operational reliability would require a separate approved design. They are not benefits proven by this synthetic portfolio.

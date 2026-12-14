@@ -8,7 +8,7 @@ resources:
       # Whole-run limit. A task can use only the time remaining in the job.
       timeout_seconds: 3000
       # Match the existing workspace job: 02:00 UTC every day.
-      # This explicitly opts in to scheduling even on the dev bundle target.
+      # The dev and free target overlays explicitly pause this schedule.
       # Bind/compare the existing job before deploying this DAB.
       schedule:
         quartz_cron_expression: "0 0 2 * * ?"

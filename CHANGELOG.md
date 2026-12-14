@@ -1,5 +1,15 @@
 # CareFlow360 Changelog
 
+## 2026-12-14 — Source audit and safe offline corrections
+
+- Required cross-stream rejection evidence in acceptance while permitting a valid empty rejection dataset.
+- Corrected empty-census Gold counts, dashboard encounter counts, Genie active-alert aggregation and join metadata.
+- Repaired legacy upgrade provenance parameters and exact model notebook source verification without changing the bound deployment.
+- Corrected the isolated quickstart, asset counts, notebook/presentation descriptions and unsupported clinical, RAG and live-verification claims.
+- Added generated regression checks and the audit/validation/safety/rollback reports. Native Databricks verification remained blocked; no deployment, schedule, checkpoint, alias, data or permission change was performed.
+
+Entries below are dated history. Earlier resource states, counts and outcomes are not current verification; see [FINAL_ACCEPTANCE_REPORT.md](FINAL_ACCEPTANCE_REPORT.md).
+
 ## December 10, 2026 — Genie prediction comparisons
 
 Versioned the live hospital operations Genie configuration, aligned its joins with the encounter keys used for model scoring, and updated the benchmark SQL to use the deployed Gold schema.

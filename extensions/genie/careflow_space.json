@@ -69,7 +69,7 @@
       {
         "identifier": "workspace.careflow360_gold.department_hourly",
         "description": [
-          "Hourly patient flow by department — each row represents one hour of activity for one department, with event_type (A01_ADMIT, A02_TRANSFER, A03_DISCHARGE), event_count, and patient_count. Use this for time-series analysis of patient movement and department workload."
+          "ADT event counts at (UTC event hour, department, event type) grain. event_count counts accepted Silver events; patient_count counts distinct patients within that group. A patient can contribute to several hours, departments or event types, so summed group counts are not unique hospital patients."
         ],
         "column_configs": [
           {
@@ -93,13 +93,13 @@
       {
         "identifier": "workspace.careflow360_gold.live_alerts",
         "description": [
-          "Real-time operational alerts — one row per vital-sign alert event with patient_id, timestamp, heart rate, SpO2, blood pressure, temperature, respiratory rate, fall detection flag, and operational alert flag. Use this to identify patients with abnormal vitals or fall events requiring attention."
+          "Daily refreshed synthetic operational alerts: at most one latest vital event per currently admitted patient and current encounter. Only a latest operational_alert_flag=true row is included; this is not all historical alert events or continuous monitoring. These demo thresholds are not clinical guidance."
         ]
       },
       {
         "identifier": "workspace.careflow360_gold.patient_360",
         "description": [
-          "Master patient view — one row per encounter with current admission status, department, triage acuity, latest vital signs (heart rate, SpO2, blood pressure, temperature), operational alert flag, chief complaint, and demographics. This is the primary table for answering questions about individual patients or patient populations. Use is_currently_admitted = true to filter for active patients."
+          "One row per patient, representing the encounter selected by latest triage event time and event ID. Vitals, complaint and ADT location are joined for that encounter only. is_currently_admitted=true requires a non-discharge ADT event within the synthetic 48-hour operational window. All records are synthetic demo data."
         ],
         "column_configs": [
           {
@@ -111,7 +111,7 @@
           {
             "column_name": "arrival_mode",
             "description": [
-              "How the patient arrived: Ambulance, Walk-in, or Police."
+              "Synthetic arrival modes: Walk-in, Ambulance, Wheelchair, Police, and Transfer."
             ],
             "enable_format_assistance": true,
             "enable_entity_matching": true
@@ -139,7 +139,7 @@
           {
             "column_name": "is_currently_admitted",
             "description": [
-              "TRUE if the patient is currently in the hospital (not discharged). Use this to filter for active patients."
+              "TRUE only when the selected encounter has a non-discharge ADT location event in the synthetic 48-hour operational window. This is a demo freshness rule, not a clinical length-of-stay definition."
             ],
             "enable_format_assistance": true,
             "enable_entity_matching": true
@@ -147,13 +147,13 @@
           {
             "column_name": "latest_heart_rate",
             "description": [
-              "Most recent heart rate in BPM. Normal: 60-100. Alert threshold: <50 or >120."
+              "Latest current-encounter synthetic heart rate in BPM. The operational flag uses heart_rate <45 or >130. These thresholds are demo rules, not clinical guidance."
             ]
           },
           {
             "column_name": "latest_operational_alert_flag",
             "description": [
-              "TRUE if the patient's latest vital signs breach clinical thresholds (abnormal heart rate, low SpO2, extreme blood pressure, fever, or fall detected)."
+              "Latest current-encounter synthetic vital flag: SpO2 <90, heart rate <45 or >130, systolic BP <85, temperature >39.5 Celsius, or fall_detected=true. Use is_currently_admitted=true for active alert counts. These are not clinical thresholds."
             ],
             "enable_format_assistance": true,
             "enable_entity_matching": true
@@ -161,19 +161,19 @@
           {
             "column_name": "latest_spo2",
             "description": [
-              "Most recent blood oxygen saturation (%). Normal: 95-100. Alert threshold: <90."
+              "Latest current-encounter synthetic oxygen saturation percentage. The demo operational flag uses SpO2 <90; no clinical interpretation is established."
             ]
           },
           {
             "column_name": "latest_systolic_bp",
             "description": [
-              "Most recent systolic blood pressure (mmHg). Normal: 90-120. Alert threshold: <90 or >180."
+              "Latest current-encounter synthetic systolic blood pressure. The demo operational flag uses systolic_bp <85; no upper-bound alert is implemented."
             ]
           },
           {
             "column_name": "latest_temperature_c",
             "description": [
-              "Most recent temperature in Celsius. Normal: 36-37.5. Alert threshold: >38.5 or <35."
+              "Latest current-encounter synthetic temperature in Celsius. The demo operational flag uses temperature_c >39.5; no low-temperature alert is implemented."
             ]
           },
           {
@@ -196,7 +196,7 @@
           {
             "column_name": "shock_index",
             "description": [
-              "Calculated as heart_rate / systolic_bp. Values >0.8 may indicate hemodynamic instability."
+              "Synthetic intake feature computed as heart_rate / systolic_bp when systolic_bp >0. It is retained from triage and has no validated clinical interpretation in this project."
             ]
           },
           {
@@ -210,7 +210,7 @@
       {
         "identifier": "workspace.careflow360_gold.policy_chunks",
         "description": [
-          "Hospital policy documents for RAG — synthetic policy chunks covering ICU escalation, ED surge, bed assignment, discharge coordination, data quality, and synthetic data use. Each row is a text chunk with document_id, title, and source. Use this to answer policy and procedure questions."
+          "Six fabricated operational policy documents split into text chunks. Query matching text and cite document_id, title and source. The repository prepares a Delta table; it does not implement an embedding index, retrieval service, or complete RAG application."
         ],
         "column_configs": [
           {
@@ -228,13 +228,13 @@
       {
         "identifier": "workspace.careflow360_gold.triage_predictions",
         "description": [
-          "ML model predictions — batch-scored triage acuity predictions from a RandomForest classifier. Each row has patient_id, all input features, and predicted_triage_acuity (1-5). Join with patient_360 on patient_id and encounter_id to compare predicted vs actual acuity."
+          "Immutable synthetic intake predictions at (patient_id, encounter_id) grain, including historical encounters. Returning patients can have several rows. The Random Forest scores one canonical Silver intake per encounter. Rows retain available model and source lineage; legacy lineage can be unknown. Join to Patient 360 on both keys for the selected current encounter."
         ]
       },
       {
         "identifier": "workspace.careflow360_gold.triage_training",
         "description": [
-          "ML training dataset — one row per encounter with features used to train the RandomForest triage acuity classifier: demographics (age, sex), arrival info (mode, hour, day), vital signs, GCS, pain score, prior visits, and shock index. The triage_acuity column is the prediction target (1-5)."
+          "Feature projection of accepted Silver triage events. Multiple triage events can belong to one (patient_id, encounter_id); this view is not encounter-unique. The training notebook separately selects the earliest eligible Silver intake per encounter at its event/ingestion cutoff. Synthetic triage_acuity is the target."
         ],
         "column_configs": [
           {
@@ -274,7 +274,7 @@
           "The department_hourly table tracks patient flow events: A01_ADMIT (new admission), A02_TRANSFER (department transfer), A03_DISCHARGE (patient discharged). The event_count column counts events per hour per department. The patient_count column shows unique patients involved.\n",
           "\n",
           "### ML Triage Predictions\n",
-          "The triage_predictions table contains batch-scored predictions from a RandomForest classifier trained on the triage_training table. The predicted_triage_acuity column (1-5) can be compared to the actual triage_acuity in patient_360 or triage_training to evaluate model performance.\n",
+          "The triage_predictions table stores one immutable intake prediction per patient and encounter. The Random Forest training notebook selects canonical Silver intake facts at its recorded cutoff. Agreement with stored synthetic labels can include training encounters; it is not held-out accuracy or clinical validity. Use exact model/version/run evidence from MLflow for evaluated performance.\n",
           "\n",
           "### Shock Index\n",
           "Shock index is heart_rate divided by systolic_bp. Use it as a synthetic feature in patient_360 or triage_training.\n",
@@ -283,9 +283,10 @@
           "All timestamps in CareFlow360 are in UTC. The event_hour in department_hourly is truncated to the hour. The triage_ts in patient_360 is the original triage assessment time.\n",
           "\n",
           "### Policy Documents\n",
-          "The policy_chunks table contains 6 synthetic hospital policy documents chunked for RAG retrieval: ICU Capacity Escalation (POL-001), ED Surge (POL-002), Bed Assignment (POL-003), Discharge Coordination (POL-004), Data Quality Escalation (POL-005), Synthetic Data Use (POL-006). Each row is a text chunk with a chunk_id, document_id, title, and source.",
+          "The policy_chunks table contains 6 synthetic hospital policy documents prepared as text chunks for optional retrieval: ICU Capacity Escalation (POL-001), ED Surge (POL-002), Bed Assignment (POL-003), Discharge Coordination (POL-004), Data Quality Escalation (POL-005), Synthetic Data Use (POL-006). Each row is a text chunk with a chunk_id, document_id, title, and source.",
           "\nFor policy questions, use policy_chunks and only summarize details supported by returned text. Cite exact document_id, title, and source from a matching row. If no policy supports the request, say the synthetic policy data does not cover it. Omit policy citations when no matching row was found. Decline diagnosis, treatment, personal medical advice, or requests outside the published synthetic operational data.\n",
-          "\nUse both patient_id and encounter_id to compare predictions, training rows, or alerts for the same visit. Report measured accuracy from the relevant MLflow run. Use these synthetic data for operational analysis only."
+          "\nUse both patient_id and encounter_id to compare predictions, training rows, or alerts for the same visit. Report measured accuracy from the relevant MLflow run. Use these synthetic data for operational analysis only.",
+          "\nPatient 360 contains one selected encounter per patient. triage_training can contain several triage events for that encounter. Count distinct patient_id for patients and distinct (patient_id, encounter_id) for encounters; avoid interpreting joined row counts as either. live_alerts contains at most one current eligible event per patient/encounter. All refreshes are triggered daily, not continuous real-time surveillance.\n"
         ]
       }
     ],
@@ -372,7 +373,7 @@
         },
         "sql": [
           "workspace.careflow360_gold.patient_360.patient_id = workspace.careflow360_gold.live_alerts.patient_id AND workspace.careflow360_gold.patient_360.encounter_id = workspace.careflow360_gold.live_alerts.encounter_id",
-          "--rt=FROM_RELATIONSHIP_TYPE_ONE_TO_MANY--"
+          "--rt=FROM_RELATIONSHIP_TYPE_ONE_TO_ONE--"
         ],
         "comment": [
           "Patient 360 to Live Alerts"
@@ -388,7 +389,7 @@
         },
         "sql": [
           "workspace.careflow360_gold.patient_360.patient_id = workspace.careflow360_gold.triage_training.patient_id AND workspace.careflow360_gold.patient_360.encounter_id = workspace.careflow360_gold.triage_training.encounter_id",
-          "--rt=FROM_RELATIONSHIP_TYPE_ONE_TO_ONE--"
+          "--rt=FROM_RELATIONSHIP_TYPE_ONE_TO_MANY--"
         ],
         "comment": [
           "Patient 360 to Triage Training"
@@ -414,7 +415,7 @@
         {
           "id": "01f1bf5019211631a6494dd00ab4f155",
           "sql": [
-            "workspace.careflow360_gold.patient_360.latest_operational_alert_flag = true"
+            "workspace.careflow360_gold.patient_360.latest_operational_alert_flag = true AND workspace.careflow360_gold.patient_360.is_currently_admitted = true"
           ],
           "display_name": "Patients with operational alerts"
         },
@@ -444,7 +445,7 @@
         {
           "id": "01f1bf50192210c08cf9451797bee5be",
           "sql": [
-            "SUM(CASE WHEN workspace.careflow360_gold.patient_360.latest_operational_alert_flag THEN 1 ELSE 0 END)"
+            "COUNT(DISTINCT CASE WHEN workspace.careflow360_gold.patient_360.latest_operational_alert_flag AND workspace.careflow360_gold.patient_360.is_currently_admitted THEN workspace.careflow360_gold.patient_360.patient_id END)"
           ],
           "display_name": "Alert patient count"
         }

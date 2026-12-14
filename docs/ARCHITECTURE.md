@@ -1,55 +1,76 @@
-# CareFlow360 Architecture
+# CareFlow360 architecture
 
-## Logical architecture
+CareFlow360 is a synthetic operations demonstration. Its source implements a daily triggered data refresh and batch inference. This page describes source behavior; current workspace deployment must be checked separately.
 
-```text
-Synthetic event generator
-        |
-        v
-Unity Catalog managed volume
-        |
-        v
-Auto Loader / Lakeflow
-        |
-  +-----+-------+-------------+
-  |             |             |
-Bronze ADT   Bronze Triage  Bronze Vitals ...
-  |             |             |
-  +-------------+-------------+
-                |
-                v
-              SILVER
-  dedupe / quality / enrichment / watermarks
-                |
-                +--> AUTO CDC -> SCD2 patient location history
-                |
-                v
-               GOLD
-  Patient 360 / command center / alerts / ML features
-       |                     |
-       v                     v
-    AI/BI                  MLflow (bootstrap / Sunday candidate)
- capacity / journeys          | exact verified Champion
-                              v
-                     daily intake + vital history
-                              |
-                       feature shift / agreement
+## Source to consumption
+
+```mermaid
+flowchart TD
+    G["Run-scoped synthetic generator"] --> L["Immutable landing files and manifest"]
+    L --> B["Four Bronze Auto Loader streams"]
+    B --> S["Four accepted Silver streams"]
+    B --> Q["Triage quarantine and rejection evidence"]
+    S --> H["Checkpoint-owned AUTO CDC history"]
+    B --> P["Five Gold materialized views"]
+    S --> P
+    S --> M["Canonical intake and MLflow model lifecycle"]
+    B --> M
+    P --> V["Presentation views and occupancy ledgers"]
+    M --> R["Intake and vital-event prediction history"]
+    V --> C["Dashboard, optional Genie and app"]
+    R --> C
+    D["Six fabricated policy documents"] --> K["Stable Delta policy chunks"]
+    K --> C
 ```
 
-## Deployed schemas and manual demo
+Bronze receives explicit event schemas, not an unrestricted copy of every input field. Required identity/timestamp failures are dropped by expectations; immutable source files and pipeline expectation metrics remain necessary recovery evidence. Silver keeps accepted events plus two rejection datasets. Gold reconciles operational ADT state using retained Bronze and accepted Silver semantics so late operational events can be considered without changing legacy streaming checkpoints.
 
-The scheduled deployment uses `workspace.careflow360` for the landing volume and pipeline datasets, with separate `careflow360_bronze`, `careflow360_silver` and `careflow360_gold` presentation schemas. The optional manual quickstart uses one isolated schema (`careflow360_dev`) with layer prefixes. The Streamlit app is available as source for an optional separate deployment. See the [workspace runbook](DATABRICKS_WORKSPACE_SYNC.md).
+The trainer uses canonical historical Silver intake facts with event-time and ingestion-time cutoffs. It does not train directly from the latest Patient 360 snapshot. Vital-revision scoring also reads retained Bronze events and stops when the same event identity has conflicting payloads. Policy preparation is a separate input; no vector retrieval/generation service connects those chunks to an application in the repository.
 
-## Streaming model
+## Storage and ownership
 
-Synthetic generation only. `01_generate_sample_data.py` produces many small JSON files under Unity Catalog Volumes. Auto Loader treats them as an incrementally arriving source. This lets you demonstrate event-time processing, watermarks, deduplication, streaming tables and a daily triggered Lakeflow refresh without requiring a paid Kafka/Event Hubs infrastructure.
+| Location in the bound `ci` target | Ownership and purpose |
+| --- | --- |
+| `workspace.careflow360.landing` | Volume containing generated files, staging and immutable run evidence |
+| `workspace.careflow360` | Sixteen pipeline datasets: nine streaming tables and seven materialized views |
+| `workspace.careflow360_bronze` | Four presentation views |
+| `workspace.careflow360_silver` | Seven presentation views, including deterministic location intervals and rejection evidence |
+| `workspace.careflow360_gold` | Twelve views and seven notebook-managed physical tables |
+| Configured MLflow experiment and Gold model | Training/release runs, model artifacts, registered versions and `Champion` alias |
 
-In a production hospital, the replay layer would be replaced by approved source integrations such as HL7/FHIR interfaces, device gateways, CDC feeds or cloud event buses.
+Notebook 03 declares 20 views (4 Bronze, 7 Silver, 9 Gold); notebook 04 adds three monitoring views. Model-dependent views require prediction tables to exist. The [data dictionary](DATA_DICTIONARY.md) lists identities and grains. These are definition counts, not a live catalog inventory.
 
-## CDC / SCD2
+`dev` and `free` use isolated schemas, workspace roots and experiment names and remain paused. The manual [quickstart](../QUICKSTART.md) uses one separate unified schema. Resource creation still needs quota and deployment approval; schema isolation alone does not provide additional Free Edition pipeline capacity.
 
-`silver_adt` is the event stream. `silver_patient_location_history` uses `dp.create_auto_cdc_flow(... stored_as_scd_type="2")` keyed by patient and encounter, ordered by event timestamp. This maintains the legacy streaming history without changing its checkpoint compatibility. The Silver presentation location-history view reads valid Silver ADT events in deterministic timestamp, event-type precedence, and event-ID order. It preserves the existing timestamp endpoint columns and consumer view identity. At identical times, earlier events may have equal start and end timestamps; the final ordered event remains open.
+## Workflow and publication
 
-## Security boundary
+The existing bound job `484367296292508` declares seven tasks at 02:00 UTC: generate → incremental pipeline refresh → views → model and policy tasks in parallel → validate → maintenance. The pipeline ID is `dde7c33b-8715-4666-8f6b-ad2af0848966`. Source configuration limits the job to one concurrent run.
 
-This repository contains no real PHI. Do not use Free Edition for real protected health information. Production healthcare deployments require organization-specific security, privacy, access-control, networking, audit, contractual and regulatory controls.
+The generator publishes only verified staged files and commits its manifest last. Validation checks the expected run, event identities and aggregate counts. Individual Delta writes are transactional, but all pipeline/view/model outputs are **not one atomic cross-table publication**. Consumers must inspect job/update success and freshness; a failed downstream task can leave already-written upstream results visible. Repair the failed task with its original run evidence, then revalidate the whole affected consumer path.
+
+## Streaming, CDC and recovery
+
+The production-compatible path retains event-ID deduplication and existing checkpoints. Its one-day watermark does not bound event-ID-only state. A separately configured `isolated_v2` candidate uses a fresh state namespace and bounded deduplication; moving existing streams requires explicit migration approval, replay comparison and consumer checks. No checkpoint deletion, relocation or full refresh is part of routine repair.
+
+`silver_patient_location_history` is the legacy AUTO CDC SCD2 streaming table. The public Silver location-history view independently orders valid ADT events by timestamp, event-type precedence and event ID; it exposes deterministic start/end timestamps while preserving the view identity. At a tied timestamp an earlier interval may have zero duration; the final ordered transition remains open. Gold's reconciled current location and this historical view serve different questions.
+
+The [recovery runbook](REPLAY_RECOVERY.md) covers immutable manifests, unknown staging, lost acknowledgements, stream-state migration and maintenance gates. Historical prediction rows and unknown legacy lineage are retained rather than rewritten.
+
+## Failure boundaries
+
+| Failure | Required behavior and recovery |
+| --- | --- |
+| Partial generator publication | Reuse verified original staging and run ID; never create a different population under the same ID |
+| Invalid retained Bronze event | Investigate quarantine/rejection evidence and landing source; correct through an approved replay |
+| Pipeline failure | Inspect failed update and checkpoint state; repair normal incremental processing |
+| Insufficient model class support | Preserve the gate; gather additional generated cohorts before bootstrap/retraining |
+| Artifact or promotion mismatch | Stop release, retain the previous approved alias, investigate release evidence |
+| Historical scoring backlog | Drain bounded batches from eligible intake/vital history and report deferred counts |
+| Failed validation | Do not call the run accepted; repair affected outputs and rerun reconciliation |
+| Unsafe maintenance evidence | Skip retention cleanup; preserve data and checkpoints |
+
+## Security and deployment boundary
+
+Only synthetic or explicitly approved public data is in scope. Repository configuration and schema tags express intended organization; they do not prove live least privilege. The dashboard is an independently managed workspace asset, Genie updates require its existing identity/ETag, and the optional app has a separate resource bundle and service principal. Do not change live credentials, grants, sharing or bindings during a source review.
+
+No clinical validity, real-time monitoring guarantee, exactly-once end-to-end guarantee, availability SLA or production readiness is inferred from this architecture. See [deployment safety](../DEPLOYMENT_SAFETY_CHECKLIST.md) for outstanding runtime checks.

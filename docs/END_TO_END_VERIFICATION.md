@@ -1,12 +1,14 @@
 # CareFlow360 end-to-end verification and output acceptance criteria
 
+> **Current audit boundary (December 14, 2026):** [VALIDATION_REPORT.md](../VALIDATION_REPORT.md) records the independently executed local checks. Dated native results below are historical records, not new workspace verification. Running the live procedures requires explicit runtime/deployment approval and authorized access.
+
 This page distinguishes **offline source checks** from **actual Databricks workspace execution**. A passing GitHub workflow must never be described as an executed Lakeflow pipeline.
 
 ## System-under-test
 
 - Seven-task source bundle graph. Generate events → refresh Lakeflow → create presentation views → (create policy docs + train triage model) → validate → maintain Delta tables.
 - One serverless Lakeflow ETL pipeline; Bronze, Silver, and Gold.
-- Physical outputs in the Gold presentation schema include `triage_predictions`, `policy_chunks`, and `chief_complaint_categories`. The seven Gold presentation views include `triage_model_quality` for historical agreement and `triage_predictions_current` for current encounters.
+- Physical outputs in the Gold presentation schema include `triage_predictions`, `policy_chunks`, and `chief_complaint_categories`. The twelve Gold presentation/monitoring views include `triage_model_quality` for historical agreement and `triage_predictions_current` for current encounters.
 - Scheduled source DAB job: **02:00 UTC**, `max_concurrent_runs: 1`, triggered refresh (not continuous streaming).
 - **Insert-new-patients contract:** `01_generate_sample_data.py` uses a distinct `{{job.run_id}}` per job execution. Patient 360 is a **Lakeflow materialized view**, not a manually merged Delta table: it gains one row per new `patient_id` when the pipeline refreshes, while still showing the latest state for existing patients.
 - **Predictions contract.** The scorer inserts previously unscored `(patient_id, encounter_id)` pairs with a Delta MERGE and preserves historical matches. Verify both pair uniqueness and current-encounter coverage.
@@ -27,10 +29,10 @@ Required test categories:
 2. Source integrity: the single `src/` tree is the canonical source; the former root/package mirror check was retired when the duplicate Free Edition copy was removed (2026-11-03).
 3. Generator outputs: 2 append runs of 50 synthetic patients give 100 distinct triage/patient identifiers, matching chief-complaint counts, admissible acuities, expected ADT types, valid vitals, historical timestamps, and separate manifests.
 4. Generator safety. Reset fails, prepared replays publish missing files after checksum verification, and committed retries recover task values. A 1,200-patient, 20-batch replay produces no future-dated ADT events. See the [recovery runbook](REPLAY_RECOVERY.md).
-5. Presentation views: expected 19 views target the correct pipeline source names, with invalid Unity Catalog identifiers rejected.
-6. Gold pipeline graph: all table dependencies exist; exactly 15 declared datasets including CDC SCD Type 2.
+5. Presentation views: 20 views from notebook 03, plus three model-monitoring views, target the correct pipeline source names, with invalid Unity Catalog identifiers rejected.
+6. Gold pipeline graph: all table dependencies exist; exactly 16 declared datasets including CDC SCD Type 2.
 7. Policy documents: only fabricated synthetic policy chunks with unique IDs; first creation uses an explicit Delta write and subsequent refreshes MERGE only new/changed chunks, preserving the Delta table's identity and Change Data Feed history.
-8. Model algorithm: feature schema and hyperparameters match the notebook; a local scikit-learn model fits and emits valid 1–5 predictions; **GroupShuffleSplit holds out whole patient IDs** with no train/test overlap; a stable-hash, capped sample prevents unbounded pandas collection; logging includes a dummy-classifier baseline and balanced accuracy; only newly unscored current patients are collected. This does not test the Databricks MLflow registry.
+8. Model algorithm: feature schema and hyperparameters match the notebook; a local scikit-learn model fits and emits valid 1–5 predictions; **GroupShuffleSplit holds out whole patient IDs** with no train/test overlap; a stable-hash, capped sample prevents unbounded pandas collection; logging includes a dummy-classifier baseline and balanced accuracy; eligible historical intake/revision work is collected in bounded batches with priority for the current replay. This does not test the Databricks MLflow registry.
 9. Job and outputs. Check seven task keys, unique run IDs, manifest counts across all four streams in Bronze and Silver and for new Gold patients and predictions, correct dependencies, daily 02:00 UTC schedule, single-run concurrency, and incremental refresh.
 
 **Not proven by CI:** actual Databricks SQL parsing and output values for every query; Auto Loader checkpoint behavior; live CDC/SCD2 history; MLflow registration and Champion alias; permissions; production job scheduling; dashboard visual rendering; account compute quota.
@@ -55,7 +57,7 @@ WHERE p.latest_vital_ts IS NOT NULL
 
 ## Required live Databricks output test — existing resources only
 
-The current bound `ci` job `484367296292508` has seven tasks. Its scheduled run `944276009678458` started on December 10, 2026 at 02:00 UTC and completed successfully.
+The source-bound `ci` job `484367296292508` declares seven tasks. Historical documentation records that scheduled run `944276009678458` started on December 10, 2026 at 02:00 UTC and completed successfully.
 
 ### Job history check (2026-11-03)
 The November 3 check of `system.lakeflow.job_run_timeline` observed successful recent scheduled and manual runs in the six-task deployment. For historical missing dates and rollout recovery, see the [workspace runbook](DATABRICKS_WORKSPACE_SYNC.md).
@@ -89,9 +91,9 @@ Record these results and the exact UTC query time.
 1. In a test Git folder, run the source `01_generate_sample_data.py` with `num_patients=50`, `num_batches=2`, `reset_events=false`, and a **new unique** `run_id`.
 2. Verify its per-run JSON manifest and the expected Bronze JSON event file counts.
 3. Run **the existing** serverless pipeline with an incremental refresh, **not full refresh**.
-4. Run `03_create_views.py`, `05_create_policy_docs.py`, `04_train_triage_model.py` with `schema=careflow360_gold`, then `06_validate.py` with `schema=careflow360`, `landing_volume=landing`, `layout=split`, `max_snapshot_age_hours=36`, `expected_run_id=<exact generated run_id>`, and `expected_new_patients=50`. Validation reads the immutable manifest and checks its event counts for **all four streams in Bronze and Silver**, plus **50 distinct run-scoped patients in Gold Patient 360 and predictions**.
+4. Run `03_create_views.py` with explicit catalog/pipeline/presentation schemas, and `05_create_policy_docs.py` with the Gold schema and `policy_table_name=policy_chunks`. Run `04_train_triage_model.py` with `schema=careflow360_gold`, `pipeline_schema=careflow360`, `replay_run_id=<exact run_id>` and the SHA-256 of its exact reviewed Git notebook blob as `model_code_revision`; keep its declared pinned environment. Then run `06_validate.py` with `schema=careflow360`, `landing_volume=landing`, `layout=split`, `max_snapshot_age_hours=36`, `expected_run_id=<exact generated run_id>`, and `expected_new_patients=50`. Validation reads the immutable manifest and checks its event counts for **all four streams in Bronze and Silver**, plus **50 distinct run-scoped patients in Gold Patient 360 and predictions**.
 5. Rerun the baseline queries and verify new distinct Patient 360 records increased by 50 if all 50 new patients pass pipeline quality checks; if not, inspect quarantines and data-quality metrics.
-6. Check that the Gold snapshot advances. The predictions history grows by one row for each newly scored current encounter. Check current coverage independently of the total history count.
+6. Check that the Gold snapshot advances. The predictions history grows by one row for each newly scored eligible historical or current encounter. Check current coverage independently of the total history count.
 
 ### Post-run query acceptance checks
 
@@ -105,7 +107,8 @@ FROM workspace.careflow360_gold.patient_360 p
 LEFT ANTI JOIN workspace.careflow360_gold.triage_predictions t
   ON p.patient_id = t.patient_id AND p.encounter_id = t.encounter_id;
 
-SELECT COUNT(*) AS training_encounter_rows,
+SELECT COUNT(*) AS training_event_rows,
+       COUNT(DISTINCT STRUCT(patient_id, encounter_id)) AS training_encounters,
        COUNT(DISTINCT patient_id) AS historical_patients
 FROM workspace.careflow360_gold.triage_training;
 
@@ -129,7 +132,7 @@ Expected values are zero invalid labels, equality between scored rows and distin
 
 - Confirm the existing job remains unpaused, is scheduled daily at `0 0 2 * * ?` UTC, and its next two scheduled occurrences actually complete. Historical gaps on October 23–26 and October 31, 2026 were observed previously; their cause was not established.
 - Confirm all job tasks and the pipeline refresh report success for each scheduled run, **and** the newest source data timestamp advances.
-- Check the AI/BI dashboard's **separate** dataset refresh schedule. Schedule after the job (for example 02:30 UTC) without duplicating schedules.
+- Inspect the AI/BI dashboard's **separate** dataset refresh schedule and freshness. Propose any required timing change for approval; verification does not authorize changing it.
 - Open the published Hospital Operations dashboard and check visible panels against current SQL results. The Lakeview API check confirms publication, while rendering and KPI accuracy require a workspace review.
 - Check snapshot freshness and daily coverage through the Gold outputs and Jobs run history.
 - Report timestamps in UTC and identify daily batch analytics as **daily refreshed**, not real-time telemetry.

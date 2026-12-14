@@ -1,5 +1,7 @@
 # CareFlow360 — Free Edition source and notebook audit
 
+> This page preserves the November 1 review and later notes; its historical counts and runtime statements are not the December 14 audit inventory. Current source declares 11 operational/optional notebooks, 16 pipeline datasets, 23 views and seven physical Gold tables. See [FULL_REPOSITORY_AUDIT.md](../FULL_REPOSITORY_AUDIT.md).
+
 **Reviewed: November 1, 2026.** Target: Databricks Free Edition; synthetic/public data only. This is **not** a clinical application.
 
 ## Coverage and verification scope
@@ -56,7 +58,7 @@ Offline CI runs:
     python tests/static_validate.py
     python -m unittest discover -s tests -p 'test_*.py' -v
 
-**Remaining live acceptance:** Read the [deployment-safe workspace sync plan](DATABRICKS_WORKSPACE_SYNC.md) and [runtime verification checklist](END_TO_END_VERIFICATION.md). Pull updated GitHub main into the *existing* Databricks Git folder; run the in-place upgrade helper in dry-run; verify checkpoint compatibility and run counts; then run any explicitly authorized job update. GitHub CI alone does not deploy code, prove MLflow model registration or confirm production runtime reliability.
+**Remaining live acceptance:** Read the [deployment-safe workspace sync plan](DATABRICKS_WORKSPACE_SYNC.md) and [runtime verification checklist](END_TO_END_VERIFICATION.md). For the already-bound `ci` deployment, inspect the existing bundle plan and exact source revision; verify checkpoint compatibility and run counts, then perform only an explicitly authorized deployment. The legacy in-place helper is for the older unbundled job shape and requires the model Git-blob digest; do not apply it over bundle ownership. GitHub CI alone does not deploy code, prove MLflow model registration or confirm production runtime reliability.
 
 ### December source hardening (not live acceptance)
 

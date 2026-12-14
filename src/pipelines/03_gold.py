@@ -174,10 +174,12 @@ def gold_patient_360():
 def gold_hospital_command_center():
     p = spark.read.table("gold_patient_360")
     return p.agg(
-        F.sum(F.col("is_currently_admitted").cast("int")).alias("active_patients"),
-        F.sum(((F.col("current_department") == "Emergency") & F.col("is_currently_admitted")).cast("int")).alias("ed_patients"),
-        F.sum(((F.col("current_department") == "ICU") & F.col("is_currently_admitted")).cast("int")).alias("icu_patients"),
-        F.sum((F.col("latest_operational_alert_flag") & F.col("is_currently_admitted")).cast("int")).alias("operational_alert_patients"),
+        # A count of matching patients is zero for an empty census. Keep the
+        # average below NULL when no admitted patient's acuity is observed.
+        F.count(F.when(F.col("is_currently_admitted"), 1)).alias("active_patients"),
+        F.count(F.when((F.col("current_department") == "Emergency") & F.col("is_currently_admitted"), 1)).alias("ed_patients"),
+        F.count(F.when((F.col("current_department") == "ICU") & F.col("is_currently_admitted"), 1)).alias("icu_patients"),
+        F.count(F.when(F.col("latest_operational_alert_flag") & F.col("is_currently_admitted"), 1)).alias("operational_alert_patients"),
         F.avg(F.when(F.col("is_currently_admitted"), F.col("triage_acuity"))).alias("avg_triage_acuity_active"),
     ).withColumn("snapshot_ts", F.current_timestamp())
 

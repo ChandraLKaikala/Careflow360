@@ -6,6 +6,7 @@ import ast
 import copy
 import pathlib
 import posixpath
+import re
 import types
 import unittest
 
@@ -18,7 +19,7 @@ def load_helper_function(name):
     tree = ast.parse(HELPER.read_text(encoding="utf-8"))
     target = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name)
     global_vars = {
-        "copy": copy, "posixpath": posixpath, "PIPELINE_ID": PIPELINE_ID,
+        "copy": copy, "posixpath": posixpath, "re": re, "PIPELINE_ID": PIPELINE_ID,
         "JOB_NAME": "CareFlow360 Daily Incremental Pipeline",
         "CRON": "0 0 2 * * ?",
         "SCHEMA": "careflow360",
@@ -70,7 +71,7 @@ class LiveJobUpgradePlanTests(unittest.TestCase):
     def test_4_to_7_tasks_preserve_pipeline_schedule_inputs_and_idempotency(self):
         planner = load_helper_function("make_plan")
         original = old_tasks()
-        plan = planner(original, paths())
+        plan = planner(original, paths(), "a" * 64)
         self.assertEqual(len(original), 4)
         self.assertEqual(original[1]["pipeline_task"]["full_refresh"], True,
                          "The pure planner must not mutate existing settings")
@@ -114,22 +115,22 @@ class LiveJobUpgradePlanTests(unittest.TestCase):
                          {"catalog": "workspace", "pipeline_schema": "careflow360",
                           "gold_schema": "careflow360_gold"})
         self.assertEqual(plan[-1]["task_key"], "maintenance")
-        self.assertEqual(planner(plan, paths()), plan, "Rerunning the upgrade must not add tasks")
+        self.assertEqual(planner(plan, paths(), "a" * 64), plan, "Rerunning the upgrade must not add tasks")
 
     def test_unknown_tasks_or_different_pipeline_are_rejected(self):
         planner = load_helper_function("make_plan")
         foreign = old_tasks()
         foreign[1]["pipeline_task"]["pipeline_id"] = "another-pipeline-id"
         with self.assertRaisesRegex(RuntimeError, "Unexpected pipeline ID"):
-            planner(foreign, paths())
+            planner(foreign, paths(), "a" * 64)
         foreign = old_tasks()
         foreign[2]["task_key"] = "unknown_task"
         with self.assertRaisesRegex(RuntimeError, "Unexpected live task keys"):
-            planner(foreign, paths())
+            planner(foreign, paths(), "a" * 64)
         foreign = old_tasks()
         foreign[1]["depends_on"] = []
         with self.assertRaisesRegex(RuntimeError, "Unexpected pipeline task dependencies"):
-            planner(foreign, paths())
+            planner(foreign, paths(), "a" * 64)
 
     def test_schedule_and_job_identity_guard(self):
         guard = load_helper_function("check_job")
@@ -195,7 +196,7 @@ class LiveJobUpgradePlanTests(unittest.TestCase):
         self.assertNotIn("client.jobs.reset(", source)
         self.assertNotIn("client.jobs.delete(", source)
         self.assertIn("save_backup(client, current.settings)", source)
-        self.assertIn("checked_notebooks(client, root)", source)
+        self.assertIn("checked_notebooks(client, root, model_code_revision)", source)
         self.assertIn("verify_pipeline_sources(client, root)", source)
         self.assertIn("client.jobs.list_runs(job_id=JOB_ID, active_only=True, limit=1)", source)
         self.assertIn('"expected_stream_counts_from_manifest"', source)
