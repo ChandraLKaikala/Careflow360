@@ -17,7 +17,7 @@ import sys
 from verify_bounded_state_candidate import (
     BOUND_JOB_ID, LEGACY_PIPELINE_ID, OUTPUTS, STREAMS, canonical_digest, column,
     identifier, latest_completed_update, read_query, read_receipt, table_identity,
-    validate_repeat,
+    output_snapshot, validate_repeat,
 )
 
 
@@ -106,11 +106,26 @@ def canonical_location_definition(source):
 
 
 def normalized_definition(sql):
-    # SQL keywords/identifiers are case-insensitive here; string literals are
-    # not. Keep literal whitespace, case and escaped quotes exactly intact.
-    parts = re.split(r"('(?:''|[^'])*')", sql.strip().rstrip(";"))
-    return "".join(part if index % 2 else re.sub(r"\s+", "", part.replace("`", "")).casefold()
-                   for index, part in enumerate(parts))
+    # Compare conservative lexical tokens, not concatenated characters. Removing
+    # all whitespace turns an alias such as `patient_ id` into `patient_id`.
+    # Preserve quoted-identifier contents, strings and comment boundaries;
+    # unfamiliar definitions require review rather than guessed equivalence.
+    pattern = r"\s+|--[^\r\n]*|/\*[\s\S]*?\*/|'(?:''|[^'])*'|`(?:``|[^`])*`|[A-Za-z_][A-Za-z0-9_$]*|\d+(?:\.\d+)?|<=>|<=|>=|<>|!=|\S"
+    result = []
+    for match in re.finditer(pattern, sql.strip().removesuffix(";")):
+        token = match.group()
+        if token.isspace():
+            continue
+        if token.startswith("'") or token.startswith(("--", "/*")):
+            result.append(("literal_or_comment", token))
+        elif token.startswith("`"):
+            name = token[1:-1].replace("``", "`")
+            kind = "word" if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_$]*", name) else "quoted_identifier"
+            result.append((kind, name.casefold()))
+        else:
+            kind = "word" if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_$]*", token) else "symbol"
+            result.append((kind, token.casefold()))
+    return tuple(result)
 
 
 def consumer_change(table, grants, destination, producer, current_producer, *, definition_factory=None):
@@ -149,7 +164,7 @@ def consumer_change(table, grants, destination, producer, current_producer, *, d
 def validate_plan(plan, *, now=None):
     """Verify a draft offline; this never authorizes or executes its DDL."""
     if (not isinstance(plan, dict) or type(plan.get("format_version")) is not int
-            or plan["format_version"] != 2 or plan.get("state") != "PREPARED_REQUIRES_LIVE_ACCEPTANCE"):
+            or plan["format_version"] != 3 or plan.get("state") != "PREPARED_REQUIRES_LIVE_ACCEPTANCE"):
         raise ValueError("Unsupported or executed cutover artifact")
     digest = plan.get("artifact_sha256")
     if (not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
@@ -173,7 +188,7 @@ def validate_plan(plan, *, now=None):
     if plan.get("job_id") != BOUND_JOB_ID:
         raise ValueError("Prepared artifact does not target the existing bound job")
     for field in ("candidate_pipeline_id", "candidate_update_id", "legacy_pipeline_id", "legacy_update_id",
-                  "source_versions", "source_table_ids"):
+                  "source_versions", "source_table_ids", "output_snapshots"):
         if plan.get(field) != second[field]:
             raise ValueError("Prepared artifact changed the verified resource or snapshot identity")
     gold_schema = identifier(plan.get("gold_schema", ""))
@@ -286,6 +301,8 @@ def main():
                               f"{name} LIMIT 1")
             if len(rows) != 1 or not rows[0] or str(rows[0][0]) != str(second["source_versions"][stream]):
                 raise ValueError("Bronze inputs changed after parity verification")
+        if output_snapshot(cli, lambda statement: read_query(cli, args.warehouse_id, statement), second) != second["output_snapshots"]:
+            raise ValueError("Compared output snapshots changed after parity verification")
         return {"legacy_update_id": legacy_update, "job_settings_sha256": canonical_digest(job["settings"]),
                 "presentation_binding": {"catalog": second["catalog"], "pipeline_schema": second["live_schema"],
                                          "silver_schema": second["live_silver_schema"], "gold_schema": args.gold_schema}}
@@ -321,7 +338,7 @@ def main():
         raise ValueError("Consumer identity, owner, grants, schema or definition changed during preparation")
     validate_repeat(first, second)
     plan = {
-        "format_version": 2, "prepared_at": datetime.now(timezone.utc).isoformat(),
+        "format_version": 3, "prepared_at": datetime.now(timezone.utc).isoformat(),
         "state": "PREPARED_REQUIRES_LIVE_ACCEPTANCE", "job_id": args.job_id,
         "candidate_pipeline_id": second["candidate_pipeline_id"],
         "candidate_update_id": second["candidate_update_id"],
@@ -330,12 +347,13 @@ def main():
         "bound_job_settings_sha256": frozen_inputs["job_settings_sha256"],
         "presentation_binding": frozen_inputs["presentation_binding"],
         "source_versions": second["source_versions"], "source_table_ids": second["source_table_ids"],
+        "output_snapshots": second["output_snapshots"],
         "gold_schema": args.gold_schema, "verifications": [first, second], "changes": changes,
         "rollback_order": [item["view"] for item in reversed(changes)],
         "requirements": [
             "Keep legacy producers, checkpoints and captured consumer identities throughout cutover and rollback.",
             "Keep all ingestion, pipeline updates and presentation refreshes idle during the multi-view switch.",
-            "Revalidate source snapshots, candidate update, view definitions, owner and grants immediately before execution.",
+            "Revalidate Bronze/output identities, stream Delta versions, owning pipeline updates, view definitions, owner and grants immediately before execution.",
             "Verify deployed Silver/Gold modules against the reviewed local source manifest; local hashes alone do not verify deployed code.",
             "Persist candidate refresh and consumer routing in the bound release before resuming scheduled writes.",
             "Compare view identity, owner, grants, schema and results after each ALTER VIEW; roll back on a failed check.",

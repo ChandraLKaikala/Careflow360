@@ -1,6 +1,15 @@
 # CareFlow360 remediation report
 
-**Remaining-work follow-up:** starting main `f073e067bdfd0fe45bd5bf4ea8627fcd9f2dc595`; source/test commit `990cc4444f32a87f45ce02a8e9c9c2c4dcd8dac8` on `audit/2026-12-14-careflow-bounded-state-safeguards`. The owner merged [PR174](https://github.com/ChandraLKaikala/Careflow360/pull/174) at 09:52:28 UTC on December 14. The audit agents did not merge or deploy. Observed main CI [49258832129](https://github.com/ChandraLKaikala/Careflow360/actions/runs/49258832129) succeeded with deployment skipped; it predates this follow-up. Existing audit results below are retained historical evidence. [Follow-up evidence](docs/audit/2026-12-14/bounded-state-followup.json) records exact new commands, source hashes and limits.
+**Current guard follow-up:** replayed source `52a800b1f671721ed9cafed8cb2a079aa7964eba` (identical tree to tested `91927b5a2fa50e816b1867cd09825c76f43a48e0`), from owner main `8ba507cf4bdb09b290d3fb9d0e816f44c3e81754` on `audit/2026-12-14-careflow-output-guards`. The narrow adversarial review corrected two additional, reproducible migration-tool defects, CF-010 and CF-011. [Evidence](docs/audit/2026-12-14/bounded-state-followup.json) records the failed probes, 29 passing targeted tests / 95 passing subtests, exact source hashes and preserved active configuration. [Independent review](docs/audit/2026-12-14/independent-guard-review.json) passed 19 cases / 82 subtests; those reruns are not added to the primary total. No new native, Spark, model or full-suite execution is claimed for this guard-only change. Current native migration remains **BLOCKED**. The owner merged [PR175](https://github.com/ChandraLKaikala/Careflow360/pull/175) at 12:31:10 UTC on December 14; the new branch preserves that merge and the earlier review branch. The audit agents did not merge or deploy. The owner push workflow and actual workspace state remain separate verification scopes.
+
+## Current migration-guard corrections
+
+| Finding | Before → corrected behavior | Scope |
+| --- | --- | --- |
+| CF-010 | Stable Bronze/pipeline identifiers could certify an output changed by direct DML or replacement → Format3 binds all 24 compared relations and checks nine stream Delta versions around comparison and preparation | Local receipt/CLI fixtures; no native data change |
+| CF-011 | `patient_ id` and quoted `patient_ id` collapsed to `patient_id` → Conservative token comparison preserves identifier, alias, string and comment boundaries | Exact Python guard plus generated SQL semantics; no live view altered |
+
+Candidate stream versions may advance during the required second equal-output update, but cannot regress or change identity/schema. Legacy versions remain fixed. Materialized views are bound to their UUID/type/owning pipeline and the existing update/specification fences; no materialized-view time-travel or history query is introduced. Old format1/2 receipts must be regenerated under current code. A checksum and local source digest remain integrity evidence, not a signature, writer lock or proof of deployed bytes.
 
 ## Remaining-work implementation
 
@@ -11,12 +20,12 @@
 | CF-009 consumer routing | Match the existing seven-task job, 02:00 UTC schedule, unchanged legacy pipeline and actual view notebook/base parameters/job overrides | Wrong/missing/ambiguous consumer routes fail before artifact output |
 | CF-009 reviewable inverse | Prepare twelve exact view changes, capture identity/owner/grants/schema and inverse SQL, exclusive private file, checksum and offline `--verify-plan` | Tampered apply/inverse/routes/inventory/stale artifacts rejected; no DDL executed |
 
-Six files changed in the source commit: the two existing scripts, two existing tests/fixtures and two new narrowly scoped tests. Active source, model, bundle, resource definitions and checkpoints remain byte-identical to starting main. The source fix does not change operator defaults or make multi-view DDL atomic. Format1 receipts must be regenerated under the new checks. A checksum detects unintended changes; it is not a signature or an authorization credential.
+At prior source `990cc444`, six files changed: the two existing scripts, two existing tests/fixtures and two new narrowly scoped tests. Active source, model, bundle, resource definitions and checkpoints remain byte-identical to starting main. The source fix does not change operator defaults or make multi-view DDL atomic. Current format3 requires regeneration of both format1 and format2 receipts. A checksum detects unintended changes; it is not a signature or an authorization credential.
 
 
-A separate reviewer read all six changed source/test files (1,713 current lines), reran 14 focused cases plus 57 subtests, and checked five additional negative cases. All passed; all reviewed hashes match the source commit. [Independent receipt](docs/audit/2026-12-14/independent-bounded-state-review.json). Native execution was outside that review.
+At prior source `990cc444`, a separate reviewer read all six changed source/test files (1,713 current lines), reran 14 focused cases plus 57 subtests, and checked five additional negative cases. All passed; all reviewed hashes match the source commit. [Independent receipt](docs/audit/2026-12-14/independent-bounded-state-review.json). Native execution was outside that review.
 
-**Corrected source/test commit:** `aa2077bd9a96d654e3258d09b91c0214af9c48ff` (tree `5d7a458ff1f49cd709fa6cf04b5d953a04e857e8`). Remote source-equivalent commit: `4b830945ed65c686113721f1980ffbb71576aaa8`, with the identical Git tree. Audit evidence/reports are a subsequent commit; runtime source hashes are unchanged.
+**Initial-audit source/test commit (historical):** `aa2077bd9a96d654e3258d09b91c0214af9c48ff` (tree `5d7a458ff1f49cd709fa6cf04b5d953a04e857e8`). Remote source-equivalent commit: `4b830945ed65c686113721f1980ffbb71576aaa8`, with the identical Git tree. That initial Git-tree mapping is historical; current migration-helper revisions are identified above.
 
 Baseline: `5f900465aec7085f9190d2de9eb5e2fb8b3dcc58` on `main`. Review branch: `audit/2026-12-14-careflow360`. All changes are repository-local; current workspace state was not modified.
 

@@ -92,6 +92,102 @@ def canonical_digest(value):
                                      ensure_ascii=False, allow_nan=False).encode()).hexdigest()
 
 
+def column_contract(table):
+    columns = table.get("columns") if isinstance(table, dict) else None
+    if not isinstance(columns, list) or not columns:
+        raise ValueError("Missing output column evidence")
+    result = []
+    for item in columns:
+        if not isinstance(item, dict):
+            raise ValueError("Invalid output column evidence")
+        name, kind = item.get("name"), item.get("type_text") or item.get("type_name")
+        if not isinstance(name, str) or not name or not isinstance(kind, str) or not kind:
+            raise ValueError("Invalid output column evidence")
+        result.append([name, kind])
+    if len({name.casefold() for name, _ in result}) != len(result):
+        raise ValueError("Ambiguous output column evidence")
+    return result
+
+
+def output_contract(reference):
+    """The compared relations, including the canonical history consumer."""
+    catalog = identifier(reference["catalog"])
+    result = {}
+    for schema, pipeline in ((reference["live_schema"], LEGACY_PIPELINE_ID),
+                             (reference["candidate_schema"], reference["candidate_pipeline_id"])):
+        for name in OUTPUTS:
+            kind = "STREAMING_TABLE" if name in {f"silver_{stream}" for stream in STREAMS} else "MATERIALIZED_VIEW"
+            result[f"{catalog}.{identifier(schema)}.{name}"] = (kind, pipeline)
+    result[f"{catalog}.{identifier(reference['candidate_schema'])}.silver_patient_location_history"] = (
+        "STREAMING_TABLE", reference["candidate_pipeline_id"])
+    result[f"{catalog}.{identifier(reference['live_silver_schema'])}.patient_location_history"] = ("VIEW", None)
+    return result
+
+
+def output_snapshot(cli, query, reference):
+    """Read output identities and stream versions without MV time travel.
+
+    UC streaming tables admit DML outside a pipeline update. Materialized views
+    do not: bind their owning pipeline plus the existing update/spec fences.
+    """
+    result = {}
+    for name, (kind, pipeline) in output_contract(reference).items():
+        table = cli("tables", "get", name)
+        if (not isinstance(table, dict) or table.get("full_name") != name
+                or table.get("table_type") != kind or not isinstance(table.get("table_id"), str)
+                or not UUID.fullmatch(table["table_id"])):
+            raise ValueError("Missing or replaced output relation identity/type")
+        item = {"table_id": table["table_id"], "table_type": kind,
+                "schema_sha256": canonical_digest(column_contract(table))}
+        if kind == "VIEW":
+            definition = table.get("view_definition")
+            if not isinstance(definition, str) or not definition.strip():
+                raise ValueError("Missing canonical history definition")
+            item["definition_sha256"] = canonical_digest(definition)
+        else:
+            if table.get("pipeline_id") != pipeline:
+                raise ValueError("Output is not owned by the verified pipeline")
+            item["pipeline_id"] = pipeline
+            if kind == "STREAMING_TABLE":
+                if str(table.get("data_source_format", "")).upper() != "DELTA":
+                    raise ValueError("Streaming output is not a Delta table")
+                rows = query(f"DESCRIBE HISTORY {name} LIMIT 1")
+                if len(rows) != 1 or not rows[0]:
+                    raise ValueError("Missing streaming output version")
+                item["version"] = checked_counts([rows[0][0]], ("version",))["version"]
+        result[name] = item
+    return result
+
+
+def validate_output_snapshots(receipt):
+    snapshots, expected = receipt.get("output_snapshots"), output_contract(receipt)
+    if not isinstance(snapshots, dict) or set(snapshots) != set(expected):
+        raise ValueError("Incomplete compared-output snapshot evidence; regenerate verification receipts")
+    identities = list(receipt["source_table_ids"].values())
+    for name, (kind, pipeline) in expected.items():
+        item = snapshots[name]
+        keys = {"table_id", "table_type", "schema_sha256"}
+        keys |= {"definition_sha256"} if kind == "VIEW" else {"pipeline_id"}
+        if kind == "STREAMING_TABLE":
+            keys.add("version")
+        if (not isinstance(item, dict) or set(item) != keys or item.get("table_type") != kind
+                or not isinstance(item.get("table_id"), str) or not UUID.fullmatch(item["table_id"])
+                or not isinstance(item.get("schema_sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", item["schema_sha256"])):
+            raise ValueError("Invalid compared-output identity or schema evidence")
+        identities.append(item["table_id"])
+        if kind == "VIEW":
+            if (not isinstance(item.get("definition_sha256"), str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", item["definition_sha256"])):
+                raise ValueError("Invalid canonical history definition evidence")
+        elif item.get("pipeline_id") != pipeline:
+            raise ValueError("Compared output belongs to a different pipeline")
+        if kind == "STREAMING_TABLE" and (type(item.get("version")) is not int or item["version"] < 0):
+            raise ValueError("Invalid streaming output version evidence")
+    if len(set(identities)) != len(identities):
+        raise ValueError("Aliased source/output object identities")
+
+
 def reviewed_source_manifest():
     """Identify local reviewed bytes; this does not authenticate deployed code."""
     root = Path(__file__).resolve().parents[1]
@@ -197,7 +293,7 @@ def checked_counts(values, names):
 def validate_receipt(receipt, *, now=None):
     """Require complete, recent, successful evidence before preparing a cutover."""
     if (not isinstance(receipt, dict) or type(receipt.get("format_version")) is not int
-            or receipt["format_version"] != 2 or receipt.get("verification_status") != "PASS"):
+            or receipt["format_version"] != 3 or receipt.get("verification_status") != "PASS"):
         raise ValueError("Unsupported bounded-state verification receipt")
     now = now or datetime.now(timezone.utc)
     try:
@@ -223,6 +319,7 @@ def validate_receipt(receipt, *, now=None):
             or any(not isinstance(value, str) or not UUID.fullmatch(value) for value in table_ids.values())
             or len(set(table_ids.values())) != len(STREAMS)):
         raise ValueError("Incomplete or aliased physical Bronze table identity evidence")
+    validate_output_snapshots(receipt)
     specifications = receipt.get("pipeline_spec_sha256")
     if (not isinstance(specifications, dict) or set(specifications) != {"legacy", "candidate"}
             or any(not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value)
@@ -265,6 +362,19 @@ def validate_repeat(first, second, *, now=None):
                   "event_ids", "outputs")
     if any(first[key] != second[key] for key in identities):
         raise ValueError("Repeat verification changed sources, candidate identity, or results")
+    candidate_prefix = f"{first['catalog']}.{first['candidate_schema']}."
+    for name, prior in first["output_snapshots"].items():
+        current = second["output_snapshots"][name]
+        if name.startswith(candidate_prefix) and prior["table_type"] == "STREAMING_TABLE":
+            # An identical-data second update can legitimately append a Delta
+            # transaction. Its identity/schema must remain fixed and version
+            # must not regress. All legacy output snapshots stay unchanged.
+            if (current["version"] < prior["version"]
+                    or {key: value for key, value in prior.items() if key != "version"}
+                    != {key: value for key, value in current.items() if key != "version"}):
+                raise ValueError("Repeat verification changed or rewound candidate output identity/schema")
+        elif prior != current:
+            raise ValueError("Repeat verification changed a frozen output snapshot")
     if first["candidate_update_id"] == second["candidate_update_id"]:
         raise ValueError("Repeat verification requires two distinct completed incremental updates")
     if datetime.fromisoformat(first["verified_at"]) >= datetime.fromisoformat(second["verified_at"]):
@@ -339,7 +449,7 @@ def main():
         return {"source_versions": versions, "source_table_ids": identities}
 
     def columns(table):
-        return {col["name"]: (col.get("type_text") or col["type_name"]) for col in cli("tables", "get", table)["columns"]}
+        return dict(column_contract(cli("tables", "get", table)))
 
     def counts(first, second):
         result, = query(f"""
@@ -355,6 +465,10 @@ def main():
 
     before = source_snapshot()
     pipelines = pipeline_snapshots()
+    reference = {"catalog": args.catalog, "live_schema": args.live_schema,
+                 "candidate_schema": args.candidate_schema, "live_silver_schema": args.live_silver_schema,
+                 "candidate_pipeline_id": args.candidate_pipeline_id}
+    outputs_before = output_snapshot(cli, query, reference)
     source_manifest = reviewed_source_manifest()
     event_ids = {}
     for stream in STREAMS:
@@ -392,10 +506,11 @@ def main():
         f"SELECT {normalized} FROM {candidate}.silver_patient_location_history",
     )
     if (before != source_snapshot() or pipelines != pipeline_snapshots()
+            or outputs_before != output_snapshot(cli, query, reference)
             or source_manifest != reviewed_source_manifest()):
-        raise RuntimeError("Source identity/version or pipeline update/specification changed during verification")
+        raise RuntimeError("Source/output identity/version or pipeline update/specification changed during verification")
     receipt = {
-        "format_version": 2,
+        "format_version": 3,
         "verification_status": "PASS",
         "verified_at": datetime.now(timezone.utc).isoformat(),
         "catalog": args.catalog,
@@ -406,6 +521,7 @@ def main():
         "legacy_pipeline_id": LEGACY_PIPELINE_ID,
         **before,
         **pipelines,
+        "output_snapshots": outputs_before,
         "reviewed_source_sha256": source_manifest,
         "event_ids": event_ids,
         "outputs": readings,

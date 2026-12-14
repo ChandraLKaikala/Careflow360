@@ -1,8 +1,22 @@
 # CareFlow360 validation report — December 14, 2026
 
-**Remaining-work follow-up:** starting main `f073e067bdfd0fe45bd5bf4ea8627fcd9f2dc595`; source/test commit `990cc4444f32a87f45ce02a8e9c9c2c4dcd8dac8` on `audit/2026-12-14-careflow-bounded-state-safeguards`. The owner merged [PR174](https://github.com/ChandraLKaikala/Careflow360/pull/174) at 09:52:28 UTC on December 14. The audit agents did not merge or deploy. Observed main CI [49258832129](https://github.com/ChandraLKaikala/Careflow360/actions/runs/49258832129) succeeded with deployment skipped; it predates this follow-up. Existing audit results below are retained historical evidence. [Follow-up evidence](docs/audit/2026-12-14/bounded-state-followup.json) records exact new commands, source hashes and limits.
+**Current guard follow-up:** replayed source `52a800b1f671721ed9cafed8cb2a079aa7964eba` (identical tree to tested `91927b5a2fa50e816b1867cd09825c76f43a48e0`), from owner main `8ba507cf4bdb09b290d3fb9d0e816f44c3e81754` on `audit/2026-12-14-careflow-output-guards`. The narrow adversarial review corrected two additional, reproducible migration-tool defects, CF-010 and CF-011. [Evidence](docs/audit/2026-12-14/bounded-state-followup.json) records the failed probes, 29 passing targeted tests / 95 passing subtests, exact source hashes and preserved active configuration. [Independent review](docs/audit/2026-12-14/independent-guard-review.json) passed 19 cases / 82 subtests; those reruns are not added to the primary total. No new native, Spark, model or full-suite execution is claimed for this guard-only change. Current native migration remains **BLOCKED**. The owner merged [PR175](https://github.com/ChandraLKaikala/Careflow360/pull/175) at 12:31:10 UTC on December 14; the new branch preserves that merge and the earlier review branch. The audit agents did not merge or deploy. The owner push workflow and actual workspace state remain separate verification scopes.
 
-## Follow-up validation at the new source commit
+## Current narrow adversarial validation
+
+The tested implementation is source `91927b5a2fa50e816b1867cd09825c76f43a48e0`. `PY` is `/workspace/scratch/643f3d67d927/audit-venv/bin/python`: Python 3.12.16, pytest 9.0.3. The separate SQL-expression demonstration used Python 3.12.16 / SQLite 3.53.1 and generated rows; it is not Spark or native Databricks evidence.
+
+| Exact command from this checkout | Exit | Result |
+| --- | ---: | --- |
+| `PY -m pytest -q tests/test_bounded_state_cutover_evidence.py -k 'compared_output or alias_boundaries or complete_preparation' --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/CARE_ADVERSARIAL_BEFORE.xml` | 1 | Expected before-fix failures: one main assertion and four subtest assertions; [original evidence](docs/audit/2026-12-14/bounded-state-guards-before.xml). Implementation was parent `ef493232`; new regression fixtures were not yet committed |
+| `PY -m pytest -q tests/test_bounded_state_cutover_evidence.py tests/test_bounded_state_verifier_snapshot.py --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/CARE_ADVERSARIAL_TARGETED.xml` | 0 | 19 main cases and 82 subtests pass; [JUnit](docs/audit/2026-12-14/bounded-state-guards-after.xml) |
+| `PY -m pytest -q tests/test_migration_query_bounds.py --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/CARE_ADVERSARIAL_QUERY_BOUNDS.xml` | 0 | 10 main cases and 13 subtests pass; [JUnit](docs/audit/2026-12-14/bounded-state-query-bounds.xml) |
+
+The final affected scope is **29 passing distinct main cases / 95 passing subtests, zero final failures/skips**. Subtests and independent reruns are separate counters. The two source helpers and two test modules parse successfully; `git diff --check` passes. Nine active bundle/resource/pipeline/presentation/model files remain byte-identical to adopted main `f073e067`. The prior Spark programs and full unit suite were not rerun: operator, canonical SQL and retained-event identity-query bodies are unchanged. A final exact-head CI result is a separate release receipt; earlier full-suite counts below are historical.
+
+Current regressions cover producer DML/replacement, canonical-view drift, ownership/type/schema/UUID/version evidence, monotonic candidate updates, preserved legacy snapshots, old/malformed receipts, SQL token collisions and unchanged inverse definitions. No native certification, clinical acceptance or live consumer migration is inferred.
+
+## Earlier full validation at source 990cc444 (retained evidence)
 
 | Exact command using the `PY` interpreter defined below | Exit | Observed result |
 | --- | ---: | --- |
@@ -17,9 +31,9 @@ The complete existing unit suite ran once after source freeze; targeted developm
 Native Delta initial-snapshot ordering, AUTO CDC intervals, deployed modules, effective grants, dashboard/Genie execution, model-registry behavior and Free Edition resource usage were not established. The local downstream fixture applies declared row predicates as filters and uses the actual canonical presentation SQL for intervals; it does not emulate native AUTO CDC acceptance.
 
 
-A separate reviewer read all six changed source/test files (1,713 current lines), reran 14 focused cases plus 57 subtests, and checked five additional negative cases. All passed; all reviewed hashes match the source commit. [Independent receipt](docs/audit/2026-12-14/independent-bounded-state-review.json). Native execution was outside that review.
+At prior source `990cc444`, a separate reviewer read all six changed source/test files (1,713 current lines), reran 14 focused cases plus 57 subtests, and checked five additional negative cases. All passed; all reviewed hashes match the source commit. [Independent receipt](docs/audit/2026-12-14/independent-bounded-state-review.json). Native execution was outside that review.
 
-**Corrected source/test commit:** `aa2077bd9a96d654e3258d09b91c0214af9c48ff` (tree `5d7a458ff1f49cd709fa6cf04b5d953a04e857e8`). Remote source-equivalent commit: `4b830945ed65c686113721f1980ffbb71576aaa8`, with the identical Git tree. Audit evidence/reports are a subsequent commit; runtime source hashes are unchanged.
+**Initial-audit source/test commit (historical):** `aa2077bd9a96d654e3258d09b91c0214af9c48ff` (tree `5d7a458ff1f49cd709fa6cf04b5d953a04e857e8`). Remote source-equivalent commit: `4b830945ed65c686113721f1980ffbb71576aaa8`, with the identical Git tree. That initial Git-tree mapping is historical; current migration-helper revisions are identified above.
 
 ## Identity and environments
 
@@ -36,7 +50,7 @@ Captured logs preserve all messages, failures and warnings. Trailing terminal wh
 
 All commands below ran from the Careflow360 checkout. `PY` abbreviates the final shared interpreter path above; it is notation in this report, not an undeclared command used during execution. Local Spark programs used `SPARK_LOCAL_IP=127.0.0.1`.
 
-## Final test executions
+## Initial-audit final test executions (retained evidence)
 
 | Exact command (interpreter abbreviated as described) | Exit | Executions | Result/evidence |
 | --- | ---: | ---: | --- |

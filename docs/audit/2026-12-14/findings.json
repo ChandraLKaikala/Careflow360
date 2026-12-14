@@ -314,5 +314,86 @@
     "rollback_implications": "Revert the source change through a new review commit if necessary, retain evidence, and prohibit use of older uncertified receipts for live migration. No workspace rollback is needed for this repository-only fix.",
     "verification_status": "FIXED AND VERIFIED \u2014 OFFLINE TOOLING; NATIVE ACCEPTANCE BLOCKED",
     "corrected_source_commit": "990cc4444f32a87f45ce02a8e9c9c2c4dcd8dac8"
+  },
+  {
+    "repository": "ChandraLKaikala/Careflow360",
+    "severity": "P1",
+    "classification": "CONFIRMED_DEFECT",
+    "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+    "reproduced_before_commit": "ef493232df3923eacf872c172e673ac3c8bf03cb",
+    "corrected_source_commit": "91927b5a2fa50e816b1867cd09825c76f43a48e0",
+    "verification_status": "FIXED AND VERIFIED \u2014 OFFLINE TOOLING; NATIVE ACCEPTANCE BLOCKED",
+    "id": "CF-010",
+    "title": "Compared producer outputs were not bound to the migration receipt snapshot",
+    "locations": [
+      {
+        "path": "scripts/verify_bounded_state_candidate.py",
+        "lines": "115-173,176-310",
+        "cell": null
+      },
+      {
+        "path": "scripts/prepare_bounded_state_cutover.py",
+        "lines": "182-210",
+        "cell": null
+      }
+    ],
+    "existing_implementation": "Bronze versions/identities and pipeline update/specification fences omitted the physical identities and independently mutable Delta versions of compared Silver/Gold/history outputs.",
+    "evidence": [
+      "Actual preparer entry point accepted candidate Silver version5\u21926 and a replaced candidate MV UUID while Bronze and pipeline evidence stayed fixed; the new negative subtests failed before correction.",
+      "Official UC pipeline docs permit direct streaming-table DML outside pipeline updates. No live DML or native incident was observed.",
+      "bounded-state-guards-before.xml and bounded-state-followup.json continue_guard_followup preserve the reproduction."
+    ],
+    "root_cause": "A pipeline update ID is not a version fence for independently mutable published streaming tables; comparison receipts did not identify every relation they certified.",
+    "technical_impact": "Stale parity evidence could be accepted after output replacement or direct DML, or while the comparison itself mixed output snapshots.",
+    "business_impact": "An operator could review a migration draft whose current candidate no longer has the certified historical/consumer parity.",
+    "correction": "Format3 binds24 relation UUID/type/schema records, owning pipelines, nine stream Delta versions and canonical history definition; read before/after comparisons and during preparation. Candidate versions may advance monotonically on the second equal-output update; legacy snapshots stay fixed. No MV history/time travel added.",
+    "regression_tests": [
+      "Output receipt identity/type/version/ownership/alias and repeat-version matrix tests",
+      "Actual verifier/preparer mocked-CLI entry points reject output DML/replacement and history redefinition",
+      "Final29 main cases/95 subtests pass; independent19/82 pass separately"
+    ],
+    "deployment_implications": "Read-only tooling only. Regenerate format1/2 receipts under current source after separately authorized native comparisons; missing metadata/history access blocks. No active pipeline/profile/checkpoint/resource change.",
+    "rollback_implications": "Retain all source/output histories and prior receipts. Reverting this source guard reopens stale-output certification; never downgrade receipt acceptance to force a migration. Live rollback remains separately approved.",
+    "replayed_source_commit": "52a800b1f671721ed9cafed8cb2a079aa7964eba",
+    "source_tree_identical": "57bab2cc2522cf8260f040a7b40060b5e105db71",
+    "review_branch": "audit/2026-12-14-careflow-output-guards"
+  },
+  {
+    "repository": "ChandraLKaikala/Careflow360",
+    "severity": "P1",
+    "classification": "CONFIRMED_DEFECT",
+    "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+    "reproduced_before_commit": "ef493232df3923eacf872c172e673ac3c8bf03cb",
+    "corrected_source_commit": "91927b5a2fa50e816b1867cd09825c76f43a48e0",
+    "verification_status": "FIXED AND VERIFIED \u2014 OFFLINE TOOLING; NATIVE ACCEPTANCE BLOCKED",
+    "id": "CF-011",
+    "title": "SQL normalization collapsed distinct column and alias expressions",
+    "locations": [
+      {
+        "path": "scripts/prepare_bounded_state_cutover.py",
+        "lines": "113-151",
+        "cell": null
+      }
+    ],
+    "existing_implementation": "Normalized definitions removed all non-literal whitespace and backticks before comparison, erasing SQL token boundaries.",
+    "evidence": [
+      "consumer_change accepted SELECT patient_ id and SELECT `patient_ id` as equivalent to SELECT `patient_id` and generated the latter apply projection.",
+      "Generated SQLite views with the declared patient_id output column returned10 and30 respectively, versus20 for the canonical projection. This proves a lexical/semantic guard defect, not a native workspace result.",
+      "Two normalization subtests failed before correction; after correction the collisions reject and permitted case/whitespace/simple quoting retain exact original inverse SQL."
+    ],
+    "root_cause": "Character concatenation was treated as SQL equivalence instead of preserving identifier, alias, literal and comment tokens.",
+    "technical_impact": "A noncanonical current view could be accepted and silently changed to a different column expression by the prepared ALTER VIEW.",
+    "business_impact": "An approved consumer cutover could change reported values while appearing to preserve an existing view contract.",
+    "correction": "Use conservative lexical-token comparison preserving quoted identifier contents and literal/comment boundaries. Keep exact original definitions for rollback; reject unfamiliar definitions for review.",
+    "regression_tests": [
+      "test_sql_equivalence_preserves_identifier_and_alias_boundaries",
+      "Existing canonical-history literal and exact inverse/tamper tests remain passing",
+      "Final29 main cases/95 subtests pass; independent19/82 pass separately"
+    ],
+    "deployment_implications": "Read-only planner only. No live view changes. A previously accepted unusual definition may now require explicit investigation before preparing a fresh format3 draft.",
+    "rollback_implications": "Keep original captured view definitions. Do not restore lossy normalization merely to approve a differing view; any source reversal requires review and retains failure evidence.",
+    "replayed_source_commit": "52a800b1f671721ed9cafed8cb2a079aa7964eba",
+    "source_tree_identical": "57bab2cc2522cf8260f040a7b40060b5e105db71",
+    "review_branch": "audit/2026-12-14-careflow-output-guards"
   }
 ]
