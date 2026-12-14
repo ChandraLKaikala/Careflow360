@@ -1,5 +1,21 @@
 # CareFlow360 deployment safety checklist
 
+**Remaining-work follow-up:** starting main `f073e067bdfd0fe45bd5bf4ea8627fcd9f2dc595`; source/test commit `990cc4444f32a87f45ce02a8e9c9c2c4dcd8dac8` on `audit/2026-12-14-careflow-bounded-state-safeguards`. The owner merged [PR174](https://github.com/ChandraLKaikala/Careflow360/pull/174) at 09:52:28 UTC on December 14. The audit agents did not merge or deploy. Observed main CI [49258832129](https://github.com/ChandraLKaikala/Careflow360/actions/runs/49258832129) succeeded with deployment skipped; it predates this follow-up. Existing audit results below are retained historical evidence. [Follow-up evidence](docs/audit/2026-12-14/bounded-state-followup.json) records exact new commands, source hashes and limits.
+
+## CF-008 concrete migration gates
+
+- Confirm authorized read-only access and actual Free Edition pipeline capacity first. The documented one-pipeline-per-type limit can prevent a second same-type candidate; do not delete, replace or rebind the existing pipeline to make room. Candidate creation/execution needs separate approval even with synthetic inputs.
+- Export the actual deployed Silver/Gold/presentation sources and compare them to the local manifest in format2 receipts. Local module hashes alone do not prove deployed bytes or runtime compatibility. Record native runtime and Delta versions.
+- Preserve job `484367296292508`, pipeline `dde7c33b-8715-4666-8f6b-ad2af0848966`, seven tasks and 02:00 UTC. An approved maintenance pause is a separate schedule action; this repository work did not pause it.
+- Freeze all writers/direct updates; capture each retained Bronze UUID/version. Require both pipelines explicitly triggered, idle and at completed incremental updates. Perform two candidate updates with the same sources, exact output schemas, zero unexplained bidirectional differences and no conflicting persistent event identity.
+- Record real state-row/eviction/memory/duration metrics, native Delta event-order seeding and late/restart/replay behavior. A recovered late row changes expected output and requires an explicit reviewed reconciliation decision; the strict equality gate remains in place.
+- Prepare the twelve-view private draft using actual bound presentation parameters and confirm `python scripts/prepare_bounded_state_cutover.py --verify-plan bounded-state-cutover.json` locally. Re-read live sources/pipelines/job/views/grants immediately before any separately approved DDL; checks are not a lock or an atomic release.
+- Before routing consumers or resuming the existing schedule, approve a concrete persistent candidate-refresh and presentation-routing implementation that preserves the bound workflow. The current daily presentation task would otherwise recreate legacy routes. This lifecycle change is not implemented or authorized by the read-only preparation artifact.
+- Rehearse apply/inverse on approved isolated consumers; verify identity, owner, grants, schema, full data, dashboard/Genie queries and unchanged model features. Keep original producers/checkpoints/history available throughout. Any failed gate leaves readers on the original route.
+
+The resulting draft is **IMPLEMENTED — NATIVE VERIFICATION REQUIRED**, with actual migration **BLOCKED**. No new core deployment is necessary merely to run offline tests or review the helper changes. Current `DATABRICKS_DEPLOY_ENABLED`, `DATABRICKS_DEPLOY_LOCKED` and effective environment policy remain unverified; source guards plus one skipped deployment job do not establish their values.
+
+
 **Corrected source/test commit:** `aa2077bd9a96d654e3258d09b91c0214af9c48ff` (tree `5d7a458ff1f49cd709fa6cf04b5d953a04e857e8`). Remote source-equivalent commit: `4b830945ed65c686113721f1980ffbb71576aaa8`, with the identical Git tree. Audit evidence/reports are a subsequent commit; runtime source hashes are unchanged.
 
 This is a review checklist, not deployment authorization. Audit branch `audit/2026-12-14-careflow360` is based on `5f900465aec7085f9190d2de9eb5e2fb8b3dcc58`. No live mutation was performed.

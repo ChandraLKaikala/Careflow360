@@ -1,0 +1,394 @@
+{
+  "repository": "ChandraLKaikala/Careflow360",
+  "starting_main": "f073e067bdfd0fe45bd5bf4ea8627fcd9f2dc595",
+  "source_commit": "990cc4444f32a87f45ce02a8e9c9c2c4dcd8dac8",
+  "source_tree": "55ff9b60ff7c5d9c1faa33ce8084dec9b20e5301",
+  "branch": "audit/2026-12-14-careflow-bounded-state-safeguards",
+  "status": "IMPLEMENTED \u2014 NATIVE VERIFICATION REQUIRED",
+  "cf008_active_migration": "BLOCKED",
+  "cf009_safe_tooling_fix": "FIXED AND VERIFIED",
+  "native_executions": 0,
+  "source_files": [
+    {
+      "path": "scripts/prepare_bounded_state_cutover.py",
+      "sha256": "d185cb30c1fd43cd91a1bcda1639c8efc43a0391833b38d5ff940d89579a7b7a"
+    },
+    {
+      "path": "scripts/verify_bounded_state_candidate.py",
+      "sha256": "f38edc8dcb5813f57e201f41f7e0d662810ce17756af8f71ea66864b9054ece2"
+    },
+    {
+      "path": "tests/integration/check_bounded_state_downstream.py",
+      "sha256": "aa33836ca627e55039bbcff09e20d977a8105f99e8800c1e42a9037ae24dcf82"
+    },
+    {
+      "path": "tests/integration/check_stream_checkpoint_compatibility.py",
+      "sha256": "02ba0ec9433683b57b69a0eedab0884e628adea8621f2277de811ef343d88bf0"
+    },
+    {
+      "path": "tests/test_bounded_state_cutover_evidence.py",
+      "sha256": "6fdf3dc69ad5adb57f7fafc4761eba17942828618b73f282f94456cff13e97d4"
+    },
+    {
+      "path": "tests/test_bounded_state_verifier_snapshot.py",
+      "sha256": "472029013a74787f7442096b08637f88ab25d9f4e29b56b82c4f90c4c6962346"
+    }
+  ],
+  "protected_source": [
+    {
+      "path": "databricks.yml",
+      "sha256": "d3e5125bfee08261cd842e6939d2aeffc17dcd7915cae26fa0a27c74cb04f129",
+      "byte_identical_to_starting_main": true
+    },
+    {
+      "path": "resources/01_uc.yml",
+      "sha256": "3f88976be712ddd2b3cc6f6a464738639b729f9a4b1cb89543c1f0dcbfbde111",
+      "byte_identical_to_starting_main": true
+    },
+    {
+      "path": "resources/02_pipeline.yml",
+      "sha256": "186e8e36f284e37636b826eb4fe13773d0b0da53bb22a1a3d8a4be626e5a8b9c",
+      "byte_identical_to_starting_main": true
+    },
+    {
+      "path": "resources/03_jobs.yml",
+      "sha256": "523e6f885f7142ca77eb9803c92d23affb825b0155c6b0966797657c1190802e",
+      "byte_identical_to_starting_main": true
+    },
+    {
+      "path": "src/notebooks/03_create_views.py",
+      "sha256": "50cb2367f74ad7e46a154fbf4e6ab929dd839f7d4f31a56b14c3cac2f70f5edb",
+      "byte_identical_to_starting_main": true
+    },
+    {
+      "path": "src/notebooks/04_train_triage_model.py",
+      "sha256": "59051d324200d5c5cc83bc3a2b9014c3378d1af97612e67415eb3b92a0c0c7fe",
+      "byte_identical_to_starting_main": true
+    },
+    {
+      "path": "src/pipelines/01_bronze.py",
+      "sha256": "10b8852f08a27804ec343eda39f7d07aea4d527760f4b9beeefb64b59a88139c",
+      "byte_identical_to_starting_main": true
+    },
+    {
+      "path": "src/pipelines/02_silver.py",
+      "sha256": "91bfe1fc0cc3e1f0cb76b46e9dbb4b1e21dde2d1d48d46a9492a868077e48f4e",
+      "byte_identical_to_starting_main": true
+    },
+    {
+      "path": "src/pipelines/03_gold.py",
+      "sha256": "93bbe9b5dcff226334c5c34e74d66692ff674f5f97c59ce2ac3715de882dfd48",
+      "byte_identical_to_starting_main": true
+    }
+  ],
+  "environment": {
+    "python": "3.12.16",
+    "pyspark": "3.5.8",
+    "java": "21.0.13.1",
+    "pandas": "2.3.3",
+    "scikit-learn": "1.7.2",
+    "PyYAML": "6.0.3",
+    "SPARK_LOCAL_IP": "127.0.0.1",
+    "interpreter": "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+    "native_runtime": null
+  },
+  "final_commands": [
+    {
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m unittest discover -s tests -v",
+      "exit_code": 0,
+      "test_executions": 276,
+      "distinct_test_ids": 267,
+      "passed": 276,
+      "failed": 0,
+      "skipped": 0,
+      "log": "bounded-state-unit.log"
+    },
+    {
+      "command": "SPARK_LOCAL_IP=127.0.0.1 /workspace/scratch/643f3d67d927/audit-venv/bin/python tests/integration/check_stream_checkpoint_compatibility.py --evidence-json /workspace/scratch/643f3d67d927/audit_evidence/CARE_CF008_FINAL_CHECKPOINT.json",
+      "exit_code": 0,
+      "program_checks": 1,
+      "log": "bounded-state-checkpoint.log"
+    },
+    {
+      "command": "SPARK_LOCAL_IP=127.0.0.1 /workspace/scratch/643f3d67d927/audit-venv/bin/python tests/integration/check_bounded_state_downstream.py --evidence-json /workspace/scratch/643f3d67d927/audit_evidence/CARE_CF008_FINAL_DOWNSTREAM.json",
+      "exit_code": 0,
+      "program_checks": 1,
+      "log": "bounded-state-downstream.log"
+    }
+  ],
+  "duplicate_unit_test_ids": {
+    "test_app_dashboard_contract.AppDashboardContracts.test_accepts_bound_resources_and_trims_whitespace": 2,
+    "test_app_dashboard_contract.AppDashboardContracts.test_limit_parameters_reject_out_of_range_and_noninteger_values": 2,
+    "test_app_dashboard_contract.AppDashboardContracts.test_missing_resource_binding_fails_closed": 2,
+    "test_app_dashboard_contract.AppDashboardContracts.test_mixed_schema_and_table_roles_are_rejected": 2,
+    "test_app_dashboard_contract.AppDashboardContracts.test_queries_are_aggregate_only_and_time_bounded": 2,
+    "test_app_dashboard_contract.AppDashboardContracts.test_recent_activity_excludes_future_hours": 2,
+    "test_app_dashboard_contract.AppDashboardContracts.test_rejects_sql_identifier_injection_and_partial_names": 2,
+    "test_app_dashboard_contract.AppDashboardContracts.test_rejects_untrusted_warehouse_paths": 2,
+    "test_app_dashboard_contract.AppDashboardContracts.test_workspace_hostname_requires_https_and_no_path_or_userinfo": 2
+  },
+  "baseline_empty_comparison": {
+    "baseline_commit": "f073e067bdfd0fe45bd5bf4ea8627fcd9f2dc595",
+    "baseline_verifier_sha256": "74dbe217a4bb90b65fed095c36b7708b25c1be8e05db83b1640b452f5bcfdc53",
+    "execution": "MOCKED_READ_ONLY_CLI_WITH_ACTUAL_BASELINE_MAIN",
+    "observed_exit_code": 0,
+    "expected_exit_code": 1,
+    "empty_history_false_success_reproduced": true,
+    "fixture_note": "Added only legacy ID constant required by the new fixture; umask077 isolates the separate file-mode change. No baseline executable logic altered."
+  },
+  "development_failures": [
+    {
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m unittest discover -s tests -p test_bounded_state_cutover_evidence.py -v",
+      "exit_code": 1,
+      "test_executions": 10,
+      "assertion_failures": 6,
+      "scope": "New physical-source and legacy-update requirements against baseline tooling",
+      "log": "bounded-state-before.log"
+    },
+    {
+      "command": "SPARK_LOCAL_IP=127.0.0.1 /workspace/scratch/643f3d67d927/audit-venv/bin/python tests/integration/check_bounded_state_downstream.py --evidence-json /workspace/scratch/643f3d67d927/audit_evidence/CARE_CF008_DOWNSTREAM.json",
+      "exit_code": 1,
+      "scope": "New fixture used Row.__END_AT attribute; switched to Row[\"__END_AT\"] and retained complete before log. No production change.",
+      "log": "bounded-state-fixture-before.log"
+    }
+  ],
+  "checkpoint_fixture": {
+    "execution": "LOCAL_GENERATED_SPARK_NOT_NATIVE_DATABRICKS",
+    "python": "3.12.16",
+    "spark": "3.5.8",
+    "profiles": {
+      "legacy": {
+        "rows_retained": 3,
+        "rows_evicted": 0,
+        "memory_used_bytes": 1184,
+        "state_metric_scope": "Disposable local checkpoint at the recorded watermark advance; not native quota/cost evidence",
+        "late_rows_dropped": 2,
+        "recovered_event": "late_recovery",
+        "recovery_candidate_only": 1,
+        "recovery_live_only": 0,
+        "recovery_acceptance": "BLOCKED_PARITY_DIFFERENCE_REQUIRES_EXPLICIT_RECONCILIATION",
+        "beyond_window_reused_id_emissions": 1,
+        "retained_identity_conflicts": 1,
+        "conflicting_reuse_acceptance": "REJECTED"
+      },
+      "isolated_v2": {
+        "rows_retained": 1,
+        "rows_evicted": 2,
+        "memory_used_bytes": 1136,
+        "state_metric_scope": "Disposable local checkpoint at the recorded watermark advance; not native quota/cost evidence",
+        "late_rows_dropped": 2,
+        "recovered_event": "late_recovery",
+        "recovery_candidate_only": 1,
+        "recovery_live_only": 0,
+        "recovery_acceptance": "BLOCKED_PARITY_DIFFERENCE_REQUIRES_EXPLICIT_RECONCILIATION",
+        "beyond_window_reused_id_emissions": 2,
+        "retained_identity_conflicts": 1,
+        "conflicting_reuse_acceptance": "REJECTED"
+      }
+    },
+    "source_sha256": {
+      "src/pipelines/02_silver.py": "91bfe1fc0cc3e1f0cb76b46e9dbb4b1e21dde2d1d48d46a9492a868077e48f4e",
+      "scripts/verify_bounded_state_candidate.py": "f38edc8dcb5813f57e201f41f7e0d662810ce17756af8f71ea66864b9054ece2",
+      "tests/integration/check_stream_checkpoint_compatibility.py": "02ba0ec9433683b57b69a0eedab0884e628adea8621f2277de811ef343d88bf0"
+    },
+    "equal_time_adt_sequence": [
+      "A01_ADMIT",
+      "A02_TRANSFER",
+      "A03_DISCHARGE"
+    ],
+    "native_limit": "Managed Delta seeding, AUTO CDC intervals, effective grants, checkpoint ownership and native resource telemetry require separately authorized isolated execution."
+  },
+  "downstream_fixture": {
+    "execution": "LOCAL_GENERATED_SPARK_NOT_NATIVE_LAKEFLOW",
+    "python": "3.12.16",
+    "spark": "3.5.8",
+    "fixture_base_utc": "2026-12-14T06:43:32",
+    "status": "PASS",
+    "output_counts": {
+      "silver_triage": 3,
+      "silver_vitals": 4,
+      "silver_adt": 8,
+      "silver_chief_complaints": 3,
+      "silver_triage_quarantine": 1,
+      "silver_event_rejections": 1,
+      "gold_patient_360": 2,
+      "gold_hospital_command_center": 1,
+      "gold_department_hourly": 8,
+      "gold_live_alerts": 1,
+      "gold_triage_training": 3,
+      "normalized_cdc": 8
+    },
+    "all_output_multisets_equal": true,
+    "state_metrics": {
+      "legacy": {
+        "triage": {
+          "numRowsTotal": 4,
+          "memoryUsedBytes": 1376
+        },
+        "vitals": {
+          "numRowsTotal": 4,
+          "memoryUsedBytes": 1416
+        },
+        "adt": {
+          "numRowsTotal": 8,
+          "memoryUsedBytes": 2408
+        },
+        "chief_complaints": {
+          "numRowsTotal": 3,
+          "memoryUsedBytes": 1160
+        }
+      },
+      "isolated_v2": {
+        "triage": {
+          "numRowsTotal": 4,
+          "memoryUsedBytes": 1392
+        },
+        "vitals": {
+          "numRowsTotal": 4,
+          "memoryUsedBytes": 1432
+        },
+        "adt": {
+          "numRowsTotal": 8,
+          "memoryUsedBytes": 2424
+        },
+        "chief_complaints": {
+          "numRowsTotal": 3,
+          "memoryUsedBytes": 1176
+        }
+      }
+    },
+    "all_output_schemas_equal": true,
+    "all_four_checkpoints_restarted": true,
+    "replayed_event_ids_suppressed": true,
+    "revised_vital_preserves_prior_event": true,
+    "output_schema_sha256": {
+      "silver_triage": "e339b4e09b9b0194672a68eafbb0849a11862553ea8bfebc53c9eaa450f62f56",
+      "silver_vitals": "db37660df0843429d65fda338e2fc82323beeb91889fa9b3c2019a11dc75b3c3",
+      "silver_adt": "3f4640e4b07bb3f3ce6fa03e17bfb7c0f11f4f21f2bfe403dfd4b4db19b311a1",
+      "silver_chief_complaints": "cbbc5904f75f26186b76d7f2301d5c0ac27d5ed5c2b2e51e4da21be8394df278",
+      "silver_triage_quarantine": "08d2c52b64119118389916663a4d52ada906049bf64a5fbe5db2d0b25bf89b2b",
+      "silver_event_rejections": "0d545227f309e782b23b1ce8498af3406e4e9117c93f2a0a818e8aae9a67b70c",
+      "gold_patient_360": "135e05d5049b8203a90b3ce3f972f21735222c470bacee1c00924e334b19b388",
+      "gold_hospital_command_center": "3a20616614addf9ab6c9107aa898073af46b2690ebc3275068a65920469ebc06",
+      "gold_department_hourly": "44707f656932263521f05e763ce9e63290a6e1b8a601be1daaf84c32bb74fe6e",
+      "gold_live_alerts": "1945d6ccbfd2bfe43fef1de09ae245fd96b9909b45ae5f63acea83cb20eb88e2",
+      "gold_triage_training": "a05dc43b3923be701c0839c3877874a977b18e5dd3e7fe829980ca6828024246",
+      "normalized_cdc": "d3fb87998de968d112e29185459500ad45285b550a5e0ff6c400c900ba314ae5"
+    },
+    "patient_360_patients": 2,
+    "triage_feature_encounters": 3,
+    "equal_time_discharge_wins": true,
+    "return_encounter_does_not_borrow_old_vitals": true,
+    "source_sha256": [
+      {
+        "path": "src/pipelines/01_bronze.py",
+        "sha256": "10b8852f08a27804ec343eda39f7d07aea4d527760f4b9beeefb64b59a88139c"
+      },
+      {
+        "path": "src/pipelines/02_silver.py",
+        "sha256": "91bfe1fc0cc3e1f0cb76b46e9dbb4b1e21dde2d1d48d46a9492a868077e48f4e"
+      },
+      {
+        "path": "src/pipelines/03_gold.py",
+        "sha256": "93bbe9b5dcff226334c5c34e74d66692ff674f5f97c59ce2ac3715de882dfd48"
+      },
+      {
+        "path": "src/notebooks/03_create_views.py",
+        "sha256": "50cb2367f74ad7e46a154fbf4e6ab929dd839f7d4f31a56b14c3cac2f70f5edb"
+      },
+      {
+        "path": "tests/integration/check_bounded_state_downstream.py",
+        "sha256": "aa33836ca627e55039bbcff09e20d977a8105f99e8800c1e42a9037ae24dcf82"
+      }
+    ],
+    "limitations": "Declared expectations were applied as local Spark filters. Normalized intervals use the actual presentation SQL, not managed AUTO CDC. No Unity Catalog, Delta checkpoint, native dashboard/Genie, ML registry, permissions or Free Edition quota was exercised."
+  },
+  "log_normalization": [
+    {
+      "original_log": "CARE_CF008_BEFORE.log",
+      "retained_log": "bounded-state-before.log",
+      "original_sha256": "6ca48f477407175e282a62e569ed76983307ac31a6ec987750ccd68f9a9589d2",
+      "retained_sha256": "5c0cd498145804988fd563c25b0a82577083e4f9aed7e4472d0e82ac82e1fa42",
+      "normalization": "Terminal carriage returns/newlines and trailing whitespace normalized; messages, warnings and failures retained."
+    },
+    {
+      "original_log": "CARE_CF008_FINAL_UNIT.log",
+      "retained_log": "bounded-state-unit.log",
+      "original_sha256": "bde7f0ab0e7c8ca75ec7a5fc50ac938bc821e9f928386089a5b22ac15afa11e4",
+      "retained_sha256": "bde7f0ab0e7c8ca75ec7a5fc50ac938bc821e9f928386089a5b22ac15afa11e4",
+      "normalization": "Terminal carriage returns/newlines and trailing whitespace normalized; messages, warnings and failures retained."
+    },
+    {
+      "original_log": "CARE_CF008_FINAL_CHECKPOINT.log",
+      "retained_log": "bounded-state-checkpoint.log",
+      "original_sha256": "f1dce68f4270d99243ca1e44615e72cb40470806419fd81eecd672d7464719ce",
+      "retained_sha256": "12ec7e7c233c60d43188718d5ba3fb6807964f6ff0c8a5f43a1eacd522202b2d",
+      "normalization": "Terminal carriage returns/newlines and trailing whitespace normalized; messages, warnings and failures retained."
+    },
+    {
+      "original_log": "CARE_CF008_FINAL_DOWNSTREAM.log",
+      "retained_log": "bounded-state-downstream.log",
+      "original_sha256": "f48460928e3c8f18d0cccf76cecc22165f5ac30b2f164d42a197e73ee2fc4ef8",
+      "retained_sha256": "113d56dd9fc5e9fa64f24fe034c6a01976e83c6131182d0c9ec2e65561d9be99",
+      "normalization": "Terminal carriage returns/newlines and trailing whitespace normalized; messages, warnings and failures retained."
+    },
+    {
+      "original_log": "CARE_CF008_DOWNSTREAM_before.log",
+      "retained_log": "bounded-state-fixture-before.log",
+      "original_sha256": "908fd538ad2a6c71d013e6bb0ebdf2dac8e891cfff82a56ad43753f9485b0e55",
+      "retained_sha256": "faa958537b5fe883f1f063caf8625c395533ef4805ca148428b10e7e6f3120c3",
+      "normalization": "Terminal carriage returns/newlines and trailing whitespace normalized; messages, warnings and failures retained."
+    }
+  ],
+  "observed_main_ci": {
+    "head_sha": "f073e067bdfd0fe45bd5bf4ea8627fcd9f2dc595",
+    "run_id": 49258832129,
+    "conclusion": "success",
+    "deployment_job_id": 151547843609,
+    "deployment_conclusion": "skipped",
+    "observed_at_utc": "2026-12-14T10:09:35Z",
+    "source": "Authenticated GitHub metadata receipt retained by audit coordinator; this run predates new safeguards."
+  },
+  "owner_merge": {
+    "pr": "https://github.com/ChandraLKaikala/Careflow360/pull/174",
+    "merge_commit": "f073e067bdfd0fe45bd5bf4ea8627fcd9f2dc595",
+    "merged_at_utc": "2026-12-14T09:52:28Z",
+    "merged_by": "ChandraLKaikala",
+    "assistant_merge": false
+  },
+  "native_limits": [
+    "Local source SHA-256 is not a deployed source export check.",
+    "Local file-stream chronological replay is not native Delta withEventTimeOrder or Lakeflow AUTO CDC proof.",
+    "Consumer SQL row/schema parity is not live dashboard/Genie rendering, credential, ACL or model-registry acceptance.",
+    "Free Edition candidate pipeline capacity must be verified without deleting or replacing an existing resource.",
+    "A genuine late recovery adds one candidate-only row and remains explicitly blocked on approved reconciliation; zero differences are never fabricated.",
+    "Multi-view SQL is not an atomic release, and artifact checksum is not a signature, grant or cutover authorization."
+  ],
+  "distinct_test_ids_sha256": "52d9f0894873782165d9a1366b82f02e9e05c54ed0bb4edbc0f0f84626af195d",
+  "distinct_test_ids_derivation": "Extract IDs from beginning-of-line unittest entries in bounded-state-unit.log, sort and unique; newline-joined trailing newline SHA256.",
+  "independent_review": {
+    "receipt": "independent-bounded-state-review.json",
+    "reviewer": "/root/drugsafety_audit",
+    "source_files": 6,
+    "reviewed_current_lines": 1713,
+    "focused_tests_passed": 14,
+    "subtests_passed": 57,
+    "additional_negative_cases_passed": 5,
+    "native_scope": "NOT EXECUTED"
+  },
+  "final_static_and_artifact_checks": {
+    "static_command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python tests/static_validate.py",
+    "static_exit_code": 0,
+    "static_log_sha256": "f0d85d8aed1233372f317b7381bf1f597d08e11bd1c885490a085b4217f1c6d0",
+    "format_and_relative_link_checks": {
+      "json": 18,
+      "yaml": 8,
+      "changed_markdown": 8,
+      "checked_relative_links": 83
+    },
+    "missing_relative_links": [],
+    "inventory_note": "Git NUL-delimited inventory handles Unicode paths; final coverage rows and all non-self hashes verified against tracked bytes.",
+    "source_compile_exit_code": 0,
+    "git_diff_check_exit_code": 0
+  }
+}

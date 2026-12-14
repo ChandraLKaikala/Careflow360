@@ -1,0 +1,96 @@
+{
+  "reviewer": "Independent DrugSafety/money agent; not Care primary implementer",
+  "reviewed_commit": "990cc4444f32a87f45ce02a8e9c9c2c4dcd8dac8",
+  "tree": "55ff9b60ff7c5d9c1faa33ce8084dec9b20e5301",
+  "baseline": "f073e067bdfd0fe45bd5bf4ea8627fcd9f2dc595",
+  "files": [
+    {
+      "path": "scripts/prepare_bounded_state_cutover.py",
+      "sha256": "d185cb30c1fd43cd91a1bcda1639c8efc43a0391833b38d5ff940d89579a7b7a",
+      "reviewed_lines": 355,
+      "scope": "all lines in current source file plus baseline diff"
+    },
+    {
+      "path": "scripts/verify_bounded_state_candidate.py",
+      "sha256": "f38edc8dcb5813f57e201f41f7e0d662810ce17756af8f71ea66864b9054ece2",
+      "reviewed_lines": 435,
+      "scope": "all lines in current source file plus baseline diff"
+    },
+    {
+      "path": "tests/integration/check_bounded_state_downstream.py",
+      "sha256": "aa33836ca627e55039bbcff09e20d977a8105f99e8800c1e42a9037ae24dcf82",
+      "reviewed_lines": 211,
+      "scope": "all lines in current source file plus baseline diff"
+    },
+    {
+      "path": "tests/integration/check_stream_checkpoint_compatibility.py",
+      "sha256": "02ba0ec9433683b57b69a0eedab0884e628adea8621f2277de811ef343d88bf0",
+      "reviewed_lines": 209,
+      "scope": "all lines in current source file plus baseline diff"
+    },
+    {
+      "path": "tests/test_bounded_state_cutover_evidence.py",
+      "sha256": "6fdf3dc69ad5adb57f7fafc4761eba17942828618b73f282f94456cff13e97d4",
+      "reviewed_lines": 385,
+      "scope": "all lines in current source file plus baseline diff"
+    },
+    {
+      "path": "tests/test_bounded_state_verifier_snapshot.py",
+      "sha256": "472029013a74787f7442096b08637f88ab25d9f4e29b56b82c4f90c4c6962346",
+      "reviewed_lines": 118,
+      "scope": "all lines in current source file plus baseline diff"
+    }
+  ],
+  "findings": [],
+  "result": "PASS_FOCUSED_REPOSITORY_REVIEW",
+  "protected_invariants": "No diff in Databricks resources/config, active Silver/Gold definitions, presentation SQL or model code. Existing seven-task ci binding, legacy profile and checkpoint operators remain unchanged. No native cutover was run.",
+  "tests": {
+    "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q tests/test_bounded_state_cutover_evidence.py tests/test_bounded_state_verifier_snapshot.py --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/careflow-bounded-independent.xml",
+    "exit_code": 0,
+    "passed": 14,
+    "subtests_passed": 57,
+    "failed": 0,
+    "errors": 0,
+    "seconds": 0.27,
+    "evidence": [
+      "careflow-bounded-independent.xml",
+      "careflow-bounded-independent.log"
+    ],
+    "reviewer_negative_cases": [
+      {
+        "case": "local_source_digest_drift",
+        "result": "PASS_REJECTED"
+      },
+      {
+        "case": "aliased_physical_source_ids",
+        "result": "PASS_REJECTED"
+      },
+      {
+        "case": "floating_count_evidence",
+        "result": "PASS_REJECTED"
+      },
+      {
+        "case": "full_refresh_enabled",
+        "result": "PASS_REJECTED"
+      },
+      {
+        "case": "missing_task",
+        "result": "PASS_REJECTED"
+      }
+    ]
+  },
+  "assessment": [
+    "Format2 rejects recreated/aliased sources, source/spec/revision drift, stale/future/incomplete/empty/conflicting receipts, nonintegral counts and same-update repeats.",
+    "Read-only preparation pins actual bound job ID, paused original schedule, seven task identities, retained pipeline/full-refresh setting, actual presentation routing, frozen source/update state and captured consumer identity/owner/grants/schema/definition.",
+    "Offline plan checks exact apply/inverse statements and rollback order after checksum verification; checksum is explicitly not proof of native execution.",
+    "Generated checkpoint tests expose beyond-watermark missing events and changed-time reused IDs as blocked parity/conflict, rather than asserting universal exactly-once behavior.",
+    "Downstream local fixture tests actual Silver functions, four restarted streams, five Gold products, revised vitals, encounter isolation and normalized ADT intervals; native AUTO CDC/Unity Catalog semantics remain outside their scope."
+  ],
+  "limitations": [
+    "No Databricks access, native resource creation, real Delta checkpoint, native AUTO CDC, live quotas or effective permissions verified.",
+    "Primary agent generated Spark programs inspected in full but not rerun independently; no expensive whole-suite repeat.",
+    "Actual deployed module bytes and live source/pipeline/consumer state must be checked immediately before approved cutover; local hashes do not authenticate deployed source.",
+    "Multi-view cutover is not atomic; plan explicitly requires idle producers/presentation refresh, per-view checks and inverse rollback.",
+    "This receipt covers six source/test changes at the stated commit, not subsequent documentation edits."
+  ]
+}

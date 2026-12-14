@@ -5,7 +5,9 @@ script reads schemas, source versions and aggregate row differences only.
 """
 
 import argparse
+import hashlib
 import json
+import os
 import re
 import subprocess
 from datetime import datetime, timezone
@@ -14,6 +16,9 @@ from time import monotonic, sleep
 
 
 STREAMS = ("adt", "triage", "vitals", "chief_complaints")
+BOUND_JOB_ID = "484367296292508"
+LEGACY_PIPELINE_ID = "dde7c33b-8715-4666-8f6b-ad2af0848966"
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 OUTPUTS = (
     *(f"silver_{stream}" for stream in STREAMS),
     "silver_triage_quarantine",
@@ -34,6 +39,83 @@ def identifier(value):
 
 def column(name):
     return "`" + name.replace("`", "``") + "`"
+
+
+def read_receipt(path, *, max_bytes=65536):
+    """Use the same bounded, duplicate-key-rejecting reader in both tools."""
+    def unique_pairs(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate key in verification receipt")
+            result[key] = value
+        return result
+
+    if type(max_bytes) is not int or not 0 < max_bytes <= 1048576:
+        raise ValueError("Invalid evidence file size limit")
+    with path.open("rb") as source:
+        contents = source.read(max_bytes + 1)
+    if len(contents) > max_bytes:
+        raise ValueError(f"Verification receipt exceeds {max_bytes // 1024} KiB")
+    return json.loads(contents, object_pairs_hook=unique_pairs)
+
+
+def latest_completed_update(cli, pipeline_id):
+    """Read an idle pipeline and its latest completed incremental update."""
+    pipeline = cli("pipelines", "get", pipeline_id)
+    if (not isinstance(pipeline, dict) or pipeline.get("pipeline_id") != pipeline_id
+            or pipeline.get("state") != "IDLE" or not isinstance(pipeline.get("spec"), dict)
+            or pipeline["spec"].get("continuous") is not False):
+        raise ValueError("Pipeline readback must confirm the expected idle triggered pipeline")
+    response = cli("pipelines", "list-updates", pipeline_id, "--max-results", "1")
+    updates = response.get("updates") if isinstance(response, dict) else None
+    if (not isinstance(updates, list) or len(updates) != 1 or not isinstance(updates[0], dict)
+            or updates[0].get("state") != "COMPLETED" or updates[0].get("full_refresh") is not False
+            or not isinstance(updates[0].get("update_id"), str) or not updates[0]["update_id"]):
+        raise ValueError("Pipeline latest update must be completed and incremental")
+    return pipeline["spec"], updates[0]["update_id"]
+
+
+def table_identity(table, expected_name):
+    """A recreated table at version zero is not the same retained input."""
+    if (not isinstance(table, dict) or table.get("full_name") != expected_name
+            or not isinstance(table.get("table_id"), str)
+            or not UUID.fullmatch(table["table_id"])
+            or str(table.get("data_source_format", "")).upper() != "DELTA"):
+        raise ValueError("Missing or invalid physical Bronze table identity")
+    return table["table_id"]
+
+
+def canonical_digest(value):
+    """Integrity checksum, not a signature or proof of native execution."""
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"),
+                                     ensure_ascii=False, allow_nan=False).encode()).hexdigest()
+
+
+def reviewed_source_manifest():
+    """Identify local reviewed bytes; this does not authenticate deployed code."""
+    root = Path(__file__).resolve().parents[1]
+    paths = ("scripts/verify_bounded_state_candidate.py", "scripts/prepare_bounded_state_cutover.py",
+             "src/pipelines/02_silver.py", "src/pipelines/03_gold.py", "src/notebooks/03_create_views.py")
+    return [{"path": path, "sha256": hashlib.sha256((root / path).read_bytes()).hexdigest()} for path in paths]
+
+
+def event_identity_query(table, fields):
+    """Compare persistent identities across all retained Bronze, beyond state TTL."""
+    if not isinstance(table, str) or len(table.split(".")) not in (1, 3):
+        raise ValueError("Use a validated table or fully qualified Bronze identifier")
+    for part in table.split("."):
+        identifier(part)
+    if not isinstance(fields, (list, tuple, dict)) or "event_id" not in fields:
+        raise ValueError("Bronze event identity is required")
+    if any(not isinstance(field, str) or not field for field in fields):
+        raise ValueError("Invalid Bronze payload column")
+    payload = ", ".join(column(field) for field in fields if field not in {"_source_file", "_ingest_ts"})
+    return f"""
+        SELECT count_if(occurrences > 1), count_if(payloads > 1)
+        FROM (SELECT event_id, count(*) AS occurrences, count(DISTINCT struct({payload})) AS payloads
+              FROM {table} GROUP BY event_id)
+    """
 
 
 def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, timeout=60):
@@ -115,7 +197,7 @@ def checked_counts(values, names):
 def validate_receipt(receipt, *, now=None):
     """Require complete, recent, successful evidence before preparing a cutover."""
     if (not isinstance(receipt, dict) or type(receipt.get("format_version")) is not int
-            or receipt["format_version"] != 1):
+            or receipt["format_version"] != 2 or receipt.get("verification_status") != "PASS"):
         raise ValueError("Unsupported bounded-state verification receipt")
     now = now or datetime.now(timezone.utc)
     try:
@@ -130,10 +212,24 @@ def validate_receipt(receipt, *, now=None):
     if (not receipt["candidate_schema"].endswith("_state_v2")
             or receipt["candidate_schema"] == receipt["live_schema"]):
         raise ValueError("Verification receipt is not for an isolated candidate")
-    for key in ("candidate_pipeline_id", "candidate_update_id"):
-        if not isinstance(receipt.get(key), str) or not re.fullmatch(
-                r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", receipt[key]):
+    for key in ("candidate_pipeline_id", "candidate_update_id", "legacy_update_id"):
+        if not isinstance(receipt.get(key), str) or not UUID.fullmatch(receipt[key]):
             raise ValueError("Invalid pipeline or update identity in verification receipt")
+    if (receipt.get("legacy_pipeline_id") != LEGACY_PIPELINE_ID
+            or receipt["candidate_pipeline_id"] == LEGACY_PIPELINE_ID):
+        raise ValueError("Candidate and legacy pipeline identities must remain distinct")
+    table_ids = receipt.get("source_table_ids")
+    if (not isinstance(table_ids, dict) or set(table_ids) != set(STREAMS)
+            or any(not isinstance(value, str) or not UUID.fullmatch(value) for value in table_ids.values())
+            or len(set(table_ids.values())) != len(STREAMS)):
+        raise ValueError("Incomplete or aliased physical Bronze table identity evidence")
+    specifications = receipt.get("pipeline_spec_sha256")
+    if (not isinstance(specifications, dict) or set(specifications) != {"legacy", "candidate"}
+            or any(not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value)
+                   for value in specifications.values())):
+        raise ValueError("Missing pipeline specification digests")
+    if receipt.get("reviewed_source_sha256") != reviewed_source_manifest():
+        raise ValueError("Verification receipt does not match the current reviewed local source")
     versions = receipt.get("source_versions")
     if (not isinstance(versions, dict) or set(versions) != set(STREAMS)
             or any(type(value) is not int or value < 0 for value in versions.values())):
@@ -164,7 +260,9 @@ def validate_repeat(first, second, *, now=None):
     validate_receipt(first, now=now)
     validate_receipt(second, now=now)
     identities = ("catalog", "live_schema", "live_silver_schema", "candidate_schema",
-                  "candidate_pipeline_id", "source_versions", "event_ids", "outputs")
+                  "candidate_pipeline_id", "legacy_pipeline_id", "legacy_update_id",
+                  "source_versions", "source_table_ids", "pipeline_spec_sha256", "reviewed_source_sha256",
+                  "event_ids", "outputs")
     if any(first[key] != second[key] for key in identities):
         raise ValueError("Repeat verification changed sources, candidate identity, or results")
     if first["candidate_update_id"] == second["candidate_update_id"]:
@@ -188,6 +286,9 @@ def main():
     args = parser.parse_args()
     if not args.candidate_schema.endswith("_state_v2") or args.candidate_schema == args.live_schema:
         parser.error("Use a distinct isolated candidate schema ending in _state_v2")
+    if (not UUID.fullmatch(args.candidate_pipeline_id)
+            or args.candidate_pipeline_id == LEGACY_PIPELINE_ID):
+        parser.error("Use a valid isolated pipeline identity distinct from the existing legacy pipeline")
 
     def cli(*command, payload=None):
         invocation = [args.cli, *command, "-o", "json"]
@@ -207,21 +308,35 @@ def main():
     live = f"{args.catalog}.{args.live_schema}"
     candidate = f"{args.catalog}.{args.candidate_schema}"
     cdc_view = f"{args.catalog}.{args.live_silver_schema}.patient_location_history"
-    pipeline = cli("pipelines", "get", args.candidate_pipeline_id)["spec"]
-    configuration = pipeline.get("configuration", {})
-    if (pipeline.get("catalog") != args.catalog or pipeline.get("schema") != args.candidate_schema
-            or configuration.get("careflow.streaming_state_profile") != "isolated_v2"
-            or configuration.get("careflow.bronze_source_schema") != args.live_schema):
-        raise RuntimeError("Candidate pipeline does not use the expected isolated source and destination")
+    def pipeline_snapshots():
+        legacy_spec, legacy_update = latest_completed_update(cli, LEGACY_PIPELINE_ID)
+        configuration = legacy_spec.get("configuration", {})
+        if (legacy_spec.get("catalog") != args.catalog or legacy_spec.get("schema") != args.live_schema
+                or configuration.get("careflow.streaming_state_profile", "legacy") != "legacy"
+                or configuration.get("careflow.bronze_source_schema")):
+            raise RuntimeError("Legacy pipeline does not use the expected retained source and state profile")
+        candidate_spec, candidate_update = latest_completed_update(cli, args.candidate_pipeline_id)
+        configuration = candidate_spec.get("configuration", {})
+        if (candidate_spec.get("catalog") != args.catalog or candidate_spec.get("schema") != args.candidate_schema
+                or configuration.get("careflow.streaming_state_profile") != "isolated_v2"
+                or configuration.get("careflow.bronze_source_schema") != args.live_schema):
+            raise RuntimeError("Candidate pipeline does not use the expected isolated source and destination")
+        return {
+            "legacy_update_id": legacy_update, "candidate_update_id": candidate_update,
+            "pipeline_spec_sha256": {"legacy": canonical_digest(legacy_spec),
+                                     "candidate": canonical_digest(candidate_spec)},
+        }
 
-    def completed_update_id():
-        update = cli("pipelines", "list-updates", args.candidate_pipeline_id, "--max-results", "1")["updates"][0]
-        if update["state"] != "COMPLETED" or update["full_refresh"]:
-            raise RuntimeError("Candidate must have a completed incremental update")
-        return update["update_id"]
-
-    def source_versions():
-        return {stream: int(query(f"DESCRIBE HISTORY {live}.bronze_{stream} LIMIT 1")[0][0]) for stream in STREAMS}
+    def source_snapshot():
+        versions, identities = {}, {}
+        for stream in STREAMS:
+            name = f"{live}.bronze_{stream}"
+            identities[stream] = table_identity(cli("tables", "get", name), name)
+            rows = query(f"DESCRIBE HISTORY {name} LIMIT 1")
+            if len(rows) != 1 or not rows[0]:
+                raise RuntimeError("Missing Bronze version evidence")
+            versions[stream] = checked_counts([rows[0][0]], ("version",))["version"]
+        return {"source_versions": versions, "source_table_ids": identities}
 
     def columns(table):
         return {col["name"]: (col.get("type_text") or col["type_name"]) for col in cli("tables", "get", table)["columns"]}
@@ -238,17 +353,13 @@ def main():
             raise RuntimeError("Inconsistent verification row counts")
         return values
 
-    before = source_versions()
-    update_id = completed_update_id()
+    before = source_snapshot()
+    pipelines = pipeline_snapshots()
+    source_manifest = reviewed_source_manifest()
     event_ids = {}
     for stream in STREAMS:
         table = f"{live}.bronze_{stream}"
-        payload = ", ".join(column(field) for field in columns(table) if field not in {"_source_file", "_ingest_ts"})
-        outcome, = query(f"""
-            SELECT count_if(occurrences > 1), count_if(payloads > 1)
-            FROM (SELECT event_id, count(*) AS occurrences, count(DISTINCT struct({payload})) AS payloads
-                  FROM {table} GROUP BY event_id)
-        """)
+        outcome, = query(event_identity_query(table, columns(table)))
         event_ids[stream] = checked_counts(outcome, ("repeated", "conflicting"))
     readings = {}
     for name in OUTPUTS:
@@ -280,34 +391,44 @@ def main():
         f"SELECT {source_projection} FROM {cdc_view}",
         f"SELECT {normalized} FROM {candidate}.silver_patient_location_history",
     )
-    if before != source_versions() or update_id != completed_update_id():
-        raise RuntimeError("Source versions or candidate update changed during verification")
+    if (before != source_snapshot() or pipelines != pipeline_snapshots()
+            or source_manifest != reviewed_source_manifest()):
+        raise RuntimeError("Source identity/version or pipeline update/specification changed during verification")
     receipt = {
-        "format_version": 1,
+        "format_version": 2,
+        "verification_status": "PASS",
         "verified_at": datetime.now(timezone.utc).isoformat(),
         "catalog": args.catalog,
         "live_schema": args.live_schema,
         "live_silver_schema": args.live_silver_schema,
         "candidate_schema": args.candidate_schema,
         "candidate_pipeline_id": args.candidate_pipeline_id,
-        "source_versions": before,
-        "candidate_update_id": update_id,
+        "legacy_pipeline_id": LEGACY_PIPELINE_ID,
+        **before,
+        **pipelines,
+        "reviewed_source_sha256": source_manifest,
         "event_ids": event_ids,
         "outputs": readings,
         "repeat_verified": False,
     }
-    output_differs = any(row["live_only"] or row["candidate_only"] for row in readings.values())
-    conflicting_ids = any(row["conflicting"] for row in event_ids.values())
-    if args.previous_verification:
-        previous = json.loads(args.previous_verification.read_text(encoding="utf-8"))
-        validate_repeat(previous, receipt)
-        receipt["repeat_verified"] = True
+    try:
+        # A first comparison must satisfy the same identity, nonempty-history
+        # and complete-parity contract as a repeat or cutover preparation.
+        validate_receipt(receipt)
+        if args.previous_verification:
+            previous = read_receipt(args.previous_verification)
+            validate_repeat(previous, receipt)
+            receipt["repeat_verified"] = True
+    except (ValueError, argparse.ArgumentTypeError) as error:
+        receipt["verification_status"] = "FAIL"
+        receipt["failure_reason"] = str(error)
     serialized = json.dumps(receipt, indent=2) + "\n"
     if args.output:
-        with args.output.open("x", encoding="utf-8") as output:
+        descriptor = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
             output.write(serialized)
     print(serialized)
-    return int(output_differs or conflicting_ids)
+    return int(receipt["verification_status"] != "PASS")
 
 
 if __name__ == "__main__":

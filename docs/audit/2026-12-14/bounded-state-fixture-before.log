@@ -1,0 +1,24 @@
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/14 04:35:31 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+26/12/14 04:35:31 WARN MacAddressUtil: Failed to find a usable hardware address from the network interfaces; using random bytes: 5d:b2:a7:bb:ab:a2:ce:a4
+
+[Stage 1:>                                                          (0 + 1) / 1]
+
+
+
+[Stage 38:>                                                         (0 + 1) / 1]
+
+
+Traceback (most recent call last):
+  File "/workspace/scratch/643f3d67d927/Careflow360/tests/integration/check_bounded_state_downstream.py", line 191, in <module>
+    main(parser.parse_args().evidence_json)
+  File "/workspace/scratch/643f3d67d927/Careflow360/tests/integration/check_bounded_state_downstream.py", line 165, in main
+    assert sum(row.__END_AT is None for row in history) == 3
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/643f3d67d927/Careflow360/tests/integration/check_bounded_state_downstream.py", line 165, in <genexpr>
+    assert sum(row.__END_AT is None for row in history) == 3
+               ^^^^^^^^^^^^
+  File "/workspace/scratch/643f3d67d927/audit-venv/lib/python3.12/site-packages/pyspark/sql/types.py", line 2387, in __getattr__
+    raise AttributeError(item)
+AttributeError: __END_AT

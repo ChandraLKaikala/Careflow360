@@ -261,17 +261,58 @@
     "existing_implementation": "Default legacy profile applies a one-day event-time watermark then dropDuplicates([event_id]), preserving the old checkpoint state contract.",
     "evidence": [
       "check_stream_checkpoint_compatibility.log: legacy three retained keys/zero evictions versus isolated_v2 one retained/two evictions after watermark advance; output parity for fixture",
-      "Same log intentionally reproduces incompatible state-schema restart; error is expected and no production checkpoint was touched"
+      "Same log intentionally reproduces incompatible state-schema restart; error is expected and no production checkpoint was touched",
+      "bounded-state-followup.json at source 990cc4444f32a87f45ce02a8e9c9c2c4dcd8dac8: exact state eviction, beyond-window identity conflict rejection, candidate-only late recovery explicitly blocked, and twelve downstream row/schema comparisons after four checkpoint restarts per profile."
     ],
     "root_cause": "Existing checkpoint-compatible dedup operator does not store event-time state suitable for the intended bounded eviction.",
     "technical_impact": "State can grow as historical event identities accumulate; growth magnitude in the actual workspace is unmeasured.",
     "business_impact": "Future resource pressure can increase triggered processing cost or reliability risk under Free Edition quotas.",
-    "correction": "Preserve current checkpoint. Use existing isolated_v2 candidate only in an approved fresh *_state_v2 namespace; prove identical closed-interval output/late-event semantics, native restart and consumer recovery before migration.",
+    "correction": "Existing isolated_v2 operators are unchanged. Completed physical-source/update/specification/consumer-binding receipt safeguards and offline plan verification; added checkpoint eviction/replay/late-conflict and complete local downstream restart/schema/row parity fixtures. Active migration remains blocked until approved native acceptance.",
     "regression_tests": [
-      "Local generated Structured Streaming compatibility/parity fixture passes; native pipeline migration NOT TESTED"
+      "Local generated Structured Streaming compatibility/parity fixture passes; native pipeline migration NOT TESTED",
+      "276 final unit executions (267 distinct) and two generated local Spark programs passed; no native execution."
     ],
     "deployment_implications": "Requires explicit migration approval, isolated quota capacity and native checkpoint/consumer verification. In-place change or reset prohibited.",
     "rollback_implications": "Retain original writer/checkpoint and consumers until approved cutover acceptance; revert consumer bindings to original generation if isolated candidate fails. Delete no history.",
-    "verification_status": "BLOCKED_MIGRATION_APPROVAL_AND_NATIVE_RUNTIME"
+    "verification_status": "IMPLEMENTED \u2014 NATIVE VERIFICATION REQUIRED; ACTIVE MIGRATION BLOCKED"
+  },
+  {
+    "id": "CF-009",
+    "repository": "ChandraLKaikala/Careflow360",
+    "severity": "P1",
+    "title": "Migration certification lacked physical-source, legacy-update and bound-consumer routing evidence",
+    "classification": "CONFIRMED_DEFECT",
+    "baseline_commit": "f073e067bdfd0fe45bd5bf4ea8627fcd9f2dc595",
+    "locations": [
+      {
+        "path": "scripts/verify_bounded_state_candidate.py",
+        "lines": "101-168,190-236,277-310",
+        "cell": null
+      },
+      {
+        "path": "scripts/prepare_bounded_state_cutover.py",
+        "lines": "24-47,148-189,204-251",
+        "cell": null
+      }
+    ],
+    "existing_implementation": "Receipts bound source Delta versions and candidate update but not source table UUIDs, legacy completed update/specification or reviewed local modules. First empty equality comparison exited0. Preparation accepted an arbitrary syntactically valid Gold schema without matching the bound view task; artifact had no offline acceptance validator. Existing conflicting-ID exit1 protection already worked.",
+    "evidence": [
+      "Six pre-fix assertion failures in bounded-state-before.log",
+      "Actual baseline main against empty mocked source/output reads exited0; exact baseline script digest and fixture scope in bounded-state-followup.json",
+      "Current main-entry-point tests reject same-version source recreation, changed legacy update, empty output and duplicate receipt keys; actual bound presentation defaults/overrides must match before plan construction."
+    ],
+    "root_cause": "Version-only logical identity and partial CLI success checks did not bind all mutable source/consumer inputs to one reviewed comparison.",
+    "technical_impact": "A draft could be certified from empty evidence, different physical history, stale legacy state or an unintended presentation route. The tools are read-only; no live damage was observed.",
+    "business_impact": "An operator relying on incomplete acceptance evidence could approve an incorrect migration or lose consumer consistency.",
+    "correction": "Format2 receipts require complete nonempty parity, exact distinct source UUIDs/versions, both triggered idle pipeline identities/updates/specs and current local module hashes. Preparation freezes the seven-task 02:00 UTC bound job and actual presentation parameters, then verifies all twelve consumer identities and exact reversible SQL. Private exclusive-create artifacts include a checksum and support offline --verify-plan.",
+    "regression_tests": [
+      "test_bounded_state_cutover_evidence.py: physical identity/update drift, job route ambiguity, draft tamper/missing consumer/inverse and read-only execution tests",
+      "test_bounded_state_verifier_snapshot.py: actual verifier entry point with bounded generated CLI snapshots",
+      "276/276 final unit executions pass; local Spark identity/replay/downstream programs pass"
+    ],
+    "deployment_implications": "Repository tooling only; no active pipeline/model/bundle/config change. Format1 receipts are intentionally rejected; rerun fresh approved read-only native comparisons. Native creation/execution/cutover remain separately approved and blocked.",
+    "rollback_implications": "Revert the source change through a new review commit if necessary, retain evidence, and prohibit use of older uncertified receipts for live migration. No workspace rollback is needed for this repository-only fix.",
+    "verification_status": "FIXED AND VERIFIED \u2014 OFFLINE TOOLING; NATIVE ACCEPTANCE BLOCKED",
+    "corrected_source_commit": "990cc4444f32a87f45ce02a8e9c9c2c4dcd8dac8"
   }
 ]

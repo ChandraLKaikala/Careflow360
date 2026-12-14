@@ -12,16 +12,16 @@ import os
 from pathlib import Path
 import subprocess
 import re
+import sys
 
 from verify_bounded_state_candidate import (
-    OUTPUTS, STREAMS, column, identifier, read_query, validate_repeat,
+    BOUND_JOB_ID, LEGACY_PIPELINE_ID, OUTPUTS, STREAMS, canonical_digest, column,
+    identifier, latest_completed_update, read_query, read_receipt, table_identity,
+    validate_repeat,
 )
 
-BOUND_JOB_ID = "484367296292508"
-LEGACY_PIPELINE_ID = "dde7c33b-8715-4666-8f6b-ad2af0848966"
 
-
-def validate_bound_job(job, requested_job_id, candidate_pipeline_id):
+def validate_bound_job(job, requested_job_id, candidate_pipeline_id, *, expected_presentation):
     """An unrelated idle job cannot establish the production freeze."""
     if requested_job_id != BOUND_JOB_ID:
         raise ValueError("Cutover preparation is restricted to the existing bound ci job")
@@ -32,50 +32,45 @@ def validate_bound_job(job, requested_job_id, candidate_pipeline_id):
         raise ValueError("Job readback did not confirm the bound production identity")
     settings = job["settings"]
     schedule = settings.get("schedule")
-    if not isinstance(schedule, dict) or schedule.get("pause_status") != "PAUSED":
-        raise ValueError("Pause the existing scheduled job during the maintenance window first")
+    if (not isinstance(schedule, dict) or schedule.get("pause_status") != "PAUSED"
+            or schedule.get("quartz_cron_expression") != "0 0 2 * * ?" or schedule.get("timezone_id") != "UTC"):
+        raise ValueError("Pause the existing 02:00 UTC schedule during the approved maintenance window first")
     tasks = settings.get("tasks")
     if not isinstance(tasks, list) or not tasks or any(not isinstance(task, dict) for task in tasks):
         raise ValueError("Missing bound job task evidence")
     keys = [task.get("task_key") for task in tasks]
     if any(not isinstance(key, str) or not key for key in keys) or len(set(keys)) != len(keys):
         raise ValueError("Invalid bound job task identities")
+    if set(keys) != {"generate_sample_events", "refresh_lakehouse", "create_presentation_views",
+                     "create_policy_docs", "train_triage_model", "validate_project", "maintenance"}:
+        raise ValueError("The existing seven-task workflow must remain intact")
     pipelines = [task for task in tasks if "pipeline_task" in task]
     if (len(pipelines) != 1 or pipelines[0]["task_key"] != "refresh_lakehouse"
             or not isinstance(pipelines[0]["pipeline_task"], dict)
-            or pipelines[0]["pipeline_task"].get("pipeline_id") != LEGACY_PIPELINE_ID):
+            or pipelines[0]["pipeline_task"].get("pipeline_id") != LEGACY_PIPELINE_ID
+            or pipelines[0]["pipeline_task"].get("full_refresh") is not False):
         raise ValueError("Bound job no longer targets the expected legacy pipeline")
-
-
-def latest_completed_update(cli, pipeline_id):
-    """A paused job cannot prevent a direct Lakeflow update."""
-    pipeline = cli("pipelines", "get", pipeline_id)
-    if (not isinstance(pipeline, dict) or pipeline.get("pipeline_id") != pipeline_id
-            or pipeline.get("state") != "IDLE" or not isinstance(pipeline.get("spec"), dict)):
-        raise ValueError("Pipeline readback must confirm the expected idle pipeline")
-    response = cli("pipelines", "list-updates", pipeline_id, "--max-results", "1")
-    updates = response.get("updates") if isinstance(response, dict) else None
-    if (not isinstance(updates, list) or len(updates) != 1 or not isinstance(updates[0], dict)
-            or updates[0].get("state") != "COMPLETED" or updates[0].get("full_refresh") is not False
-            or not isinstance(updates[0].get("update_id"), str) or not updates[0]["update_id"]):
-        raise ValueError("Pipeline latest update must be completed and incremental")
-    return pipeline["spec"], updates[0]["update_id"]
-
-
-def read_receipt(path):
-    def unique_pairs(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError("Duplicate key in verification receipt")
-            result[key] = value
-        return result
-
-    with path.open("rb") as source:
-        contents = source.read(65537)
-    if len(contents) > 65536:
-        raise ValueError("Verification receipt exceeds 64 KiB")
-    return json.loads(contents, object_pairs_hook=unique_pairs)
+    if (not isinstance(expected_presentation, dict)
+            or set(expected_presentation) != {"catalog", "pipeline_schema", "silver_schema", "gold_schema"}):
+        raise ValueError("Complete expected presentation routing is required")
+    for value in expected_presentation.values():
+        identifier(value)
+    presentation = next(task for task in tasks if task["task_key"] == "create_presentation_views")
+    notebook = presentation.get("notebook_task")
+    if (not isinstance(notebook, dict) or not isinstance(notebook.get("notebook_path"), str)
+            or Path(notebook["notebook_path"]).name.removesuffix(".py") != "03_create_views"):
+        raise ValueError("Presentation task no longer references the reviewed view notebook")
+    parameters = notebook.get("base_parameters")
+    if (not isinstance(parameters, dict)
+            or any(parameters.get(key) != value for key, value in expected_presentation.items())):
+        raise ValueError("Requested consumer routing differs from the bound presentation parameters")
+    overrides = settings.get("parameters", [])
+    if not isinstance(overrides, list) or any(not isinstance(item, dict) for item in overrides):
+        raise ValueError("Ambiguous job parameter override evidence")
+    relevant = [item for item in overrides if item.get("name") in expected_presentation]
+    if (len({item["name"] for item in relevant}) != len(relevant)
+            or any(item.get("default") != expected_presentation[item["name"]] for item in relevant)):
+        raise ValueError("Job parameter overrides change the verified consumer routing")
 
 
 def normalized_grants(response):
@@ -151,7 +146,81 @@ def consumer_change(table, grants, destination, producer, current_producer, *, d
     }
 
 
+def validate_plan(plan, *, now=None):
+    """Verify a draft offline; this never authorizes or executes its DDL."""
+    if (not isinstance(plan, dict) or type(plan.get("format_version")) is not int
+            or plan["format_version"] != 2 or plan.get("state") != "PREPARED_REQUIRES_LIVE_ACCEPTANCE"):
+        raise ValueError("Unsupported or executed cutover artifact")
+    digest = plan.get("artifact_sha256")
+    if (not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+            or digest != canonical_digest({key: value for key, value in plan.items() if key != "artifact_sha256"})):
+        raise ValueError("Cutover artifact checksum does not match")
+    now = now or datetime.now(timezone.utc)
+    try:
+        prepared = datetime.fromisoformat(plan["prepared_at"])
+        age = (now - prepared).total_seconds()
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("Invalid preparation time") from None
+    if not 0 <= age <= 3600:
+        raise ValueError("Prepared artifact must be from the last hour")
+    verifications = plan.get("verifications")
+    if not isinstance(verifications, list) or len(verifications) != 2:
+        raise ValueError("The plan requires both complete verification receipts")
+    first, second = verifications
+    validate_repeat(first, second, now=now)
+    if prepared < datetime.fromisoformat(second["verified_at"]):
+        raise ValueError("Preparation cannot precede verification")
+    if plan.get("job_id") != BOUND_JOB_ID:
+        raise ValueError("Prepared artifact does not target the existing bound job")
+    for field in ("candidate_pipeline_id", "candidate_update_id", "legacy_pipeline_id", "legacy_update_id",
+                  "source_versions", "source_table_ids"):
+        if plan.get(field) != second[field]:
+            raise ValueError("Prepared artifact changed the verified resource or snapshot identity")
+    gold_schema = identifier(plan.get("gold_schema", ""))
+    expected_routing = {"catalog": second["catalog"], "pipeline_schema": second["live_schema"],
+                        "silver_schema": second["live_silver_schema"], "gold_schema": gold_schema}
+    if (plan.get("presentation_binding") != expected_routing
+            or not isinstance(plan.get("bound_job_settings_sha256"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", plan["bound_job_settings_sha256"])):
+        raise ValueError("Prepared artifact is missing the verified bound presentation routing")
+    changes = plan.get("changes")
+    if not isinstance(changes, list) or len(changes) != len(OUTPUTS) + 1:
+        raise ValueError("Incomplete consumer cutover inventory")
+    expected = []
+    for name in (*OUTPUTS, "silver_patient_location_history"):
+        layer, view_name = name.split("_", 1)
+        schema = second["live_silver_schema"] if layer == "silver" else gold_schema
+        history = name == "silver_patient_location_history"
+        expected.append((f"{second['catalog']}.{schema}.{view_name}",
+                         "silver_adt" if history else name,
+                         canonical_location_definition if history else None))
+    for change, (destination, source, factory) in zip(changes, expected):
+        if not isinstance(change, dict):
+            raise ValueError("Invalid consumer change")
+        table = {"full_name": destination, "table_type": "VIEW",
+                 "table_id": change.get("table_id"), "owner": change.get("owner"),
+                 "columns": change.get("columns"), "view_definition": change.get("before_definition")}
+        reviewed = consumer_change(
+            table, {"privilege_assignments": change.get("grants")}, destination,
+            f"{second['catalog']}.{second['candidate_schema']}.{source}",
+            f"{second['catalog']}.{second['live_schema']}.{source}", definition_factory=factory,
+        )
+        if reviewed != change:
+            raise ValueError("Consumer apply or inverse definition differs from the reviewed route")
+    if (len({change["table_id"] for change in changes}) != len(changes)
+            or plan.get("rollback_order") != [change["view"] for change in reversed(changes)]):
+        raise ValueError("Consumer identities or inverse rollback order are ambiguous")
+    return plan
+
+
 def main():
+    if sys.argv[1:2] == ["--verify-plan"]:
+        parser = argparse.ArgumentParser(description="Verify a prepared local artifact without connecting to Databricks")
+        parser.add_argument("--verify-plan", type=Path, required=True)
+        args = parser.parse_args()
+        validate_plan(read_receipt(args.verify_plan, max_bytes=1048576))
+        print("Prepared artifact structure and integrity verified. Live revalidation and explicit cutover approval remain required.")
+        return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", default="databricks")
     parser.add_argument("--warehouse-id", required=True)
@@ -181,7 +250,10 @@ def main():
 
     def unchanged_inputs():
         job = cli("jobs", "get", args.job_id)
-        validate_bound_job(job, args.job_id, second["candidate_pipeline_id"])
+        validate_bound_job(job, args.job_id, second["candidate_pipeline_id"], expected_presentation={
+            "catalog": second["catalog"], "pipeline_schema": second["live_schema"],
+            "silver_schema": second["live_silver_schema"], "gold_schema": args.gold_schema,
+        })
         # The CLI's list-runs command flattens its paginated response to a list;
         # use the raw read endpoint so truncation/pagination remains visible.
         active = cli("api", "get", f"/api/2.2/jobs/runs/list?job_id={args.job_id}&active_only=true&limit=25")
@@ -189,25 +261,34 @@ def main():
                 or active.get("runs") or active.get("has_more") or active.get("next_page_token")):
             raise ValueError("The existing job must have no active runs")
         legacy_spec, legacy_update = latest_completed_update(cli, LEGACY_PIPELINE_ID)
+        if (legacy_update != second["legacy_update_id"]
+                or canonical_digest(legacy_spec) != second["pipeline_spec_sha256"]["legacy"]):
+            raise ValueError("Production pipeline changed after parity verification")
         legacy_configuration = legacy_spec.get("configuration", {})
         if (legacy_spec.get("catalog") != second["catalog"] or legacy_spec.get("schema") != second["live_schema"]
                 or legacy_configuration.get("careflow.streaming_state_profile", "legacy") != "legacy"
                 or legacy_configuration.get("careflow.bronze_source_schema")):
             raise ValueError("Production pipeline configuration changed")
         spec, candidate_update = latest_completed_update(cli, second["candidate_pipeline_id"])
-        if candidate_update != second["candidate_update_id"]:
-            raise ValueError("Candidate update changed after parity verification")
+        if (candidate_update != second["candidate_update_id"]
+                or canonical_digest(spec) != second["pipeline_spec_sha256"]["candidate"]):
+            raise ValueError("Candidate update or specification changed after parity verification")
         configuration = spec.get("configuration", {})
         if (spec.get("catalog") != second["catalog"] or spec.get("schema") != second["candidate_schema"]
                 or configuration.get("careflow.streaming_state_profile") != "isolated_v2"
                 or configuration.get("careflow.bronze_source_schema") != second["live_schema"]):
             raise ValueError("Candidate pipeline configuration changed")
         for stream in STREAMS:
+            name = f"{second['catalog']}.{second['live_schema']}.bronze_{stream}"
+            if table_identity(cli("tables", "get", name), name) != second["source_table_ids"][stream]:
+                raise ValueError("Physical Bronze table changed after parity verification")
             rows = read_query(cli, args.warehouse_id, "DESCRIBE HISTORY "
-                              f"{second['catalog']}.{second['live_schema']}.bronze_{stream} LIMIT 1")
+                              f"{name} LIMIT 1")
             if len(rows) != 1 or not rows[0] or str(rows[0][0]) != str(second["source_versions"][stream]):
                 raise ValueError("Bronze inputs changed after parity verification")
-        return legacy_update
+        return {"legacy_update_id": legacy_update, "job_settings_sha256": canonical_digest(job["settings"]),
+                "presentation_binding": {"catalog": second["catalog"], "pipeline_schema": second["live_schema"],
+                                         "silver_schema": second["live_silver_schema"], "gold_schema": args.gold_schema}}
 
     def read_consumers():
         changes = []
@@ -232,30 +313,37 @@ def main():
         changes.append(change)
         return changes
 
-    legacy_update = unchanged_inputs()
+    frozen_inputs = unchanged_inputs()
     changes = read_consumers()
-    if unchanged_inputs() != legacy_update:
-        raise ValueError("Production pipeline update changed during preparation")
+    if unchanged_inputs() != frozen_inputs:
+        raise ValueError("Production pipeline update or bound job settings changed during preparation")
     if read_consumers() != changes:
         raise ValueError("Consumer identity, owner, grants, schema or definition changed during preparation")
     validate_repeat(first, second)
     plan = {
-        "format_version": 1, "prepared_at": datetime.now(timezone.utc).isoformat(),
+        "format_version": 2, "prepared_at": datetime.now(timezone.utc).isoformat(),
         "state": "PREPARED_REQUIRES_LIVE_ACCEPTANCE", "job_id": args.job_id,
         "candidate_pipeline_id": second["candidate_pipeline_id"],
         "candidate_update_id": second["candidate_update_id"],
-        "legacy_update_id": legacy_update,
-        "source_versions": second["source_versions"], "changes": changes,
+        "legacy_pipeline_id": LEGACY_PIPELINE_ID,
+        "legacy_update_id": frozen_inputs["legacy_update_id"],
+        "bound_job_settings_sha256": frozen_inputs["job_settings_sha256"],
+        "presentation_binding": frozen_inputs["presentation_binding"],
+        "source_versions": second["source_versions"], "source_table_ids": second["source_table_ids"],
+        "gold_schema": args.gold_schema, "verifications": [first, second], "changes": changes,
         "rollback_order": [item["view"] for item in reversed(changes)],
         "requirements": [
             "Keep legacy producers, checkpoints and captured consumer identities throughout cutover and rollback.",
             "Keep all ingestion, pipeline updates and presentation refreshes idle during the multi-view switch.",
             "Revalidate source snapshots, candidate update, view definitions, owner and grants immediately before execution.",
+            "Verify deployed Silver/Gold modules against the reviewed local source manifest; local hashes alone do not verify deployed code.",
             "Persist candidate refresh and consumer routing in the bound release before resuming scheduled writes.",
             "Compare view identity, owner, grants, schema and results after each ALTER VIEW; roll back on a failed check.",
             "A prepared plan is not a completed migration or evidence of a successful live rollback.",
         ],
     }
+    plan["artifact_sha256"] = canonical_digest(plan)
+    validate_plan(plan)
     descriptor = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as output:
         json.dump(plan, output, indent=2)

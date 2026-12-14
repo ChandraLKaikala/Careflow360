@@ -58,6 +58,8 @@ The job allows one concurrent run. Scheduled generation chooses **50–150 patie
 
 Nine checkpoint-owned streaming tables prohibit full refresh. The legacy deduplication state can grow: a one-day event-time watermark with event-ID-only `dropDuplicates` does not prove bounded state. A separate bounded-state candidate requires an approved isolated migration; existing checkpoints must remain intact.
 
+The [state recovery runbook](docs/REPLAY_RECOVERY.md) now includes receipt/consumer-route safeguards, an offline reversible-plan validator, and generated eviction, beyond-watermark replay and full downstream restart/parity fixtures. These checks passed locally; the active profile is unchanged and native migration remains blocked on approved runtime, quota, deployed-source and consumer-rollback evidence.
+
 ## Triage model and evaluation
 
 The implemented algorithm is `RandomForestClassifier` with **96 trees**, depth **12**, minimum leaf size **2**, balanced class weights and at most **two CPU workers**. Preprocessing is fitted inside the scikit-learn pipeline. Training selects the earliest valid Silver intake per patient/encounter visible by the processing cutoff, then deterministically caps the sample at 4,000 rows.

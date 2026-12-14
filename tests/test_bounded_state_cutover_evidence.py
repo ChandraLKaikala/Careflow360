@@ -17,16 +17,43 @@ import prepare_bounded_state_cutover as cutover
 
 
 NOW = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+PRESENTATION = {"catalog": "workspace", "pipeline_schema": "careflow360",
+                "silver_schema": "careflow360_silver", "gold_schema": "careflow360_gold"}
+
+
+def bound_job():
+    return {"job_id": 484367296292508, "settings": {
+        "schedule": {"pause_status": "PAUSED", "quartz_cron_expression": "0 0 2 * * ?", "timezone_id": "UTC"},
+        "tasks": [
+            {"task_key": "refresh_lakehouse", "pipeline_task": {
+                "pipeline_id": cutover.LEGACY_PIPELINE_ID, "full_refresh": False}},
+            {"task_key": "create_presentation_views", "notebook_task": {
+                "notebook_path": "/reviewed/src/notebooks/03_create_views.py", "base_parameters": dict(PRESENTATION)}},
+            *({"task_key": key} for key in ("generate_sample_events", "create_policy_docs",
+                                            "train_triage_model", "validate_project", "maintenance")),
+        ],
+    }}
 
 
 def receipt():
     return {
-        "format_version": 1, "verified_at": (NOW - timedelta(minutes=2)).isoformat(),
+        "format_version": 2, "verification_status": "PASS",
+        "verified_at": (NOW - timedelta(minutes=2)).isoformat(),
         "catalog": "workspace", "live_schema": "careflow360",
         "live_silver_schema": "careflow360_silver", "candidate_schema": "careflow_probe_state_v2",
         "candidate_pipeline_id": "11111111-1111-1111-1111-111111111111",
         "candidate_update_id": "22222222-2222-2222-2222-222222222222",
+        "legacy_pipeline_id": cutover.LEGACY_PIPELINE_ID,
+        "legacy_update_id": "88888888-8888-8888-8888-888888888888",
         "source_versions": {stream: 5 for stream in verification.STREAMS},
+        "source_table_ids": {stream: f"{index:08d}-1111-1111-1111-111111111111"
+                             for index, stream in enumerate(verification.STREAMS, 1)},
+        "pipeline_spec_sha256": {
+            "legacy": verification.canonical_digest({"catalog": "workspace", "schema": "careflow360", "continuous": False, "configuration": {}}),
+            "candidate": verification.canonical_digest({"catalog": "workspace", "schema": "careflow_probe_state_v2", "continuous": False,
+                "configuration": {"careflow.streaming_state_profile": "isolated_v2", "careflow.bronze_source_schema": "careflow360"}}),
+        },
+        "reviewed_source_sha256": verification.reviewed_source_manifest(),
         "event_ids": {stream: {"repeated": 0, "conflicting": 0} for stream in verification.STREAMS},
         "outputs": {name: {"live": 20, "candidate": 20, "live_only": 0, "candidate_only": 0}
                     for name in (*verification.OUTPUTS, "normalized_cdc")},
@@ -34,12 +61,45 @@ def receipt():
 
 
 class CutoverEvidenceTests(unittest.TestCase):
+    def test_repeat_binds_physical_sources_and_legacy_update(self):
+        first = receipt()
+        first.update(
+            source_table_ids={stream: f"{index:08d}-1111-1111-1111-111111111111"
+                              for index, stream in enumerate(verification.STREAMS, 1)},
+            legacy_pipeline_id=cutover.LEGACY_PIPELINE_ID,
+            legacy_update_id="88888888-8888-8888-8888-888888888888",
+        )
+        second = copy.deepcopy(first)
+        second["verified_at"] = (NOW - timedelta(minutes=1)).isoformat()
+        second["candidate_update_id"] = "33333333-3333-3333-3333-333333333333"
+        for key, changed in (
+            ("source_table_ids", {**first["source_table_ids"],
+                                  "adt": "99999999-9999-9999-9999-999999999999"}),
+            ("legacy_update_id", "99999999-9999-9999-9999-999999999999"),
+        ):
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                verification.validate_repeat(first, {**second, key: changed}, now=NOW)
+
+    def test_receipt_rejects_missing_physical_or_legacy_identity(self):
+        valid = receipt()
+        valid.update(
+            source_table_ids={stream: f"{index:08d}-1111-1111-1111-111111111111"
+                              for index, stream in enumerate(verification.STREAMS, 1)},
+            legacy_pipeline_id=cutover.LEGACY_PIPELINE_ID,
+            legacy_update_id="88888888-8888-8888-8888-888888888888",
+        )
+        for field in ("source_table_ids", "legacy_pipeline_id", "legacy_update_id"):
+            incomplete = {key: value for key, value in valid.items() if key != field}
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                verification.validate_receipt(incomplete, now=NOW)
+        with self.assertRaises(ValueError):
+            verification.validate_receipt(
+                {**valid, "candidate_pipeline_id": cutover.LEGACY_PIPELINE_ID}, now=NOW)
+
     def test_only_the_actual_paused_bound_job_can_establish_a_freeze(self):
         candidate = "11111111-1111-1111-1111-111111111111"
-        job = {"job_id": 484367296292508, "settings": {"schedule": {"pause_status": "PAUSED"},
-                "tasks": [{"task_key": "refresh_lakehouse", "pipeline_task": {
-                    "pipeline_id": cutover.LEGACY_PIPELINE_ID}}]}}
-        cutover.validate_bound_job(job, cutover.BOUND_JOB_ID, candidate)
+        job = bound_job()
+        cutover.validate_bound_job(job, cutover.BOUND_JOB_ID, candidate, expected_presentation=PRESENTATION)
         invalid = []
         invalid.append(({**job, "job_id": 123}, cutover.BOUND_JOB_ID, candidate))
         invalid.append(({**job, "job_id": True}, cutover.BOUND_JOB_ID, candidate))
@@ -53,7 +113,28 @@ class CutoverEvidenceTests(unittest.TestCase):
         invalid.append((active_schedule, cutover.BOUND_JOB_ID, candidate))
         for arguments in invalid:
             with self.subTest(arguments=arguments), self.assertRaises(ValueError):
-                cutover.validate_bound_job(*arguments)
+                cutover.validate_bound_job(*arguments, expected_presentation=PRESENTATION)
+
+    def test_preparation_cannot_redirect_or_guess_consumer_schemas(self):
+        candidate = "11111111-1111-1111-1111-111111111111"
+        for mutation in ("missing", "wrong_gold", "wrong_notebook", "job_override", "duplicate_override"):
+            job = bound_job()
+            notebook = job["settings"]["tasks"][1]["notebook_task"]
+            if mutation == "missing":
+                del notebook["base_parameters"]
+            elif mutation == "wrong_gold":
+                notebook["base_parameters"]["gold_schema"] = "unrelated_schema"
+            elif mutation == "wrong_notebook":
+                notebook["notebook_path"] = "/unreviewed/another_notebook"
+            elif mutation == "job_override":
+                job["settings"]["parameters"] = [{"name": "gold_schema", "default": "unrelated_schema"}]
+            else:
+                job["settings"]["parameters"] = [{"name": "gold_schema", "default": "careflow360_gold"}] * 2
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                cutover.validate_bound_job(job, cutover.BOUND_JOB_ID, candidate, expected_presentation=PRESENTATION)
+        with self.assertRaises(ValueError):
+            cutover.validate_bound_job(bound_job(), cutover.BOUND_JOB_ID, candidate,
+                                       expected_presentation={**PRESENTATION, "gold_schema": "unrelated_schema"})
 
     def test_two_distinct_updates_match_same_complete_evidence(self):
         first = receipt()
@@ -148,12 +229,13 @@ class CutoverEvidenceTests(unittest.TestCase):
 
     def test_paused_job_does_not_certify_an_active_direct_pipeline(self):
         pipeline_id = cutover.LEGACY_PIPELINE_ID
-        spec = {"catalog": "workspace", "schema": "careflow360"}
+        spec = {"catalog": "workspace", "schema": "careflow360", "continuous": False}
         idle = {"pipeline_id": pipeline_id, "state": "IDLE", "spec": spec}
         complete = {"updates": [{"state": "COMPLETED", "full_refresh": False, "update_id": "retained"}]}
         for readback, updates in (
             ({**idle, "state": "RUNNING"}, complete),
             ({**idle, "pipeline_id": "unrelated"}, complete),
+            ({**idle, "spec": {**spec, "continuous": True}}, complete),
             (idle, {"updates": [{"state": "RUNNING", "full_refresh": False, "update_id": "new"}]}),
             (idle, {"updates": [{"state": "COMPLETED", "full_refresh": True, "update_id": "new"}]}),
         ):
@@ -187,16 +269,14 @@ class CutoverEvidenceTests(unittest.TestCase):
             nonlocal consumer_reads
             commands.append(command)
             if command[1:3] == ["jobs", "get"]:
-                value = {"job_id": 484367296292508, "settings": {"schedule": {"pause_status": "PAUSED"},
-                         "tasks": [{"task_key": "refresh_lakehouse", "pipeline_task": {
-                             "pipeline_id": cutover.LEGACY_PIPELINE_ID}}]}}
+                value = bound_job()
             elif command[1:3] == ["pipelines", "list-updates"]:
-                update_id = "legacy-update" if command[3] == cutover.LEGACY_PIPELINE_ID else second["candidate_update_id"]
+                update_id = second["legacy_update_id"] if command[3] == cutover.LEGACY_PIPELINE_ID else second["candidate_update_id"]
                 value = {"updates": [{"update_id": update_id, "state": "COMPLETED", "full_refresh": False}]}
             elif command[1:3] == ["pipelines", "get"]:
                 legacy = command[3] == cutover.LEGACY_PIPELINE_ID
                 value = {"pipeline_id": command[3], "state": "IDLE", "spec": {
-                    "catalog": "workspace", "schema": "careflow360" if legacy else second["candidate_schema"],
+                    "catalog": "workspace", "schema": "careflow360" if legacy else second["candidate_schema"], "continuous": False,
                     "configuration": {} if legacy else {"careflow.streaming_state_profile": "isolated_v2",
                                                          "careflow.bronze_source_schema": "careflow360"}}}
             elif command[1:3] == ["api", "get"]:
@@ -216,6 +296,10 @@ class CutoverEvidenceTests(unittest.TestCase):
                 destination = command[3]
                 layer = "silver" if ".careflow360_silver." in destination else "gold"
                 name = destination.split(".")[-1]
+                if name.startswith("bronze_"):
+                    value = {"full_name": destination, "table_id": second["source_table_ids"][name[7:]],
+                             "data_source_format": "DELTA"}
+                    return SimpleNamespace(stdout=json.dumps(value))
                 definition = (cutover.canonical_location_definition("workspace.careflow360.silver_adt")
                               if name == "patient_location_history" else
                               f"SELECT event_id FROM workspace.careflow360.{layer}_{name}")
@@ -253,7 +337,7 @@ class CutoverEvidenceTests(unittest.TestCase):
                     self.assertEqual(paths[2].stat().st_mode & 0o777, 0o600)
             except ImportError:
                 self.assertEqual(paths[2].stat().st_mode & 0o777, 0o600)
-            self.assertEqual(plan["legacy_update_id"], "legacy-update")
+            self.assertEqual(plan["legacy_update_id"], second["legacy_update_id"])
             self.assertTrue(all(not view["grants"] for view in plan["changes"]))
             self.assertEqual(plan["state"], "PREPARED_REQUIRES_LIVE_ACCEPTANCE")
             self.assertEqual(len(plan["changes"]), len(verification.OUTPUTS) + 1)
@@ -261,6 +345,30 @@ class CutoverEvidenceTests(unittest.TestCase):
             self.assertTrue(all(item["rollback_sql"].endswith(item["before_definition"])
                                 for item in plan["changes"]))
             self.assertEqual(consumer_reads, 2)
+            cutover.validate_plan(plan)
+            # Even a recomputed checksum cannot make a different route, omitted
+            # consumer, reordered rollback, or stale receipt an accepted plan.
+            for mutation in ("apply", "rollback", "missing", "order", "source", "time"):
+                tampered = copy.deepcopy(plan)
+                if mutation == "apply":
+                    tampered["changes"][0]["apply_sql"] = "DROP TABLE unrelated"
+                elif mutation == "rollback":
+                    tampered["changes"][0]["rollback_sql"] += " WHERE false"
+                elif mutation == "missing":
+                    tampered["changes"].pop()
+                elif mutation == "order":
+                    tampered["rollback_order"].reverse()
+                elif mutation == "source":
+                    tampered["source_table_ids"]["adt"] = "99999999-9999-9999-9999-999999999999"
+                else:
+                    tampered["prepared_at"] = (now - timedelta(hours=2)).isoformat()
+                tampered["artifact_sha256"] = verification.canonical_digest(
+                    {key: value for key, value in tampered.items() if key != "artifact_sha256"})
+                with self.subTest(plan_mutation=mutation), self.assertRaises(ValueError):
+                    cutover.validate_plan(tampered)
+            with patch.object(sys, "argv", ["prepare", "--verify-plan", str(paths[2])]), \
+                 patch.object(cutover.subprocess, "run", side_effect=AssertionError("Offline verification must not connect")):
+                cutover.main()
             for drift in ("owner", "identity", "schema", "definition", "grants"):
                 with self.subTest(drift=drift):
                     paths[2].unlink(missing_ok=True)
