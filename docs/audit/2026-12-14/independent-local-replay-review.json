@@ -1,0 +1,61 @@
+{
+  "reviewer": "root, independent from Care implementation agent",
+  "status": "PASS_REVIEWED_LOCAL_REPLAY_SCOPE",
+  "local_source_commit": "090ad5fa0b002577f76b27247ed6026d679d3892",
+  "canonical_source_commit": "c308ae94b9764659036917523b03b7621493661a",
+  "source_tree": "b777db579a5b8c74369a15e5572a0b895ca89d55",
+  "files": [
+    {
+      "path": "scripts/evaluate_synthetic_triage.py",
+      "sha256": "57f06041cc08a92f881d777d148b038eba203a37e719ebb0e04d97c701c9bbd4",
+      "review_scope": "Complete changed diff plus surrounding evaluation and registration helpers"
+    },
+    {
+      "path": "tests/test_shadow_probability_evidence.py",
+      "sha256": "3ff0beaa1e2675a894f7363a976d86ddc071a8d69a3657430247af3f6362a0fc",
+      "review_scope": "Complete changed diff plus surrounding evaluation and registration helpers"
+    },
+    {
+      "path": "src/notebooks/04_train_triage_model.py",
+      "sha256": "59051d324200d5c5cc83bc3a2b9014c3378d1af97612e67415eb3b92a0c0c7fe",
+      "review_scope": "Relevant production manifest/registration helpers and exact unchanged model digest"
+    }
+  ],
+  "independent_execution": {
+    "command": "../audit-venv/bin/python -m pytest -q tests/test_shadow_probability_evidence.py --junitxml=../audit_evidence/INDEPENDENT_CARE_LOCAL_REPLAY.xml",
+    "exit_code": 0,
+    "passed": 2,
+    "failed": 0,
+    "skipped": 0,
+    "junit_sha256": "f6db35eb88534cad27282296097c1e69e1e41d3c06fb95e0ab544ea1bf7294f1"
+  },
+  "reviewed_actual_mlflow_execution": {
+    "executed_by": "Care implementation agent",
+    "log": "audit_evidence/care-core-synthetic-evaluation.log",
+    "log_sha256": "2d425eea64ebcaba4c0159e8e256a78dc7e5e3fe0e72e0f022ee018e5443ba94",
+    "independently_repeated": false,
+    "receipt": "audit_evidence/CARE_CORE_VALIDATION.json"
+  },
+  "conclusions": [
+    "Local path now supplies the actual source-bound training manifest and release key to production release helpers.",
+    "Fresh isolated model contains fewer than the bounded25-version inventory; exact retry creates no version and conflict paths preserve alias.",
+    "Version-count and conflict result fields follow assertions against actual local registry responses, not hardcoded expected success without checks.",
+    "Production model source/digest and native daily workflow are unchanged."
+  ],
+  "limitations": [
+    "Independent two-case execution uses explicit service doubles and proves context propagation/probability guards only.",
+    "The real local MLflow run is evidenced by original log and matching source hashes; it was reviewed, not repeated.",
+    "Local SDK0.176.0 differs from native model pin0.174.0; no native registry/runtime compatibility or clinical validity claim.",
+    "No Databricks, provider, live permissions or registry requests were performed by this review."
+  ],
+  "actually_reviewed_and_tested_source": {
+    "local_source_commit": "9a68e26e4d4d781a0b317c3d346b6eb86cf87ad6",
+    "canonical_source_commit": "a461a147457d1a6df794df5773020d5a54cff997",
+    "source_tree": "013e3d912ea7f33da1a36b2a318d07f667450a65"
+  },
+  "successor_binding": {
+    "status": "PASS_IDENTICAL_REVIEWED_BLOBS",
+    "scope": "All three reviewed evaluator/test/model blobs are byte-identical in the maintenance-only successor; original two-case execution reused without rerun. The changed lifecycle helper/test/runbook are covered by the separate lifecycle reviewer.",
+    "original_receipt_sha256": "ae8ec82e370fc93bed4e860f6d26aac42f78d6708fbee98b7216dbeea0715021"
+  }
+}

@@ -267,14 +267,24 @@
     "root_cause": "Existing checkpoint-compatible dedup operator does not store event-time state suitable for the intended bounded eviction.",
     "technical_impact": "State can grow as historical event identities accumulate; growth magnitude in the actual workspace is unmeasured.",
     "business_impact": "Future resource pressure can increase triggered processing cost or reliability risk under Free Edition quotas.",
-    "correction": "Existing isolated_v2 operators are unchanged. Completed physical-source/update/specification/consumer-binding receipt safeguards and offline plan verification; added checkpoint eviction/replay/late-conflict and complete local downstream restart/schema/row parity fixtures. Active migration remains blocked until approved native acceptance.",
+    "correction": "Existing isolated_v2 operators remain unchanged. Completed local migration/recovery fixtures and format3 guards, plus a concrete opt-in native protocol and persistent original-Bronze/candidate lifecycle with exact inverse. Actual migration still requires approved native acceptance.",
     "regression_tests": [
       "Local generated Structured Streaming compatibility/parity fixture passes; native pipeline migration NOT TESTED",
       "276 final unit executions (267 distinct) and two generated local Spark programs passed; no native execution."
     ],
     "deployment_implications": "Requires explicit migration approval, isolated quota capacity and native checkpoint/consumer verification. In-place change or reset prohibited.",
-    "rollback_implications": "Retain original writer/checkpoint and consumers until approved cutover acceptance; revert consumer bindings to original generation if isolated candidate fails. Delete no history.",
-    "verification_status": "IMPLEMENTED \u2014 NATIVE VERIFICATION REQUIRED; ACTIVE MIGRATION BLOCKED"
+    "rollback_implications": "Preserve all existing producers/checkpoints/history. After an approved switch, pause writers and incrementally catch up original legacy state, require fresh full parity and consumer identity/grant/schema checks, restore only applied views and exact original paused job settings, retain unused candidate alias/outputs, then separately approve resume. Genuine late-history differences block automatic rollback.",
+    "verification_status": "IMPLEMENTED \u2014 NATIVE VERIFICATION REQUIRED; ACTIVE MIGRATION BLOCKED",
+    "lifecycle_completion": {
+      "canonical_source_commit": "c308ae94b9764659036917523b03b7621493661a",
+      "local_tested_source_commit": "090ad5fa0b002577f76b27247ed6026d679d3892",
+      "source_tree": "b777db579a5b8c74369a15e5572a0b895ca89d55",
+      "evidence": "lifecycle-validation.json",
+      "implemented": "Default-inactive existing-resource protocol; exact four-Bronze selection; persistent seven-task candidate refresh/routing contract with actual-run snapshot checks; retained-history SQL guard; complete job/view inverse; model original-Bronze alias. Active legacy and all checkpoint producers unchanged.",
+      "validation": "303 local unit executions /294 distinct IDs;42 affected main cases/135subtests included;6 real generated Spark SQL cases; final independent lifecycle21/53+11probes and evaluator2cases.",
+      "active_migration_status": "BLOCKED_NATIVE_ACCESS_APPROVAL_AND_CAPACITY",
+      "development_dispositions": "Draft persisted-contract, actual-run and maintenance/version-fence issues reproduced and corrected before final source. Maintenance is disabled only in generated inactive proposal; strict boolean/run-state and legacy-version fences retained. No additional baseline finding count."
+    }
   },
   {
     "id": "CF-009",

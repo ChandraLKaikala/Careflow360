@@ -1,8 +1,22 @@
 # CareFlow360 remediation report
 
-**Current guard follow-up:** replayed source `52a800b1f671721ed9cafed8cb2a079aa7964eba` (identical tree to tested `91927b5a2fa50e816b1867cd09825c76f43a48e0`), from owner main `8ba507cf4bdb09b290d3fb9d0e816f44c3e81754` on `audit/2026-12-14-careflow-output-guards`. The narrow adversarial review corrected two additional, reproducible migration-tool defects, CF-010 and CF-011. [Evidence](docs/audit/2026-12-14/bounded-state-followup.json) records the failed probes, 29 passing targeted tests / 95 passing subtests, exact source hashes and preserved active configuration. [Independent review](docs/audit/2026-12-14/independent-guard-review.json) passed 19 cases / 82 subtests; those reruns are not added to the primary total. No new native, Spark, model or full-suite execution is claimed for this guard-only change. Current native migration remains **BLOCKED**. The owner merged [PR175](https://github.com/ChandraLKaikala/Careflow360/pull/175) at 12:31:10 UTC on December 14; the new branch preserves that merge and the earlier review branch. The audit agents did not merge or deploy. The owner push workflow and actual workspace state remain separate verification scopes.
+**Current lifecycle follow-up:** canonical GitHub source `c308ae94b9764659036917523b03b7621493661a` and locally tested `090ad5fa0b002577f76b27247ed6026d679d3892` have the identical tree `b777db579a5b8c74369a15e5572a0b895ca89d55`. The isolated branch `audit/2026-12-14-careflow-bounded-lifecycle` starts from owner main `b6859a1a72bc21c704b7458966bd647d63d620a6` after the owner merged [PR176](https://github.com/ChandraLKaikala/Careflow360/pull/176). This follow-up completes opt-in CF-008 lifecycle/orchestration tooling and real local model release-replay verification. The active legacy profile and all bundle/resource/model bytes remain unchanged; native migration is **BLOCKED**. [Current validation](docs/audit/2026-12-14/lifecycle-validation.json), [independent lifecycle review](docs/audit/2026-12-14/independent-lifecycle-review.json), [final maintenance addendum](docs/audit/2026-12-14/independent-maintenance-review.json) and [independent local replay review](docs/audit/2026-12-14/independent-local-replay-review.json) distinguish executed local evidence from unexecuted native actions. Earlier phases below remain historical. The agents did not merge, deploy or modify a workspace; owner push/deployment effects require separate readback.
 
-## Current migration-guard corrections
+## Current core lifecycle completion
+
+| Gap | Implemented correction | Evidence / remaining gate |
+| --- | --- | --- |
+| A view-only draft did not stop growth of old Silver state or persist candidate refresh | Optional existing-job patch selects exactly four original Bronze flows and runs the candidate within the existing presentation task; twelve routes remain stable | Native flow/identity receipts required before preparation; current YAML/default is unchanged |
+| Ongoing model/validation/maintenance paths could diverge after a consumer switch | Candidate intake plus original-Bronze-vitals alias; original split validation/landing; maintenance disabled with retention false; full persisted job and actual run task contracts | Generated settings and inverse pass official schema; route/override/retry/conflict probes pass |
+| No executable existing-resource native acceptance orchestration | Default-inactive runner verifies exact deployed source and records one Bronze-only probe, two candidate updates and existing strict format3 comparisons | Pure protocol/failure tests pass; zero native calls; capacity/access/approval remain blockers |
+| Full retained history could diverge beyond bounded-state horizon | Reconcile immutable identity and exact business payloads/types/multiplicity against all retained original Bronze; late/revised/candidate-only discrepancies fail | Six generated real Spark SQL cases pass; native late recovery remains an explicit approved decision |
+| Local MLflow replay context was omitted | Use the actual production manifest helper/model digest; retry the same version, reject changed manifest/run and preserve alias | Real temporary local MLflow run passes; no native model or clinical claim |
+
+The plan retains all seven task keys and the original job/pipeline IDs, source checkpoints, landing history, model bytes, dependencies and 02:00 UTC schedule. Only the generated inactive request changes task routing and disables automatic retries for the candidate-submitting notebook. It retains but disables the seventh maintenance task during the proposed lifecycle: VACUUM=false alone would still allow OPTIMIZE to advance frozen legacy Delta versions. The exact inverse restores the original maintenance setting. The exact original request is retained as the inverse. The notebook's default empty lifecycle contract preserves current behavior. See [REPLAY_RECOVERY.md](docs/REPLAY_RECOVERY.md#opt-in-native-acceptance-and-persistent-lifecycle) and [lifecycle-validation.json](docs/audit/2026-12-14/lifecycle-validation.json).
+
+Independent review caught two draft issues: excluded circular contract hashing needed a separate persisted-contract equality check, and actual run snapshots needed full routing validation beyond current job settings. Both now reject the reproduced counterexamples; the receipt preserves the before/after evidence. These are pre-commit development corrections within this implementation, not added historical defect counts.
+
+## Earlier migration-guard corrections
 
 | Finding | Before → corrected behavior | Scope |
 | --- | --- | --- |
@@ -11,7 +25,7 @@
 
 Candidate stream versions may advance during the required second equal-output update, but cannot regress or change identity/schema. Legacy versions remain fixed. Materialized views are bound to their UUID/type/owning pipeline and the existing update/specification fences; no materialized-view time-travel or history query is introduced. Old format1/2 receipts must be regenerated under current code. A checksum and local source digest remain integrity evidence, not a signature, writer lock or proof of deployed bytes.
 
-## Remaining-work implementation
+## Prior candidate-validation implementation
 
 | Item | Implemented behavior | Verification / remaining gate |
 | --- | --- | --- |
@@ -60,8 +74,8 @@ No tables, model versions, histories, checkpoints, landing files, permissions, s
 
 ## Blocked correction
 
-CF-008 is an existing legacy-state growth limitation, reproduced locally. Switching the checkpoint-owned operator in place would violate the safety contract. The repository already contains an isolated bounded-state candidate; use that infrastructure after explicit migration approval and native parity/restart/consumer acceptance. No replacement framework or checkpoint reset was introduced.
+CF-008 is an existing legacy-state growth limitation, reproduced locally. Switching the checkpoint-owned operator in place would violate the safety contract. The existing isolated bounded-state candidate now has the concrete opt-in native protocol, retained-history guard, persistent seven-task lifecycle request and exact inverse. Use that infrastructure only after explicit migration approval and native parity/restart/consumer acceptance. No replacement framework or checkpoint reset was introduced.
 
 ## Review and release
 
-The entire implementation diff and affected downstream contracts were reviewed. Final local tests passed; native validation remains blocked. Obtain an independent change review, restore authorized workspace read access, compare the concrete bound plan and approve deployment before any live application. Dashboard/Genie publication and any state migration need their own scoped approval. Rollback is described in [ROLLBACK_PLAN.md](ROLLBACK_PLAN.md).
+The entire implementation diff and affected downstream contracts were reviewed. Final local tests passed; native validation remains blocked. The current independent change reviews are recorded above. Restore authorized workspace read access, compare the concrete bound plan and approve deployment before any live application. Dashboard/Genie publication and any state migration need their own scoped approval. Rollback is described in [ROLLBACK_PLAN.md](ROLLBACK_PLAN.md).

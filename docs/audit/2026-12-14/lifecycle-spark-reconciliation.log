@@ -1,0 +1,23 @@
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/14 07:44:13 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+26/12/14 07:44:13 WARN MacAddressUtil: Failed to find a usable hardware address from the network interfaces; using random bytes: 2a:ea:8c:07:68:f2:cc:e9
+
+[Stage 0:>                                                          (0 + 2) / 2]
+
+
+{
+  "execution_class": "LOCAL_GENERATED_SPARK_SQL",
+  "spark_version": "3.5.8",
+  "cases_passed": 6,
+  "cases": [
+    "null payload, invalid keys and metadata-only duplicate preserve exact business coverage",
+    "missing genuine beyond-watermark event is rejected",
+    "changed-time reuse of a permanent identity is rejected",
+    "candidate-only payload is rejected",
+    "revised vital history must not disappear",
+    "implicit non-money field coercion is rejected before set comparison"
+  ],
+  "module_sha256": "8ce6eacd13ca975cf4d23841135b976b61d38f299907b68ad37bd52a4f4771e1",
+  "native_or_delta_or_checkpoint_cases": 0
+}

@@ -1,0 +1,325 @@
+{
+  "scope": "CORE_CF008_REPOSITORY_LIFECYCLE_AND_REAL_LOCAL_MODEL_REPLAY",
+  "base_commit": "b6859a1a72bc21c704b7458966bd647d63d620a6",
+  "branch": "audit/2026-12-14-careflow-bounded-lifecycle",
+  "status": "LOCAL_PASS_NATIVE_AND_APPLY_BLOCKED",
+  "native_workspace_calls": 0,
+  "files": [
+    {
+      "path": "docs/REPLAY_RECOVERY.md",
+      "sha256": "fbab9cd1c11f31a7aa0ab175030f377ebb308fdbae20f8a476958e550265d87f",
+      "lines": 239
+    },
+    {
+      "path": "scripts/bounded_state_lifecycle.py",
+      "sha256": "2f4c7d2a8e7993416fd793d6555358c6eb409837112b2d6d13791c4fd9b6b71d",
+      "lines": 730
+    },
+    {
+      "path": "scripts/evaluate_synthetic_triage.py",
+      "sha256": "57f06041cc08a92f881d777d148b038eba203a37e719ebb0e04d97c701c9bbd4",
+      "lines": 350
+    },
+    {
+      "path": "scripts/prepare_bounded_state_cutover.py",
+      "sha256": "f92abdf3ca453c8e9f7dfb64122f1fc809516172e1ead3fd07e53c4581ff9d12",
+      "lines": 374
+    },
+    {
+      "path": "scripts/prepare_bounded_state_lifecycle.py",
+      "sha256": "66edcabcdbee7b53ff53317652eac37a506344fa339b03bae3c867f479e78a05",
+      "lines": 96
+    },
+    {
+      "path": "scripts/run_bounded_state_acceptance.py",
+      "sha256": "b269190d68afb9c9b419c785b897125d62b34c748ec2c72d05f878a8c2303f48",
+      "lines": 221
+    },
+    {
+      "path": "scripts/verify_bounded_state_candidate.py",
+      "sha256": "6b4cd7e6848e9b9cb8e18f5691494d951829eb6547f2305e98ffb696875f2c88",
+      "lines": 553
+    },
+    {
+      "path": "src/notebooks/03_create_views.py",
+      "sha256": "5c70dab7f78cab07a775c61b300ebabc06e32926594381d48eefe5d4ba069427",
+      "lines": 422
+    },
+    {
+      "path": "tests/integration/check_bounded_lifecycle_reconciliation.py",
+      "sha256": "b96c29dae9f73210d9742d5d32aeb2a3cc9c61a75b257e8bed3fe59b60cea210",
+      "lines": 95
+    },
+    {
+      "path": "tests/test_bounded_state_lifecycle.py",
+      "sha256": "e6e76b0b95841a3dc8542481428526946b7f3cae9bc8f6923c116f91aef93a63",
+      "lines": 470
+    },
+    {
+      "path": "tests/test_shadow_probability_evidence.py",
+      "sha256": "3ff0beaa1e2675a894f7363a976d86ddc071a8d69a3657430247af3f6362a0fc",
+      "lines": 57
+    }
+  ],
+  "unit": {
+    "command": "../audit-venv/bin/python -m unittest discover -s tests -p 'test_*.py' -v > ../audit_evidence/care-core-full-unit-final.log 2>&1",
+    "exit_code": 0,
+    "executions": 303,
+    "distinct_test_ids": 294,
+    "passed": 303,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 5.744,
+    "log_sha256": "fbb2bfba2b13f388e3fb5e11bc82c65b4b8c5f9c518c0b67f22b54115ee795f6",
+    "unique_ids_sha256": "8e417550185a2e73a6e250ff8cb7226451f67cacb5be5a58ca910d62d9e93798",
+    "duplicate_ids": [
+      "test_app_dashboard_contract.AppDashboardContracts.test_accepts_bound_resources_and_trims_whitespace",
+      "test_app_dashboard_contract.AppDashboardContracts.test_limit_parameters_reject_out_of_range_and_noninteger_values",
+      "test_app_dashboard_contract.AppDashboardContracts.test_missing_resource_binding_fails_closed",
+      "test_app_dashboard_contract.AppDashboardContracts.test_mixed_schema_and_table_roles_are_rejected",
+      "test_app_dashboard_contract.AppDashboardContracts.test_queries_are_aggregate_only_and_time_bounded",
+      "test_app_dashboard_contract.AppDashboardContracts.test_recent_activity_excludes_future_hours",
+      "test_app_dashboard_contract.AppDashboardContracts.test_rejects_sql_identifier_injection_and_partial_names",
+      "test_app_dashboard_contract.AppDashboardContracts.test_rejects_untrusted_warehouse_paths",
+      "test_app_dashboard_contract.AppDashboardContracts.test_workspace_hostname_requires_https_and_no_path_or_userinfo"
+    ],
+    "log_path": "docs/audit/2026-12-14/lifecycle-unit-tests.log"
+  },
+  "affected": {
+    "command": "../audit-venv/bin/python -m pytest -q tests/test_bounded_state_lifecycle.py tests/test_bounded_state_cutover_evidence.py tests/test_bounded_state_verifier_snapshot.py tests/test_shadow_probability_evidence.py --junitxml=../audit_evidence/care-core-affected-final.xml",
+    "exit_code": 0,
+    "main_cases_passed": 42,
+    "subtests_passed": 135,
+    "failed": 0,
+    "skipped": 0,
+    "junit_sha256": "2b32393c2f7f44a9d3343627deb0b50b40802db477bb2271bcf5ff0ff819bdd4",
+    "included_in_main_suite": true
+  },
+  "static": {
+    "command": "../audit-venv/bin/python tests/static_validate.py",
+    "exit_code": 0,
+    "log_sha256": "f0d85d8aed1233372f317b7381bf1f597d08e11bd1c885490a085b4217f1c6d0"
+  },
+  "spark": {
+    "command": "SPARK_LOCAL_IP=127.0.0.1 ../audit-venv/bin/python tests/integration/check_bounded_lifecycle_reconciliation.py > ../audit_evidence/care-core-retained-reconciliation-final.log 2>&1",
+    "exit_code": 0,
+    "cases_passed": 6,
+    "failed": 0,
+    "spark_version": "3.5.8",
+    "execution_class": "LOCAL_GENERATED_SPARK_SQL",
+    "executed_module_sha256": "8ce6eacd13ca975cf4d23841135b976b61d38f299907b68ad37bd52a4f4771e1",
+    "final_reconciliation_function_ast_sha256": "02d6bdf51bd785456b341dfb8b14aeac5122419e2cddf58468443fdf22d25ba1",
+    "scope_note": "Execution preceded only final job/run-task and inactive maintenance-policy guards; retained-history reconciliation and its callees/query bodies remained unchanged. No Delta/native/checkpoint behavior executed. Final guards are covered by affected/full unit tests and independent direct probes.",
+    "log_sha256": "75840f905e8a4ae0d79dabaa46073ee508934710de80bd21a655b40ccd4d588a",
+    "log_path": "docs/audit/2026-12-14/lifecycle-spark-reconciliation.log"
+  },
+  "model": {
+    "command": "../care-eval-venv/bin/python scripts/evaluate_synthetic_triage.py > ../audit_evidence/care-core-synthetic-evaluation.log 2>&1",
+    "exit_code": 0,
+    "execution_class": "REAL_TEMPORARY_LOCAL_MLFLOW_REGISTRY_WITH_GENERATED_PATIENTS",
+    "evaluator_sha256": "57f06041cc08a92f881d777d148b038eba203a37e719ebb0e04d97c701c9bbd4",
+    "model_notebook_sha256": "59051d324200d5c5cc83bc3a2b9014c3378d1af97612e67415eb3b92a0c0c7fe",
+    "log_sha256": "2d425eea64ebcaba4c0159e8e256a78dc7e5e3fe0e72e0f022ee018e5443ba94",
+    "results": {
+      "candidate": {
+        "accuracy": 0.8416666666666667,
+        "balanced_accuracy": 0.8775427634596749,
+        "f1_macro": 0.8701393396820596
+      },
+      "candidate_recall_by_class": {
+        "1": 0.9705882352941176,
+        "2": 0.9550561797752809,
+        "3": 0.8936170212765957,
+        "4": 0.6666666666666666,
+        "5": 0.9017857142857143
+      },
+      "class_support": {
+        "1": 34,
+        "2": 89,
+        "3": 188,
+        "4": 177,
+        "5": 112
+      },
+      "extra_trees_same_independent_cohort": {
+        "accuracy": 0.8383333333333334,
+        "balanced_accuracy": 0.8533091442349295,
+        "f1_macro": 0.8633901623315463
+      },
+      "fit_seconds_local": 0.363,
+      "isolated_promotion": {
+        "conflicting_manifest_and_run_rejected": true,
+        "manifest_reused_verified_version": true,
+        "mismatched_artifact_preserved_alias": true,
+        "release_key": "manual-610f16a3784a295e6a62d91f917d98e815e5fa708150e8fe9b072a3429aea768",
+        "release_retry_added_versions": 0,
+        "starting_alias": 1,
+        "training_manifest": "610f16a3784a295e6a62d91f917d98e815e5fa708150e8fe9b072a3429aea768",
+        "verified_alias": 2
+      },
+      "majority_baseline": {
+        "accuracy": 0.31333333333333335,
+        "balanced_accuracy": 0.2,
+        "f1_macro": 0.09543147208121827
+      },
+      "patient_overlap": 0,
+      "synthetic_heart_rate_reference": {
+        "evaluation_n": 600,
+        "injected_plus_15_bpm_shift_sd": 0.7312330182841792,
+        "observed_shift_sd": -0.03412526039375114,
+        "reference_n": 1400
+      },
+      "training_patients": 1400,
+      "unseen_patients": 600
+    },
+    "environment": {
+      "python": "3.12.16",
+      "mlflow_skinny": "3.18.1",
+      "pandas": "2.3.3",
+      "scikit_learn": "1.7.2",
+      "PyYAML": "6.0.2",
+      "databricks_sdk_resolved": "0.176.0",
+      "runtime_model_sdk_pin_unchanged": "0.174.0"
+    },
+    "limitations": "Local registration/replay only; no native MLflow/UC, workspace Champion, patient data or clinical claims",
+    "log_path": "docs/audit/2026-12-14/lifecycle-local-mlflow.log"
+  },
+  "schema": {
+    "execution_class": "OFFLINE_OFFICIAL_JSON_SCHEMA_WITH_GENERATED_METADATA",
+    "schema_source": "databricks bundle schema, installed CLI1.30.0",
+    "schema_sha256": "e126e9fc7f934ba224ad34c050370c22b47901f99d4e304221c4998f5a0f4801",
+    "pipeline_task_refresh_selection_supported": true,
+    "results": [
+      {
+        "request": "apply",
+        "passes": true,
+        "errors": [],
+        "task_keys": [
+          "generate_sample_events",
+          "refresh_lakehouse",
+          "create_presentation_views",
+          "create_policy_docs",
+          "train_triage_model",
+          "validate_project",
+          "maintenance"
+        ],
+        "schedule": {
+          "quartz_cron_expression": "0 0 2 * * ?",
+          "timezone_id": "UTC",
+          "pause_status": "PAUSED"
+        }
+      },
+      {
+        "request": "inverse",
+        "passes": true,
+        "errors": [],
+        "task_keys": [
+          "generate_sample_events",
+          "refresh_lakehouse",
+          "create_presentation_views",
+          "create_policy_docs",
+          "train_triage_model",
+          "validate_project",
+          "maintenance"
+        ],
+        "schedule": {
+          "quartz_cron_expression": "0 0 2 * * ?",
+          "timezone_id": "UTC",
+          "pause_status": "PAUSED"
+        }
+      }
+    ],
+    "unsupported_property_negative_control_rejected": true,
+    "contract_json_bytes": 13104,
+    "source_sha256": {
+      "scripts/bounded_state_lifecycle.py": "2f4c7d2a8e7993416fd793d6555358c6eb409837112b2d6d13791c4fd9b6b71d",
+      "scripts/run_bounded_state_acceptance.py": "b269190d68afb9c9b419c785b897125d62b34c748ec2c72d05f878a8c2303f48",
+      "scripts/prepare_bounded_state_lifecycle.py": "66edcabcdbee7b53ff53317652eac37a506344fa339b03bae3c867f479e78a05",
+      "src/notebooks/03_create_views.py": "5c70dab7f78cab07a775c61b300ebabc06e32926594381d48eefe5d4ba069427",
+      "tests/test_bounded_state_lifecycle.py": "e6e76b0b95841a3dc8542481428526946b7f3cae9bc8f6923c116f91aef93a63"
+    },
+    "limits": "No workspace request, native task parameter-limit test, pipeline execution, plan apply or deployment. Actual pipeline selection/runtime/quota support remains native acceptance.",
+    "status": "PASS",
+    "command": "PYTHONPATH=audit-tools/python python audit_evidence/verify_care_lifecycle_schema.py",
+    "exit_code": 0,
+    "task_disabled_supported": true,
+    "disabled_task_official_url": "https://docs.databricks.com/aws/en/jobs/disabled-tasks"
+  },
+  "preserved": {
+    "databricks.yml": "d3e5125bfee08261cd842e6939d2aeffc17dcd7915cae26fa0a27c74cb04f129",
+    "resources/01_uc.yml": "3f88976be712ddd2b3cc6f6a464738639b729f9a4b1cb89543c1f0dcbfbde111",
+    "resources/02_pipeline.yml": "186e8e36f284e37636b826eb4fe13773d0b0da53bb22a1a3d8a4be626e5a8b9c",
+    "resources/03_jobs.yml": "523e6f885f7142ca77eb9803c92d23affb825b0155c6b0966797657c1190802e",
+    "src/pipelines/01_bronze.py": "10b8852f08a27804ec343eda39f7d07aea4d527760f4b9beeefb64b59a88139c",
+    "src/pipelines/02_silver.py": "91bfe1fc0cc3e1f0cb76b46e9dbb4b1e21dde2d1d48d46a9492a868077e48f4e",
+    "src/pipelines/03_gold.py": "93bbe9b5dcff226334c5c34e74d66692ff674f5f97c59ce2ac3715de882dfd48",
+    "src/notebooks/04_train_triage_model.py": "59051d324200d5c5cc83bc3a2b9014c3378d1af97612e67415eb3b92a0c0c7fe",
+    "src/notebooks/06_validate.py": "6b2d543b4b51428044d2bc23de76899674e4321c3cb51ace0eeffbb70a4227bd",
+    "src/notebooks/10_maintenance.py": "75b9b7c50f0887f7c8d7f527330cea3a282013e21a999c733a280ffc1a571898"
+  },
+  "limits": [
+    "Native candidate provisioning/execution, default profile change, consumer cutover/rollback and job reset were not performed or authorized.",
+    "Free Edition one-pipeline-per-type capacity, SDK auth/deployed source bytes, native selected-flow semantics, exact dynamic parameter readback, native ordering/AUTO CDC/restart/state metrics and permissions remain runtime blockers.",
+    "No atomic multi-table publication guarantee; candidate pipeline partial advancement remains visible and stops dependent job tasks."
+  ],
+  "local_tested_source_commit": "090ad5fa0b002577f76b27247ed6026d679d3892",
+  "canonical_github_source_commit": "c308ae94b9764659036917523b03b7621493661a",
+  "source_tree": "b777db579a5b8c74369a15e5572a0b895ca89d55",
+  "canonical_source_tree_equal": true,
+  "independent_review": {
+    "lifecycle": "docs/audit/2026-12-14/independent-lifecycle-review.json",
+    "local_replay": "docs/audit/2026-12-14/independent-local-replay-review.json",
+    "scope": "Nine lifecycle/test/runbook source blobs plus two evaluator/test blobs, separately reviewed; native execution excluded",
+    "maintenance_addendum": "docs/audit/2026-12-14/independent-maintenance-review.json",
+    "final_lifecycle_cases": 21,
+    "final_lifecycle_subtests": 53,
+    "final_direct_probes": 11,
+    "local_replay_cases": 2
+  },
+  "log_normalization": [
+    {
+      "source": "care-core-full-unit-final.log",
+      "repository_file": "lifecycle-unit-tests.log",
+      "raw_sha256": "fbb2bfba2b13f388e3fb5e11bc82c65b4b8c5f9c518c0b67f22b54115ee795f6",
+      "repository_sha256": "fbb2bfba2b13f388e3fb5e11bc82c65b4b8c5f9c518c0b67f22b54115ee795f6",
+      "reason": "Normalize terminal CR/line-end whitespace; do not omit content or failures"
+    },
+    {
+      "source": "care-core-synthetic-evaluation.log",
+      "repository_file": "lifecycle-local-mlflow.log",
+      "raw_sha256": "2d425eea64ebcaba4c0159e8e256a78dc7e5e3fe0e72e0f022ee018e5443ba94",
+      "repository_sha256": "2d425eea64ebcaba4c0159e8e256a78dc7e5e3fe0e72e0f022ee018e5443ba94",
+      "reason": "Normalize terminal CR/line-end whitespace; do not omit content or failures"
+    },
+    {
+      "source": "care-core-retained-reconciliation-final.log",
+      "repository_file": "lifecycle-spark-reconciliation.log",
+      "raw_sha256": "75840f905e8a4ae0d79dabaa46073ee508934710de80bd21a655b40ccd4d588a",
+      "repository_sha256": "ba2761cd1eeea7e22bb5b966d43a8af15bc939ea72e5852fc55f523a529564bb",
+      "reason": "Normalize terminal CR/line-end whitespace; do not omit content or failures"
+    }
+  ],
+  "maintenance_development_correction": {
+    "before_evidence": {
+      "scope": "New inactive lifecycle integration gap; actual unchanged maintenance function with generated Delta metadata",
+      "native_calls": 0,
+      "source_maintenance_sha256": "75b9b7c50f0887f7c8d7f527330cea3a282013e21a999c733a280ffc1a571898",
+      "retention_parameter": false,
+      "file_count": 32,
+      "actual_statements": [
+        "OPTIMIZE workspace.careflow360.silver_adt"
+      ],
+      "expected_no_legacy_silver_mutation": true,
+      "reproduced": true
+    },
+    "after": "Generated seventh task disabled=true; retention=false retained. Actual run disabled field must be a boolean and equal the persisted approved policy. Default notebook/bundle unchanged and exact inverse restores original settings.",
+    "non_boolean_probe": "Independent actual-run disabled=1 acceptance was corrected before this source successor; integer/float/string/null/missing/false now reject.",
+    "limitations": "Explicit partial selection, repair rerun_tasks and direct notebook execution can bypass scheduler disable; these operator actions require separate review and unchanged strict legacy-version fences will reject resulting mutations.",
+    "classification": "AGENT_DEVELOPMENT_INTEGRATION_CORRECTION_NOT_NEW_BASELINE_FINDING"
+  },
+  "prior_source": {
+    "local": "9a68e26e4d4d781a0b317c3d346b6eb86cf87ad6",
+    "canonical": "a461a147457d1a6df794df5773020d5a54cff997",
+    "tree": "013e3d912ea7f33da1a36b2a318d07f667450a65",
+    "scope": "Historical first source checkpoint before inactive maintenance/version-fence correction; no history rewrite"
+  }
+}
