@@ -405,5 +405,85 @@
     "replayed_source_commit": "52a800b1f671721ed9cafed8cb2a079aa7964eba",
     "source_tree_identical": "57bab2cc2522cf8260f040a7b40060b5e105db71",
     "review_branch": "audit/2026-12-14-careflow-output-guards"
+  },
+  {
+    "repository": "ChandraLKaikala/Careflow360",
+    "classification": "CONFIRMED_DEFECT",
+    "baseline_commit": "c372fe524d5586b1c250b6b362699d9737542684",
+    "corrected_source_commit": "f28fe84a9344d54d930be2172602230e907b6d5e",
+    "local_tested_source_commit": "6bc07de05d2a99005d94d6e96d60b3d81b61f627",
+    "review_branch": "audit/2026-12-14-careflow-consumer-preflight",
+    "verification_status": "FIXED_AND_VERIFIED_LOCAL_ENTRY_POINTS_NATIVE_AND_APPLY_BLOCKED",
+    "id": "CF-012",
+    "severity": "P2",
+    "title": "Lifecycle preparation reused stale captured consumer metadata and inverse SQL",
+    "locations": [
+      {
+        "path": "scripts/prepare_bounded_state_lifecycle.py",
+        "lines": "24-64",
+        "cell": null
+      }
+    ],
+    "existing_implementation": "Two snapshots rechecked compared producers/history but omitted current metadata/ACLs for eleven other cutover consumers; the lifecycle artifact reused all captured inverse records.",
+    "evidence": [
+      "Actual prepare() accepted independent patient_360 definition, owner, grants, UUID and column changes; no table/grant read for that consumer occurred. Independent root reproduction confirms all five mutations and unchanged control.",
+      "Generated first/second-read regressions initially failed; final50/198 affected cases pass with all12 consumer readbacks. See preflight-validation.json."
+    ],
+    "root_cause": "The parity output inventory was treated as if it covered the complete twelve-consumer cutover inventory.",
+    "technical_impact": "An inactive lifecycle artifact could contain stale consumer route fingerprints and an inverse that no longer matched the current view.",
+    "business_impact": "Operators could review misleading rollback/freshness evidence. Existing explicit approval and mandatory immediate pre-apply revalidation remained in place; no actual overwrite or permission change was observed.",
+    "correction": "Validate the incoming plan before API reads; rebuild all12 current consumer_change records before and after preparation; require exact identity/type/owner/full columns/definition and normalized direct grants to equal the captured records.",
+    "regression_tests": [
+      "LifecyclePreparationTests: all12 readbacks twice, exact inverse, before/after UUID/type/owner/ACL/column/text drift, API failures, valid normalized ACL order, early invalid-plan rejection.",
+      "Independent15 cases/84 subtests plus30 direct probes pass; counts overlap primary suite."
+    ],
+    "deployment_implications": "Read-only preparer correction. Fresh current-source cutover/native evidence is required; no active graph, schedule, permissions or checkpoints changed. Metadata fences are not locks.",
+    "rollback_implications": "A reviewed coordinated source revert reopens stale inverse preparation; retain failures and prohibit stale artifact use. Future live rollback still requires fresh exact metadata and separate approval."
+  },
+  {
+    "repository": "ChandraLKaikala/Careflow360",
+    "classification": "CONFIRMED_DEFECT",
+    "baseline_commit": "c372fe524d5586b1c250b6b362699d9737542684",
+    "corrected_source_commit": "f28fe84a9344d54d930be2172602230e907b6d5e",
+    "local_tested_source_commit": "6bc07de05d2a99005d94d6e96d60b3d81b61f627",
+    "review_branch": "audit/2026-12-14-careflow-consumer-preflight",
+    "verification_status": "FIXED_AND_VERIFIED_LOCAL_ENTRY_POINTS_NATIVE_AND_APPLY_BLOCKED",
+    "id": "CF-013",
+    "severity": "P1",
+    "title": "Native acceptance checked pipeline destinations but not effective Spark read routes",
+    "locations": [
+      {
+        "path": "scripts/run_bounded_state_acceptance.py",
+        "lines": "73-102",
+        "cell": null
+      },
+      {
+        "path": "scripts/verify_bounded_state_candidate.py",
+        "lines": "422-438",
+        "cell": null
+      },
+      {
+        "path": "scripts/prepare_bounded_state_cutover.py",
+        "lines": "280-298",
+        "cell": null
+      }
+    ],
+    "existing_implementation": "Top-level PipelineSpec catalog/schema and profile checks did not constrain careflow.catalog/careflow.schema, or match careflow.landing_volume to bound generator routing.",
+    "evidence": [
+      "Actual run_protocol with generated adapters reached original and candidate update-submission boundaries under mismatched effective catalog/schema; actual Bronze/Silver AST expressions selected an unrelated catalog or landing path. No native request was sent.",
+      "The wrong source/target could also be accepted by read-only verifier/preparer checks; new tests reject inconsistent routes even when supplied pipeline specification digests agree.",
+      "Native/generator/override/default cases failed before correction; final affected50/198 and independent15/84 plus30 probes pass."
+    ],
+    "root_cause": "Pipeline output namespace was incorrectly used as evidence for separately configured input expressions and generator landing provenance.",
+    "technical_impact": "A future approved protocol could submit an update whose code reads a different namespace or volume from the checked retained source identity. Actual native behavior and access outcome were not tested.",
+    "business_impact": "Unreviewed data could enter a migration rehearsal, or the update could fail; Unity Catalog permissions still apply and were not bypassed.",
+    "correction": "Share effective Spark catalog/schema/profile/Bronze-source checks across runner/verifier/preparers, using actual code defaults. Require original landing path to match bound generator parameters and relevant unique job overrides; reject before native submission or verifier SQL reads.",
+    "regression_tests": [
+      "EffectivePipelineRoutingTests: actual protocol stops before submission on wrong/missing/malformed routing, volume/generator/job overrides; correct defaults and a matched nondefault landing volume pass.",
+      "Actual verifier entry point rejects wrong effective catalog/schema before SQL; cutover/lifecycle preparation reject matching-hash but misrouted specs.",
+      "Independent probes execute source defaults from all three pipeline modules and reject six relevant job overrides."
+    ],
+    "deployment_implications": "Tooling only; no production Spark config or pipeline source changed. Regenerate current-source receipts. Mismatched existing workspace settings need investigation and separately approved correction, not automatic rewriting.",
+    "rollback_implications": "Retain exact source/failure evidence. Reverting the coordinated guards reopens unreviewed read-route submission; do not downgrade source manifests or alter live paths/checkpoints to force acceptance."
   }
 ]

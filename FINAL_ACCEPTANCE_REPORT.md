@@ -1,22 +1,41 @@
 # CareFlow360 final acceptance report
 
-**Current lifecycle follow-up:** canonical GitHub source `c308ae94b9764659036917523b03b7621493661a` and locally tested `090ad5fa0b002577f76b27247ed6026d679d3892` have the identical tree `b777db579a5b8c74369a15e5572a0b895ca89d55`. The isolated branch `audit/2026-12-14-careflow-bounded-lifecycle` starts from owner main `b6859a1a72bc21c704b7458966bd647d63d620a6` after the owner merged [PR176](https://github.com/ChandraLKaikala/Careflow360/pull/176). This follow-up completes opt-in CF-008 lifecycle/orchestration tooling and real local model release-replay verification. The active legacy profile and all bundle/resource/model bytes remain unchanged; native migration is **BLOCKED**. [Current validation](docs/audit/2026-12-14/lifecycle-validation.json), [independent lifecycle review](docs/audit/2026-12-14/independent-lifecycle-review.json), [final maintenance addendum](docs/audit/2026-12-14/independent-maintenance-review.json) and [independent local replay review](docs/audit/2026-12-14/independent-local-replay-review.json) distinguish executed local evidence from unexecuted native actions. Earlier phases below remain historical. The agents did not merge, deploy or modify a workspace; owner push/deployment effects require separate readback.
+**Current preflight follow-up:** canonical source `f28fe84a9344d54d930be2172602230e907b6d5e` and locally tested `6bc07de05d2a99005d94d6e96d60b3d81b61f627` share tree `74ee17e76c7d47b839b02cfe832ac236f477337e`. Branch `audit/2026-12-14-careflow-consumer-preflight` starts from reviewed artifact `c372fe524d5586b1c250b6b362699d9737542684` (remote equivalent `84217dd188cd6da2e0caee73a18e93daaa29abb2`). This narrow pass corrects **CF-012 (P2)**, stale consumer/inverse preparation, and **CF-013 (P1)**, effective pipeline read-path validation. [Current evidence](docs/audit/2026-12-14/preflight-validation.json) and [independent review](docs/audit/2026-12-14/independent-preflight-review.json) bind the exact changed source. **50 local cases and 198 subtests pass**; native calls are **0**. Current totals are **13 findings / 12 repository corrections / CF-008 active migration blocked**, with **P0 0 / P1 6 / P2 6 / P3 1**. Active resources, pipeline/model code, checkpoints and default legacy routing are unchanged. Prior lifecycle, Spark, model and CI evidence below retain their original source scope; final exact-tree CI is a separate publication receipt.
 
-Current artifact inventory: **230 tracked files, 36,085 physical lines, 19 source notebooks and 96 cells**. The ledger accounts for every current Git path and content hash (the CSV self-hash is bound externally), giving **100% file accounting**. Baseline review and subsequent source/document review remain distinct from structured evidence checks; this is not a claim of native execution or recertified historical assertions.
+Current artifact inventory: **235 tracked files, 37,097 physical lines, 19 source notebooks and 96 cells**. The ledger accounts for every current Git path and content hash (the CSV self-hash is bound externally), giving **100% file accounting**. Baseline review and subsequent source/document review remain distinct from structured evidence checks; this is not a claim of native execution or recertified historical assertions.
 
-## Current core acceptance
+## Current acceptance-gap disposition
+
+| Remaining acceptance item | Status | Evidence and next required action |
+| --- | --- | --- |
+| CF-012 stale consumer/inverse preparation | PASS | All twelve identities/types/owners/direct ACLs/full columns/exact definitions read twice; real entry-point negative tests and independent probes pass |
+| CF-013 effective Spark and generator read routes | PASS | Shared checks bind actual defaults and configured catalog/schema/landing before a simulated submission; verifier and preparers also reject mismatches |
+| Current source correction tests and independent review | PASS | 50 main cases / 198 subtests; separate independent 15/84 plus 30 probes; exact hashes in current evidence |
+| Prior local release-manifest replay gap | PASS | Real local MLflow experiment at its recorded source; model/evaluator/lifecycle-runtime bytes unchanged, no fresh native claim |
+| Current complete CI execution and final security scans | NOT TESTED | Publication follows this artifact; use a separately recorded exact-tree run, not older success |
+| Authorized live metadata, deployed code and credential readback | BLOCKED | Connector administratively disabled; restore permitted access without bypassing that control |
+| Candidate existence and Free Edition capacity | BLOCKED | Verify actual one-pipeline-per-type entitlement/capacity; creating any candidate requires separate approval |
+| Native historical seed, AUTO CDC, state eviction, late/restart/replay acceptance | BLOCKED | Run the implemented opt-in protocol and separately approved adversarial native cases; capture runtime, Delta/update IDs and state metrics |
+| Genuine recovered-event differences and native retained-history parity | BLOCKED | Preserve strict mismatch failure; investigate missing late events and approve any fresh-candidate reconciliation rather than waiving them |
+| Native consumer lifecycle/apply/inverse and dashboard/ML parity | BLOCKED | Review generated requests, freeze all writers, revalidate current twelve-view evidence, rehearse approved apply/rollback and verify actual consumers |
+| Native sharing, embedded credentials, Apps/Genie permissions and quotas | BLOCKED | Read-only workspace evidence is unavailable; no permission or credential change authorized |
+| Default schedule, seven tasks, source/model/checkpoint preservation | PASS | Twelve protected files are byte-identical to the reviewed parent; no native calls or resource mutation |
+
+This narrow review found and corrected two further reproducible repository defects; it therefore supersedes any earlier implication that this tooling had no remaining offline gaps. No additional reproducible defect was found in the corrected scope. The available offline guard work identified in this pass is complete, but exhaustive correctness, native migration and deployment acceptance are **not** established. **13 findings remain recorded: 12 corrected in repository source and CF-008 active migration blocked; P0 0 / P1 6 / P2 6 / P3 1.** Test reruns and historical phases are not added into a misleading current full-suite total.
+
+## Prior core acceptance at c308ae94 (retained evidence)
 
 | Criterion | Status | Evidence / exact remaining action |
 | --- | --- | --- |
 | CF-009/010/011 prior receipt, output and SQL guards | PASS | Existing assertions retained and current affected suite passes |
 | CF-008 concrete persistent lifecycle source and inverse | PASS | Optional original-pipeline Bronze selection, guarded candidate hook, exact twelve routes, ML original-Bronze alias, complete seven-task apply/inverse; default inactive |
 | Existing-resource native acceptance runner | PASS | Default makes no request; generated protocol fixtures verify single submissions, exact four-flow evidence, two strict comparisons and failure stops |
-| Current full local unit scope | PASS | 303 executions / 294 distinct IDs, zero failures/skips; affected 42 cases / 135 subtests included |
-| Current retained-history SQL fixture | PASS | Six generated real Spark SQL cases; no native Delta/checkpoint claim |
+| Prior full local unit scope | PASS | 303 executions / 294 distinct IDs, zero failures/skips; affected 42 cases / 135 subtests included |
+| Prior retained-history SQL fixture | PASS | Six generated real Spark SQL cases; no native Delta/checkpoint claim |
 | Actual local evaluator manifest replay | PASS | Real temporary MLflow version reuse adds zero versions; conflicting manifest/run rejected; alias preserved |
 | Independent changed-source review | PASS | All eleven changed paths: nine lifecycle paths and two evaluator paths; 21 lifecycle cases plus 2 replay cases, 53 subtests and 11 direct probes pass separately |
 | Complete generated job apply/inverse schema | PASS | Unmodified CLI1.30.0 official schema; valid refresh_selection and unsupported-property negative control |
-| Current complete exact-head remote CI | NOT TESTED | Subsequent publication receipt supplies exact tree/run; local results do not imply remote success |
+| Exact-head remote CI at that artifact time | NOT TESTED | Later publication evidence is separate; local results do not imply remote success |
 | CF-008 active adopted pipeline state bounded | BLOCKED | Original checkpoint-compatible legacy operator remains active; actual migration requires native approval/access/capacity |
 | Native chronological retained-Bronze seed, replay/restart, AUTO CDC and state metrics | BLOCKED | Existing local fixtures do not establish managed execution; current native protocol has not run |
 | Genuine newly recovered late-history event | BLOCKED | Exact candidate-only/downstream differences require approved reconciliation; no equality waiver |
@@ -26,7 +45,7 @@ Current artifact inventory: **230 tracked files, 36,085 physical lines, 19 sourc
 | Current GitHub auto-deploy variables/environment policy | BLOCKED | Owner merges are recorded, but unobserved variables/effective environment and actual workspace effects are not inferred |
 | Prior native pilot counts | NOT APPLICABLE | Retained historical evidence, not current-source acceptance |
 
-Findings remain **11: 10 corrected in repository source, CF-008 active migration blocked**; **P0 0 / P1 5 / P2 5 / P3 1**. The current change completes the repository-side lifecycle tooling in this scope and closes the prior local model-replay evidence gap. Agent-introduced draft lifecycle guard issues were reproduced/fixed before final source commit and are recorded separately, not inflated into baseline counts. Earlier 276/341-execution and checkpoint/downstream results remain historical. Current native executions are **0**. Deployment readiness, migration readiness and complete native acceptance remain **BLOCKED**.
+At the preceding lifecycle source, the recorded totals were **11: 10 repository corrections and CF-008 active migration blocked**, with **P0 0 / P1 5 / P2 5 / P3 1**. That phase implemented the lifecycle route and closed the local model-replay gap; the current preflight findings and totals above supersede its acceptance-gap conclusion. Agent-introduced draft lifecycle guard issues were reproduced/fixed before final source commit and are recorded separately, not inflated into baseline counts. Earlier 276/341-execution and checkpoint/downstream results remain historical. Current native executions are **0**. Deployment readiness, migration readiness and complete native acceptance remain **BLOCKED**.
 
 At prior source `990cc444`, a separate reviewer read all six changed source/test files (1,713 current lines), reran 14 focused cases plus 57 subtests, and checked five additional negative cases. All passed; all reviewed hashes match the source commit. [Independent receipt](docs/audit/2026-12-14/independent-bounded-state-review.json). Native execution was outside that review.
 
