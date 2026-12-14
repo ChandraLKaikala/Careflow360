@@ -17,6 +17,7 @@ Parameters (via widgets):
 """
 
 import re
+import json
 from datetime import datetime, timezone
 
 # Read widget parameters
@@ -25,17 +26,75 @@ dbutils.widgets.text("pipeline_schema", "careflow360")
 dbutils.widgets.text("bronze_schema", "careflow360_bronze")
 dbutils.widgets.text("silver_schema", "careflow360_silver")
 dbutils.widgets.text("gold_schema", "careflow360_gold")
+dbutils.widgets.text("bounded_state_contract", "")
+dbutils.widgets.text("bounded_job_run_id", "")
 
 CATALOG = dbutils.widgets.get("catalog")
 PIPELINE_SCHEMA = dbutils.widgets.get("pipeline_schema")
 BRONZE_SCHEMA = dbutils.widgets.get("bronze_schema")
 SILVER_SCHEMA = dbutils.widgets.get("silver_schema")
 GOLD_SCHEMA = dbutils.widgets.get("gold_schema")
+BOUNDED_STATE_CONTRACT = dbutils.widgets.get("bounded_state_contract")
 
 # Validate identifiers before interpolating them into DDL.
 for value in [CATALOG, PIPELINE_SCHEMA, BRONZE_SCHEMA, SILVER_SCHEMA, GOLD_SCHEMA]:
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value):
         raise ValueError(f"Unsafe Unity Catalog identifier: {value!r}")
+
+# This branch is inactive in every bundled target. A separately approved
+# lifecycle patch first switches the existing views and persists this binding.
+# It preserves the task role: candidate refresh precedes normal category and
+# forecast work, while the legacy task continues only the four Bronze flows.
+def load_bounded_runtime(contract, root):
+    """Compile pinned bytes freshly; do not trust imported helpers or pyc caches."""
+    import hashlib
+    import sys
+    import types
+    expected = {item["path"]: item["sha256"] for item in contract["reviewed_source_sha256"]}
+    for name in ("verify_bounded_state_candidate", "prepare_bounded_state_cutover", "bounded_state_lifecycle"):
+        relative = f"scripts/{name}.py"
+        path = root / relative
+        source = path.read_bytes()
+        if hashlib.sha256(source).hexdigest() != expected.get(relative):
+            raise ValueError("Lifecycle helper differs from the approved exact source")
+        module = types.ModuleType(name)
+        module.__file__ = str(path)
+        # Load in dependency order. Compile the verified bytes directly instead
+        # of allowing the import system to reuse a previously loaded module/pyc.
+        sys.modules[name] = module
+        exec(compile(source, str(path), "exec"), module.__dict__)
+    return module
+
+
+if BOUNDED_STATE_CONTRACT:
+    import hashlib
+    from pathlib import Path
+    from databricks.sdk import WorkspaceClient
+
+    if len(BOUNDED_STATE_CONTRACT.encode("utf-8")) > 65536:
+        raise ValueError("Bounded-state contract is too large")
+    def unique_contract_pairs(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate bounded-state contract key")
+            result[key] = value
+        return result
+    contract = json.loads(BOUNDED_STATE_CONTRACT, object_pairs_hook=unique_contract_pairs)
+    runtime_path = Path.cwd().parents[1] / "scripts/bounded_state_lifecycle.py"
+    if (not isinstance(contract, dict) or not runtime_path.is_file()
+            or hashlib.sha256(runtime_path.read_bytes()).hexdigest() != contract.get("runtime_module_sha256")):
+        raise ValueError("Reviewed lifecycle runtime is unavailable in the deployed workspace files")
+    runtime = load_bounded_runtime(contract, runtime_path.parents[1])
+    runtime.validate_contract(contract)
+    if (contract["catalog"], contract["legacy_schema"], contract["silver_schema"], contract["gold_schema"]) != (
+            CATALOG, PIPELINE_SCHEMA, SILVER_SCHEMA, GOLD_SCHEMA):
+        raise ValueError("Bounded lifecycle binding differs from the notebook routing")
+    def record_cycle(stage, data):
+        print(json.dumps({"bounded_state_stage": stage, "evidence": data}, sort_keys=True, allow_nan=False))
+    runtime.refresh_candidate(runtime.sdk_cli(WorkspaceClient()),
+                              lambda statement: [list(row) for row in spark.sql(statement).collect()],
+                              contract, record_cycle, job_run_id=dbutils.widgets.get("bounded_job_run_id"))
 
 # Ensure presentation schemas exist
 for schema, comment in [
@@ -135,6 +194,10 @@ def deterministic_location_history_sql(source_table):
 # Silver views
 silver_tables = ["silver_triage", "silver_triage_quarantine", "silver_event_rejections", "silver_vitals", "silver_adt", "silver_chief_complaints", "silver_patient_location_history"]
 for t in silver_tables:
+    if BOUNDED_STATE_CONTRACT:
+        # Exact routes/identities/owners/grants were checked before and after
+        # candidate refresh. Do not recreate them or restore legacy routing.
+        continue
     view_name = t.replace("silver_", "")
     destination = f"{CATALOG}.{SILVER_SCHEMA}.{view_name}"
     if t == "silver_patient_location_history":
@@ -154,6 +217,8 @@ for t in silver_tables:
 # Gold views (pipeline tables only; predictions and policy_chunks are physical tables)
 gold_tables = ["gold_patient_360", "gold_hospital_command_center", "gold_department_hourly", "gold_live_alerts", "gold_triage_training"]
 for t in gold_tables:
+    if BOUNDED_STATE_CONTRACT:
+        continue
     view_name = t.replace("gold_", "")
     spark.sql(
         f"CREATE OR REPLACE VIEW {CATALOG}.{GOLD_SCHEMA}.{view_name} "

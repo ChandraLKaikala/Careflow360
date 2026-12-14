@@ -1,0 +1,274 @@
+{
+  "format_version": 1,
+  "repository": "Careflow360",
+  "reviewer": "/root/retail_audit",
+  "status": "PASS_WITH_EXPLICIT_NATIVE_AND_EXECUTION_LIMITATIONS",
+  "reviewed_at_utc": "2026-12-14T14:00:36.093806+00:00",
+  "previous_receipt": {
+    "path": "INDEPENDENT_CARE_LIFECYCLE_REVIEW.json",
+    "sha256": "35db43f4b0b6676746e4a202518bc1dc7818e1fd83aa0e99ab91d39023b1ee3f",
+    "source_commit": "9a68e26e4d4d781a0b317c3d346b6eb86cf87ad6"
+  },
+  "source_commit": "090ad5fa0b002577f76b27247ed6026d679d3892",
+  "source_tree": "b777db579a5b8c74369a15e5572a0b895ca89d55",
+  "source_binding_status": "All nine reviewed and ten protected file digests verified against immutable successor Git blobs; exact tested bytes unchanged.",
+  "changed_files_reviewed": [
+    "docs/REPLAY_RECOVERY.md",
+    "scripts/bounded_state_lifecycle.py",
+    "tests/test_bounded_state_lifecycle.py"
+  ],
+  "final_reviewed_file_bindings": [
+    {
+      "path": "docs/REPLAY_RECOVERY.md",
+      "sha256": "fbab9cd1c11f31a7aa0ab175030f377ebb308fdbae20f8a476958e550265d87f",
+      "lines": 239,
+      "review": "Full three-file delta and relevant context reviewed in this addendum"
+    },
+    {
+      "path": "scripts/bounded_state_lifecycle.py",
+      "sha256": "2f4c7d2a8e7993416fd793d6555358c6eb409837112b2d6d13791c4fd9b6b71d",
+      "lines": 730,
+      "review": "Full three-file delta and relevant context reviewed in this addendum"
+    },
+    {
+      "path": "scripts/prepare_bounded_state_cutover.py",
+      "sha256": "f92abdf3ca453c8e9f7dfb64122f1fc809516172e1ead3fd07e53c4581ff9d12",
+      "lines": 374,
+      "review": "Previous independent review inherited; bytes unchanged"
+    },
+    {
+      "path": "scripts/prepare_bounded_state_lifecycle.py",
+      "sha256": "66edcabcdbee7b53ff53317652eac37a506344fa339b03bae3c867f479e78a05",
+      "lines": 96,
+      "review": "Previous independent review inherited; bytes unchanged"
+    },
+    {
+      "path": "scripts/run_bounded_state_acceptance.py",
+      "sha256": "b269190d68afb9c9b419c785b897125d62b34c748ec2c72d05f878a8c2303f48",
+      "lines": 221,
+      "review": "Previous independent review inherited; bytes unchanged"
+    },
+    {
+      "path": "scripts/verify_bounded_state_candidate.py",
+      "sha256": "6b4cd7e6848e9b9cb8e18f5691494d951829eb6547f2305e98ffb696875f2c88",
+      "lines": 553,
+      "review": "Previous independent review inherited; bytes unchanged"
+    },
+    {
+      "path": "src/notebooks/03_create_views.py",
+      "sha256": "5c70dab7f78cab07a775c61b300ebabc06e32926594381d48eefe5d4ba069427",
+      "lines": 422,
+      "review": "Previous independent review inherited; bytes unchanged"
+    },
+    {
+      "path": "tests/integration/check_bounded_lifecycle_reconciliation.py",
+      "sha256": "b96c29dae9f73210d9742d5d32aeb2a3cc9c61a75b257e8bed3fe59b60cea210",
+      "lines": 95,
+      "review": "Previous independent review inherited; bytes unchanged"
+    },
+    {
+      "path": "tests/test_bounded_state_lifecycle.py",
+      "sha256": "e6e76b0b95841a3dc8542481428526946b7f3cae9bc8f6923c116f91aef93a63",
+      "lines": 470,
+      "review": "Full three-file delta and relevant context reviewed in this addendum"
+    }
+  ],
+  "protected_unchanged_files": [
+    {
+      "path": "databricks.yml",
+      "sha256": "d3e5125bfee08261cd842e6939d2aeffc17dcd7915cae26fa0a27c74cb04f129",
+      "identical_to_base": true
+    },
+    {
+      "path": "resources/01_uc.yml",
+      "sha256": "3f88976be712ddd2b3cc6f6a464738639b729f9a4b1cb89543c1f0dcbfbde111",
+      "identical_to_base": true
+    },
+    {
+      "path": "resources/02_pipeline.yml",
+      "sha256": "186e8e36f284e37636b826eb4fe13773d0b0da53bb22a1a3d8a4be626e5a8b9c",
+      "identical_to_base": true
+    },
+    {
+      "path": "resources/03_jobs.yml",
+      "sha256": "523e6f885f7142ca77eb9803c92d23affb825b0155c6b0966797657c1190802e",
+      "identical_to_base": true
+    },
+    {
+      "path": "src/pipelines/01_bronze.py",
+      "sha256": "10b8852f08a27804ec343eda39f7d07aea4d527760f4b9beeefb64b59a88139c",
+      "identical_to_base": true
+    },
+    {
+      "path": "src/pipelines/02_silver.py",
+      "sha256": "91bfe1fc0cc3e1f0cb76b46e9dbb4b1e21dde2d1d48d46a9492a868077e48f4e",
+      "identical_to_base": true
+    },
+    {
+      "path": "src/pipelines/03_gold.py",
+      "sha256": "93bbe9b5dcff226334c5c34e74d66692ff674f5f97c59ce2ac3715de882dfd48",
+      "identical_to_base": true
+    },
+    {
+      "path": "src/notebooks/01_generate_sample_data.py",
+      "sha256": "a9a17869c539911286c3edfd005350440cb629fdade7dcd2635d62c18ee42feb",
+      "identical_to_base": true
+    },
+    {
+      "path": "src/notebooks/04_train_triage_model.py",
+      "sha256": "59051d324200d5c5cc83bc3a2b9014c3378d1af97612e67415eb3b92a0c0c7fe",
+      "identical_to_base": true
+    },
+    {
+      "path": "src/notebooks/10_maintenance.py",
+      "sha256": "75b9b7c50f0887f7c8d7f527330cea3a282013e21a999c733a280ffc1a571898",
+      "identical_to_base": true
+    }
+  ],
+  "findings_completed": [
+    {
+      "scope": "Pre-commit optional lifecycle integration correction, not an original baseline finding",
+      "existing_behavior": "The actual unchanged maintain_tables function emits OPTIMIZE at its 32-file threshold even when consumer retention is false; this could advance a legacy Delta version frozen by the new lifecycle.",
+      "correction": "The generated inactive lifecycle proposal sets maintenance.disabled=true, retaining the seventh task key, source and dependencies; the exact captured inverse restores its original flag. Active job YAML and maintenance notebook remain unchanged.",
+      "verification": "Actual function executed with generated SQL doubles; plan and both absent or explicit false inverse cases checked."
+    },
+    {
+      "scope": "New guard refinement discovered by independent review",
+      "existing_behavior": "The first disable guard accepted numeric 1 because Python compares 1 == True.",
+      "correction": "The actual run disabled field must be a boolean and must match the approved setting.",
+      "verification": "True accepts; false, missing, integer 1, float 1.0, string true and null all reject."
+    }
+  ],
+  "version_fence_integrity": {
+    "retained_state_snapshot": "AST-identical to 9a68e26e4d4d781a0b317c3d346b6eb86cf87ad6",
+    "refresh_candidate": "AST-identical to 9a68e26e4d4d781a0b317c3d346b6eb86cf87ad6",
+    "result": "Strict original legacy version equality was preserved."
+  },
+  "executions": [
+    {
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests/test_bounded_state_lifecycle.py -q --basetemp=/workspace/scratch/643f3d67d927/care-maintenance-independent-final --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/INDEPENDENT_CARE_MAINTENANCE_FINAL.xml",
+      "cwd": "/workspace/scratch/643f3d67d927/Careflow360",
+      "exit_code": 0,
+      "main_testcases": 21,
+      "passed_main_testcases": 21,
+      "passed_subtests": 53,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.936
+    },
+    {
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python /workspace/scratch/643f3d67d927/audit_evidence/independent_care_maintenance_probes.py",
+      "cwd": "/workspace/scratch/643f3d67d927/Careflow360",
+      "exit_code": 0,
+      "direct_probe_cases": 11,
+      "passed": 11,
+      "failed": 0
+    }
+  ],
+  "direct_probe_cases": [
+    {
+      "case": "Seven keys retained; only proposed maintenance disabled; exact original inverse",
+      "passed": true
+    },
+    {
+      "case": "Actual run maintenance.disabled true",
+      "expected": "ACCEPTED",
+      "observed": "ACCEPTED",
+      "passed": true
+    },
+    {
+      "case": "Actual run maintenance.disabled false",
+      "expected": "REJECTED",
+      "observed": "REJECTED",
+      "passed": true
+    },
+    {
+      "case": "Actual run maintenance.disabled missing",
+      "expected": "REJECTED",
+      "observed": "REJECTED",
+      "passed": true
+    },
+    {
+      "case": "Actual run maintenance.disabled integer",
+      "expected": "REJECTED",
+      "observed": "REJECTED",
+      "passed": true
+    },
+    {
+      "case": "Actual run maintenance.disabled float",
+      "expected": "REJECTED",
+      "observed": "REJECTED",
+      "passed": true
+    },
+    {
+      "case": "Actual run maintenance.disabled string",
+      "expected": "REJECTED",
+      "observed": "REJECTED",
+      "passed": true
+    },
+    {
+      "case": "Actual run maintenance.disabled null",
+      "expected": "REJECTED",
+      "observed": "REJECTED",
+      "passed": true
+    },
+    {
+      "case": "Inverse retains explicitly captured disabled=false exactly",
+      "passed": true
+    },
+    {
+      "case": "Original actual maintain_tables still compacts at32 files with retention=false; only SQL doubles execute",
+      "observed_sql": [
+        "OPTIMIZE workspace.careflow360.silver_adt"
+      ],
+      "passed": true
+    },
+    {
+      "case": "Retained legacy version snapshot and full refresh fences unchanged from9a68e26",
+      "passed": true
+    }
+  ],
+  "official_compatibility": {
+    "url": "https://docs.databricks.com/aws/en/jobs/disabled-tasks",
+    "document_updated": "2026-11-13",
+    "schema_file": "databricks_bundle_schema_1.30.0.json",
+    "schema_property": "jobs.Task.disabled",
+    "schema_type": "boolean",
+    "schema_stage": "GA",
+    "scope": "Official API documentation and offline schema only; actual Free Edition readback remains untested."
+  },
+  "limits": [
+    "This addendum supersedes the prior 20-case execution for the final lifecycle source; counts are not added as distinct tests.",
+    "No Databricks, Delta, Lakeflow, checkpoint or actual maintenance operation executed. SQL and API transports were generated doubles.",
+    "Task disabling protects the proposed normal scheduled path. Official repair rerun_tasks, explicit partial selection or direct notebook execution can override it and require separate review; the runbook now states this.",
+    "Current active default job and maintenance notebook bytes remain unchanged. Applying the generated proposal still requires native evidence and separate approval.",
+    "The previous receipt remains historical evidence for 9a68e26. Other independent review conclusions and explicit native/non-atomic-publication limitations remain applicable."
+  ],
+  "evidence_artifacts": [
+    {
+      "path": "INDEPENDENT_CARE_MAINTENANCE_FINAL.xml",
+      "sha256": "8d252c33db415a8c62ec33522c10d2ea86854870fbfcb590b01ff8eed062bffc"
+    },
+    {
+      "path": "INDEPENDENT_CARE_MAINTENANCE_FINAL.log",
+      "sha256": "7045ea023a87eabd93b30183e7009bca48234af2ccb4bea7a077a0782767190a"
+    },
+    {
+      "path": "INDEPENDENT_CARE_MAINTENANCE_FINAL_PROBES.json",
+      "sha256": "9e3f098ca8253fdf4afec89444a7e42836f7718a57db71f29f196018e5bdf8af"
+    },
+    {
+      "path": "independent_care_maintenance_probes.py",
+      "sha256": "ce33d926178993e6d612ee358949fa3f13602eaf9710d2bf199b444f993565d3"
+    },
+    {
+      "path": "INDEPENDENT_CARE_MAINTENANCE_FLAG_BEFORE.json",
+      "sha256": "459b9cd282fa14952f929ebc36975398c4911f05424b501a151a947d9fe2ac09"
+    },
+    {
+      "path": "CARE_CORE_MAINTENANCE_CONFLICT_REPRO.json",
+      "sha256": "4cf3376f6501d83aba231d6c00b6a22b382a8e9c68f5c782e10980f64e1905cb"
+    }
+  ]
+}

@@ -28,8 +28,12 @@ class CandidateSnapshotEvidence(unittest.TestCase):
                 legacy = command[3] == verifier.LEGACY_PIPELINE_ID
                 result = {"pipeline_id": command[3], "state": "IDLE", "spec": {
                     "catalog": "workspace", "schema": "careflow360" if legacy else "careflow_probe_state_v2", "continuous": False,
-                    "configuration": {} if legacy else {"careflow.streaming_state_profile": "isolated_v2",
+                    "configuration": {} if legacy else {"careflow.schema": "careflow_probe_state_v2", "careflow.streaming_state_profile": "isolated_v2",
                                                          "careflow.bronze_source_schema": "careflow360"}}}
+                if mode == "wrong_effective_catalog":
+                    result["spec"]["configuration"]["careflow.catalog"] = "unrelated_catalog"
+                elif mode == "wrong_effective_schema" and not legacy:
+                    result["spec"]["configuration"]["careflow.schema"] = "different_state_v2"
             elif action == ["pipelines", "list-updates"]:
                 pipeline = command[3]
                 update_reads[pipeline] = update_reads.get(pipeline, 0) + 1
@@ -86,6 +90,12 @@ class CandidateSnapshotEvidence(unittest.TestCase):
                 arguments.extend(["--previous-verification", str(previous)])
             with patch.object(sys, "argv", arguments), patch.object(verifier.subprocess, "run", side_effect=response), \
                  patch("builtins.print"):
+                if mode in ("wrong_effective_catalog", "wrong_effective_schema"):
+                    with self.assertRaisesRegex(ValueError, "Effective pipeline"):
+                        verifier.main()
+                    self.assertFalse(output.exists())
+                    self.assertFalse(any(command[1:3] == ["api", "post"] for command in commands))
+                    return
                 if mode in ("source_recreated", "legacy_changed", "output_changed", "output_recreated", "history_redefined"):
                     with self.assertRaisesRegex(RuntimeError, "changed during verification"):
                         verifier.main()
@@ -120,6 +130,11 @@ class CandidateSnapshotEvidence(unittest.TestCase):
 
     def test_output_dml_replacement_or_history_redefinition_aborts(self):
         for mode in ("output_changed", "output_recreated", "history_redefined"):
+            with self.subTest(mode=mode):
+                self.run_verification(mode)
+
+    def test_effective_spark_routes_must_match_before_reading_data_or_emitting_receipt(self):
+        for mode in ("wrong_effective_catalog", "wrong_effective_schema"):
             with self.subTest(mode=mode):
                 self.run_verification(mode)
 

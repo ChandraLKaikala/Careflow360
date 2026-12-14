@@ -73,7 +73,10 @@ def bound_job():
                 "pipeline_id": cutover.LEGACY_PIPELINE_ID, "full_refresh": False}},
             {"task_key": "create_presentation_views", "notebook_task": {
                 "notebook_path": "/reviewed/src/notebooks/03_create_views.py", "base_parameters": dict(PRESENTATION)}},
-            *({"task_key": key} for key in ("generate_sample_events", "create_policy_docs",
+            {"task_key": "generate_sample_events", "notebook_task": {
+                "notebook_path": "/reviewed/src/notebooks/01_generate_sample_data.py",
+                "base_parameters": {"catalog": "workspace", "schema": "careflow360", "volume": "landing"}}},
+            *({"task_key": key} for key in ("create_policy_docs",
                                             "train_triage_model", "validate_project", "maintenance")),
         ],
     }}
@@ -95,7 +98,7 @@ def receipt():
         "pipeline_spec_sha256": {
             "legacy": verification.canonical_digest({"catalog": "workspace", "schema": "careflow360", "continuous": False, "configuration": {}}),
             "candidate": verification.canonical_digest({"catalog": "workspace", "schema": "careflow_probe_state_v2", "continuous": False,
-                "configuration": {"careflow.streaming_state_profile": "isolated_v2", "careflow.bronze_source_schema": "careflow360"}}),
+                "configuration": {"careflow.schema": "careflow_probe_state_v2", "careflow.streaming_state_profile": "isolated_v2", "careflow.bronze_source_schema": "careflow360"}}),
         },
         "reviewed_source_sha256": verification.reviewed_source_manifest(),
         "output_snapshots": output_evidence(),
@@ -394,7 +397,7 @@ class CutoverEvidenceTests(unittest.TestCase):
                 legacy = command[3] == cutover.LEGACY_PIPELINE_ID
                 value = {"pipeline_id": command[3], "state": "IDLE", "spec": {
                     "catalog": "workspace", "schema": "careflow360" if legacy else second["candidate_schema"], "continuous": False,
-                    "configuration": {} if legacy else {"careflow.streaming_state_profile": "isolated_v2",
+                    "configuration": {} if legacy else {"careflow.schema": second["candidate_schema"], "careflow.streaming_state_profile": "isolated_v2",
                                                          "careflow.bronze_source_schema": "careflow360"}}}
             elif command[1:3] == ["api", "get"]:
                 self.assertIn("/api/2.2/jobs/runs/list?job_id=484367296292508&active_only=true", command[3])

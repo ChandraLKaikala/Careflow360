@@ -1,0 +1,264 @@
+{
+  "format_version": 1,
+  "repository": "Careflow360",
+  "reviewer": "/root/retail_audit",
+  "review_type": "Independent source/context review with generated Python fault probes",
+  "status": "PASS_WITH_EXPLICIT_NATIVE_AND_EXECUTION_LIMITATIONS",
+  "reviewed_at_utc": "2026-12-14T13:50:04.860544+00:00",
+  "base_commit": "b6859a1a72bc21c704b7458966bd647d63d620a6",
+  "source_commit": "9a68e26e4d4d781a0b317c3d346b6eb86cf87ad6",
+  "source_commit_status": "All nine reviewed and ten protected file digests verified against immutable Git blobs; no source changes since independent execution",
+  "branch": "audit/2026-12-14-careflow-bounded-lifecycle",
+  "reviewed_files": [
+    {
+      "path": "docs/REPLAY_RECOVERY.md",
+      "sha256": "6d852f55de57dad3ce47d19206bd6364ce73855f6f40fa993ed43be65d5dfcf7",
+      "lines": 235,
+      "review_scope": "Full changed diff with existing bounded-state, late-event and rollback context; historical observations not recertified"
+    },
+    {
+      "path": "scripts/bounded_state_lifecycle.py",
+      "sha256": "d365194fc62cae28e6c5f04ed4c0b7fc1bd53af5fbf36d9c62cda8e44341f6a0",
+      "lines": 723,
+      "review_scope": "Full file; opt-in plan, persisted contract/run routing, single-submit transport, retained-source/output/consumer fences and recovery boundaries"
+    },
+    {
+      "path": "scripts/prepare_bounded_state_cutover.py",
+      "sha256": "f92abdf3ca453c8e9f7dfb64122f1fc809516172e1ead3fd07e53c4581ff9d12",
+      "lines": 374,
+      "review_scope": "Changed-context review of bound-job pipeline task exact keyset and existing consumer apply/rollback API"
+    },
+    {
+      "path": "scripts/prepare_bounded_state_lifecycle.py",
+      "sha256": "66edcabcdbee7b53ff53317652eac37a506344fa339b03bae3c867f479e78a05",
+      "lines": 96,
+      "review_scope": "Full file; read-only snapshots, fresh local inactive apply/inverse artifacts, collision and drift rejection"
+    },
+    {
+      "path": "scripts/run_bounded_state_acceptance.py",
+      "sha256": "b269190d68afb9c9b419c785b897125d62b34c748ec2c72d05f878a8c2303f48",
+      "lines": 221,
+      "review_scope": "Full file; default-off existing-resource protocol, exact-source/flow evidence, two strict comparisons, uncertain-submission stop"
+    },
+    {
+      "path": "scripts/verify_bounded_state_candidate.py",
+      "sha256": "6b4cd7e6848e9b9cb8e18f5691494d951829eb6547f2305e98ffb696875f2c88",
+      "lines": 553,
+      "review_scope": "Changed-context review of source manifest extension and existing receipt/repeat helpers called by lifecycle"
+    },
+    {
+      "path": "src/notebooks/03_create_views.py",
+      "sha256": "5c70dab7f78cab07a775c61b300ebabc06e32926594381d48eefe5d4ba069427",
+      "lines": 422,
+      "review_scope": "Full changed diff with surrounding widget, helper-loader, Bronze/Silver/Gold routing and model-source context"
+    },
+    {
+      "path": "tests/integration/check_bounded_lifecycle_reconciliation.py",
+      "sha256": "b96c29dae9f73210d9742d5d32aeb2a3cc9c61a75b257e8bed3fe59b60cea210",
+      "lines": 95,
+      "review_scope": "Full generated Spark fixture source; no independent Spark rerun in this receipt"
+    },
+    {
+      "path": "tests/test_bounded_state_lifecycle.py",
+      "sha256": "71e4010171972e5e3d1f594f037c55db2ea1677ab9653178834b9a531025aa8e",
+      "lines": 445,
+      "review_scope": "Full file and final independent execution of all 20 main test cases"
+    }
+  ],
+  "protected_unchanged_files": [
+    {
+      "path": "databricks.yml",
+      "sha256": "d3e5125bfee08261cd842e6939d2aeffc17dcd7915cae26fa0a27c74cb04f129",
+      "identical_to_base": true
+    },
+    {
+      "path": "resources/01_uc.yml",
+      "sha256": "3f88976be712ddd2b3cc6f6a464738639b729f9a4b1cb89543c1f0dcbfbde111",
+      "identical_to_base": true
+    },
+    {
+      "path": "resources/02_pipeline.yml",
+      "sha256": "186e8e36f284e37636b826eb4fe13773d0b0da53bb22a1a3d8a4be626e5a8b9c",
+      "identical_to_base": true
+    },
+    {
+      "path": "resources/03_jobs.yml",
+      "sha256": "523e6f885f7142ca77eb9803c92d23affb825b0155c6b0966797657c1190802e",
+      "identical_to_base": true
+    },
+    {
+      "path": "src/pipelines/01_bronze.py",
+      "sha256": "10b8852f08a27804ec343eda39f7d07aea4d527760f4b9beeefb64b59a88139c",
+      "identical_to_base": true
+    },
+    {
+      "path": "src/pipelines/02_silver.py",
+      "sha256": "91bfe1fc0cc3e1f0cb76b46e9dbb4b1e21dde2d1d48d46a9492a868077e48f4e",
+      "identical_to_base": true
+    },
+    {
+      "path": "src/pipelines/03_gold.py",
+      "sha256": "93bbe9b5dcff226334c5c34e74d66692ff674f5f97c59ce2ac3715de882dfd48",
+      "identical_to_base": true
+    },
+    {
+      "path": "src/notebooks/01_generate_sample_data.py",
+      "sha256": "a9a17869c539911286c3edfd005350440cb629fdade7dcd2635d62c18ee42feb",
+      "identical_to_base": true
+    },
+    {
+      "path": "src/notebooks/04_train_triage_model.py",
+      "sha256": "59051d324200d5c5cc83bc3a2b9014c3378d1af97612e67415eb3b92a0c0c7fe",
+      "identical_to_base": true
+    },
+    {
+      "path": "src/notebooks/10_maintenance.py",
+      "sha256": "75b9b7c50f0887f7c8d7f527330cea3a282013e21a999c733a280ffc1a571898",
+      "identical_to_base": true
+    }
+  ],
+  "executions": [
+    {
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests/test_bounded_state_lifecycle.py -q --basetemp=/workspace/scratch/643f3d67d927/care-lifecycle-independent-final --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/INDEPENDENT_CARE_LIFECYCLE_FINAL.xml",
+      "cwd": "/workspace/scratch/643f3d67d927/Careflow360",
+      "exit_code": 0,
+      "main_testcases": 20,
+      "passed_main_testcases": 20,
+      "passed_subtests": 49,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.886,
+      "evidence": "INDEPENDENT_CARE_LIFECYCLE_FINAL.xml"
+    },
+    {
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python /workspace/scratch/643f3d67d927/audit_evidence/independent_care_lifecycle_final_probes.py",
+      "cwd": "/workspace/scratch/643f3d67d927/Careflow360",
+      "exit_code": 0,
+      "main_testcases": 0,
+      "direct_probe_cases": 8,
+      "passed_probes": 8,
+      "failed": 0,
+      "evidence": "INDEPENDENT_CARE_LIFECYCLE_FINAL_PROBES.json"
+    }
+  ],
+  "independent_probe_cases": [
+    {
+      "case": "unchanged persistent routing with PAUSED",
+      "expected": "ACCEPTED",
+      "actual": "ACCEPTED",
+      "passed": true
+    },
+    {
+      "case": "unchanged persistent routing with UNPAUSED",
+      "expected": "ACCEPTED",
+      "actual": "ACCEPTED",
+      "passed": true
+    },
+    {
+      "case": "persisted contract missing",
+      "expected": "REJECTED",
+      "actual": "REJECTED",
+      "passed": true
+    },
+    {
+      "case": "persisted contract replacement",
+      "expected": "REJECTED",
+      "actual": "REJECTED",
+      "passed": true
+    },
+    {
+      "case": "persisted contract duplicate_keys",
+      "expected": "REJECTED",
+      "actual": "REJECTED",
+      "passed": true
+    },
+    {
+      "case": "unchanged bound run routing",
+      "expected": "ACCEPTED",
+      "actual": "ACCEPTED",
+      "passed": true
+    },
+    {
+      "case": "actual run train_triage_model.pipeline_schema",
+      "expected": "REJECTED",
+      "actual": "REJECTED",
+      "passed": true
+    },
+    {
+      "case": "actual run maintenance.verified_consumer_retention",
+      "expected": "REJECTED",
+      "actual": "REJECTED",
+      "passed": true
+    }
+  ],
+  "review_dispositions": [
+    {
+      "id": "INDEPENDENT-CF-LIFECYCLE-01",
+      "scope": "Pre-commit lifecycle development correction, not a new baseline finding",
+      "before": "Removing or replacing the persisted contract was accepted because the job-settings fingerprint intentionally omitted it.",
+      "after": "Bounded unique-key strict JSON parse and exact contract equality are required separately from the noncircular settings fingerprint.",
+      "status": "FIXED_AND_INDEPENDENTLY_REPROBED"
+    },
+    {
+      "id": "INDEPENDENT-CF-LIFECYCLE-02",
+      "scope": "Pre-commit lifecycle development correction, not a new baseline finding",
+      "before": "An actual run task snapshot using legacy ML input or retention=true was accepted although current persisted settings were correct.",
+      "after": "The actual seven run tasks must match approved dependencies, retry/time/environment policy, notebook source and static routing; known dynamic values require the reviewed native resolution.",
+      "status": "FIXED_AND_INDEPENDENTLY_REPROBED"
+    }
+  ],
+  "official_api_check": {
+    "url": "https://databricks-sdk-py.readthedocs.io/en/latest/dbdataclasses/jobs.html#databricks.sdk.service.jobs.RunTask",
+    "checked": "Current official SDK RunTask documents the compared notebook, dependency, retry, timeout, environment and resolved_values fields; ResolvedNotebookTaskValues documents dynamic base-parameter replacements.",
+    "native_confirmation": false
+  },
+  "conclusions": [
+    "Default bundled behavior and all ten protected configuration/producer/model/generator/maintenance blobs remain unchanged.",
+    "Generated lifecycle plan preserves seven task keys, dependencies, existing IDs, paused schedule and checkpoints; it disables automatic retries on the candidate-submitting notebook and writes an exact inactive inverse.",
+    "Four-flow native selection evidence and full retained-history comparisons reject resets, extra flows, conflicting identities, missing history, candidate-only rows and schema coercion; no native execution is inferred.",
+    "Original retained Bronze-vitals alias preserves the ML history source. Saved routes are retained by the opt-in notebook and now checked both in persisted settings and actual run tasks.",
+    "Submission intent precedes one non-retrying POST; uncertainty stops without replacement submission. Late-history recovery and rollback require new approved evidence and preserve existing checkpoints.",
+    "No remaining reproducible defect was identified in the reviewed scope."
+  ],
+  "limits": [
+    "No Databricks, Delta, Lakeflow, native AUTO CDC, live job, credential, permission, schedule, data or checkpoint operation was performed.",
+    "Native access remains administratively blocked. The receipt is repository/local evidence and does not approve execution or certify workspace support, exact deployed export bytes, quotas or time budgets.",
+    "Independent tests use generated metadata and injected transports. The author local Spark retained-history fixture was source-reviewed but not independently rerun here.",
+    "scripts/evaluate_synthetic_triage.py and tests/test_shadow_probability_evidence.py were assigned to a separate reviewer and are outside these nine reviewed file claims.",
+    "The lifecycle does not create atomic cross-table publication: failed native updates may advance independent outputs. The runbook states this and blocks downstream tasks on reconciliation failure.",
+    "Earlier 13-case independent execution is superseded for this final guard source and is not added to current distinct counts. No full-suite or CI result is inferred from these targeted executions."
+  ],
+  "environment": {
+    "python": "3.12.16 (main, Oct 26 2026, 14:08:45) [Clang 23.1.3 ]",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "test_runtime": "Shared audit virtualenv; pytest 9.0.3; no native SDK call"
+  },
+  "evidence_artifacts": [
+    {
+      "path": "INDEPENDENT_CARE_LIFECYCLE_FINAL.xml",
+      "sha256": "345fa8b710e0f47251fa34581eec3f62fa8662d392fead6b7d0953a373d0b871"
+    },
+    {
+      "path": "INDEPENDENT_CARE_LIFECYCLE_FINAL.log",
+      "sha256": "71d4c05fd978f48e5e53787770379797049a8e2fa8fa918b1bd2c64eb74b53e2"
+    },
+    {
+      "path": "INDEPENDENT_CARE_LIFECYCLE_FINAL_PROBES.json",
+      "sha256": "c4c743b8f3154a5169041ce034fce1860863ea72bba4c4a5d96ff6c284c0d752"
+    },
+    {
+      "path": "independent_care_lifecycle_final_probes.py",
+      "sha256": "a24522ce2593c2362bbdf80b9fdb5d2e9770141e84c0a37d8d396e08e213ed27"
+    },
+    {
+      "path": "INDEPENDENT_CARE_PERSISTED_CONTRACT_REPRO.json",
+      "sha256": "a442a81e5bee208e3af632d3e6084a11f59c579dfc57946168679070b450e7a0"
+    },
+    {
+      "path": "INDEPENDENT_CARE_RUN_TASK_ROUTING_REPRO.json",
+      "sha256": "46aa6202534f7c6a4cce8c11ebdf937d63233442d6922750f2fa1e84edb9634d"
+    }
+  ],
+  "source_tree": "013e3d912ea7f33da1a36b2a318d07f667450a65"
+}

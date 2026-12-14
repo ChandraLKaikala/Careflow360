@@ -1,0 +1,199 @@
+{
+  "status": "PASS_WITH_NATIVE_ACCEPTANCE_BLOCKED",
+  "reviewer": "/root/retail_audit, independent of /root/careflow_audit implementation",
+  "repository": "ChandraLKaikala/Careflow360",
+  "baseline_commit": "c372fe524d5586b1c250b6b362699d9737542684",
+  "reviewed_branch": "audit/2026-12-14-careflow-consumer-preflight",
+  "source_binding": "All nine reviewed file hashes and twelve protected file hashes match the committed Git blobs. Metadata binding only; no test rerun.",
+  "reviewed_files": [
+    {
+      "path": "docs/REPLAY_RECOVERY.md",
+      "sha256": "80b8a735463db93a4a32d830482eb83411024e0301e15a592dd60baaaa87f780",
+      "lines": 243,
+      "review_scope": "All four added lines plus surrounding acceptance/preparation/runbook context; other historical prose was not re-certified."
+    },
+    {
+      "path": "scripts/prepare_bounded_state_cutover.py",
+      "sha256": "0078f7bcbd63d27a06c107d67246cc5b61918355566148a4b9d6e46e2e5ae671",
+      "lines": 384,
+      "review_scope": "Full current file read; new route/landing validator and both unchanged_inputs phases independently inspected."
+    },
+    {
+      "path": "scripts/prepare_bounded_state_lifecycle.py",
+      "sha256": "870b1551bf3b4e37d7d68e5cef958ff3f629a1370890c2df90b53af85f13f8c1",
+      "lines": 122,
+      "review_scope": "Full current file read; all twelve exact consumer records checked in both snapshot invocations."
+    },
+    {
+      "path": "scripts/run_bounded_state_acceptance.py",
+      "sha256": "ac10483b7f9afec05dab4add4f4452c7edccad554abbfb91024777f45763391d",
+      "lines": 220,
+      "review_scope": "Complete changed diff and preflight/require_idle_job/run_protocol/transport context; no claim of a new full history audit."
+    },
+    {
+      "path": "scripts/verify_bounded_state_candidate.py",
+      "sha256": "1b75e4a7825d838b57f93edd58b2b7982585b0d32b12565cab874167d9f4af13",
+      "lines": 557,
+      "review_scope": "Complete changed diff and route validation/main snapshot context; existing verifier exercised through its real main."
+    },
+    {
+      "path": "tests/test_bounded_state_cutover_evidence.py",
+      "sha256": "3bda5bec4ee81cafeb867e2159aacc8d40367a20494c3feb8684b1f2955d3f80",
+      "lines": 513,
+      "review_scope": "Complete changed diff and whole real cutover-main test context; existing helper metadata/receipt definitions inspected."
+    },
+    {
+      "path": "tests/test_bounded_state_lifecycle.py",
+      "sha256": "b1a8b3d307c355afc9fef9ac2f148559a8dee9a51b11680840148f1404e1ea52",
+      "lines": 471,
+      "review_scope": "Single fixture substitution diff; protected lifecycle runtime source unchanged."
+    },
+    {
+      "path": "tests/test_bounded_state_verifier_snapshot.py",
+      "sha256": "94e20d16c051e2a4ef27745c1bc7f061e217e52c46113c12670b1cb2533aaed1",
+      "lines": 143,
+      "review_scope": "Full current file read."
+    },
+    {
+      "path": "tests/test_bounded_state_lifecycle_preparation.py",
+      "sha256": "1301cc2c9a4d83f1ce2d1a9def8ccfc43362b8776455ad12045ff6a1d62cbf9b",
+      "lines": 263,
+      "review_scope": "Full new file read; actual entry points use generated transports without replacing implementation guards."
+    }
+  ],
+  "protected_files": [
+    {
+      "path": "databricks.yml",
+      "sha256": "d3e5125bfee08261cd842e6939d2aeffc17dcd7915cae26fa0a27c74cb04f129",
+      "byte_identical_to_baseline": true
+    },
+    {
+      "path": "resources/01_uc.yml",
+      "sha256": "3f88976be712ddd2b3cc6f6a464738639b729f9a4b1cb89543c1f0dcbfbde111",
+      "byte_identical_to_baseline": true
+    },
+    {
+      "path": "resources/02_pipeline.yml",
+      "sha256": "186e8e36f284e37636b826eb4fe13773d0b0da53bb22a1a3d8a4be626e5a8b9c",
+      "byte_identical_to_baseline": true
+    },
+    {
+      "path": "resources/03_jobs.yml",
+      "sha256": "523e6f885f7142ca77eb9803c92d23affb825b0155c6b0966797657c1190802e",
+      "byte_identical_to_baseline": true
+    },
+    {
+      "path": "src/pipelines/01_bronze.py",
+      "sha256": "10b8852f08a27804ec343eda39f7d07aea4d527760f4b9beeefb64b59a88139c",
+      "byte_identical_to_baseline": true
+    },
+    {
+      "path": "src/pipelines/02_silver.py",
+      "sha256": "91bfe1fc0cc3e1f0cb76b46e9dbb4b1e21dde2d1d48d46a9492a868077e48f4e",
+      "byte_identical_to_baseline": true
+    },
+    {
+      "path": "src/pipelines/03_gold.py",
+      "sha256": "93bbe9b5dcff226334c5c34e74d66692ff674f5f97c59ce2ac3715de882dfd48",
+      "byte_identical_to_baseline": true
+    },
+    {
+      "path": "src/notebooks/01_generate_sample_data.py",
+      "sha256": "a9a17869c539911286c3edfd005350440cb629fdade7dcd2635d62c18ee42feb",
+      "byte_identical_to_baseline": true
+    },
+    {
+      "path": "src/notebooks/03_create_views.py",
+      "sha256": "5c70dab7f78cab07a775c61b300ebabc06e32926594381d48eefe5d4ba069427",
+      "byte_identical_to_baseline": true
+    },
+    {
+      "path": "src/notebooks/04_train_triage_model.py",
+      "sha256": "59051d324200d5c5cc83bc3a2b9014c3378d1af97612e67415eb3b92a0c0c7fe",
+      "byte_identical_to_baseline": true
+    },
+    {
+      "path": "src/notebooks/10_maintenance.py",
+      "sha256": "75b9b7c50f0887f7c8d7f527330cea3a282013e21a999c733a280ffc1a571898",
+      "byte_identical_to_baseline": true
+    },
+    {
+      "path": "scripts/bounded_state_lifecycle.py",
+      "sha256": "2f4c7d2a8e7993416fd793d6555358c6eb409837112b2d6d13791c4fd9b6b71d",
+      "byte_identical_to_baseline": true
+    }
+  ],
+  "findings_reviewed": [
+    {
+      "id": "CF-012",
+      "status": "RESOLVED_IN_OFFLINE_SOURCE_SCOPE",
+      "before_evidence": "INDEPENDENT_CARE_CONSUMER_PREFLIGHT_BEFORE.json",
+      "after": "All twelve views receive metadata and ACL readback at both snapshots. Complete reconstructed consumer records must equal captured plan records, preserving exact definition/inverse, ID, type, owner, full columns and normalized direct grants. Invalid/missing evidence fails closed; valid normalized ACL order is retained."
+    },
+    {
+      "id": "CF-013",
+      "status": "RESOLVED_IN_OFFLINE_SOURCE_SCOPE",
+      "before_evidence": [
+        "INDEPENDENT_CARE_ROUTING_PREFLIGHT_BEFORE.json",
+        "CARE_LIFECYCLE_ROUTING_SUBMISSION_BEFORE.json"
+      ],
+      "after": "Shared routing validator binds actual Spark-conf catalog/schema defaults, profile and external Bronze source to the requested pipeline destination. Acceptance and both preparers bind original landing volume to explicit generator widget parameters and relevant job-level overrides. Invalid routes fail before simulated submission; verifier and cutover main reject before source SQL/artifact output."
+    }
+  ],
+  "executed": {
+    "pytest_command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q tests/test_bounded_state_lifecycle_preparation.py tests/test_bounded_state_verifier_snapshot.py tests/test_bounded_state_cutover_evidence.py::CutoverEvidenceTests::test_complete_preparation_makes_only_reads_and_preserves_inverse_definitions --basetemp=/workspace/scratch/643f3d67d927/audit_evidence/independent-care-resume-pytest --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/INDEPENDENT_CARE_RESUME_GUARDS.xml",
+    "pytest_workdir": "/workspace/scratch/643f3d67d927/Careflow360",
+    "exit_code": 0,
+    "main_cases_passed": 15,
+    "subtests_passed": 84,
+    "failed": 0,
+    "skipped": 0,
+    "duration_seconds": 2.71,
+    "probe_command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python audit_evidence/independent_care_resume_guard_probes.py",
+    "probe_workdir": "/workspace/scratch/643f3d67d927",
+    "probe_exit_code": 0,
+    "independent_probes_passed": 30,
+    "native_calls": 0,
+    "workspace_mutations": 0,
+    "spark_sessions": 0,
+    "real_browser_cases": 0,
+    "count_policy": "Focused executions and separately designed probes are reported separately, not added to a historical or final full-suite distinct count."
+  },
+  "remaining_reproducible_defects_in_reviewed_delta": [],
+  "limitations": [
+    "Generated API/SQL transports do not prove current workspace settings, deployed source, Databricks native routing, permissions, performance or actual cutover/rollback.",
+    "Read-before/read-after fences are not a workspace lock. Existing runbook still requires idle writers and immediate live revalidation before any separately approved request.",
+    "No live resource, schedule, checkpoint, model or active default changed. Native access remains administratively unavailable.",
+    "This is a narrow independent review of CF-012/013, not a new full historical repository audit."
+  ],
+  "artifacts": [
+    {
+      "path": "audit_evidence/INDEPENDENT_CARE_RESUME_GUARDS.xml",
+      "sha256": "ae699ea7086cac728af9fa4d2ceea021ad467569d45348561ed8a529f48fbfc0"
+    },
+    {
+      "path": "audit_evidence/INDEPENDENT_CARE_RESUME_GUARDS.log",
+      "sha256": "cf0bbec2409176ea3305f3afacec0155ce27e751edeae482dbe86fa3b4f6b456"
+    },
+    {
+      "path": "audit_evidence/INDEPENDENT_CARE_RESUME_GUARD_PROBES.json",
+      "sha256": "df0186ded8a2e91d16f77004ad05563168fbd5470dbf40705dd5dd4c16132123"
+    },
+    {
+      "path": "audit_evidence/INDEPENDENT_CARE_RESUME_GUARD_PROBES.log",
+      "sha256": "7ed26d6ee7aeb8b6030ef68a1ee65a0cc9597199de43e79158918e52f0f6eeec"
+    },
+    {
+      "path": "audit_evidence/independent_care_resume_guard_probes.py",
+      "sha256": "c3530db99c02a9d94cfdf6d1a12483f65e416872debe045e00a4e2ebb3fe84cb"
+    }
+  ],
+  "syntax_and_diff": {
+    "diff_check_exit_code": 0
+  },
+  "reviewed_source_commit": "6bc07de05d2a99005d94d6e96d60b3d81b61f627",
+  "reviewed_source_tree": "74ee17e76c7d47b839b02cfe832ac236f477337e",
+  "source_parent_commit": "c372fe524d5586b1c250b6b362699d9737542684",
+  "commit_binding_verified_files": 21,
+  "source_worktree_clean_at_binding": true
+}

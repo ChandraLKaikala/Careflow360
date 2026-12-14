@@ -37,6 +37,18 @@ def identifier(value):
     return value
 
 
+def validate_pipeline_routing(spec, catalog, schema, profile, bronze_source_schema):
+    """Bind pipeline defaults and the effective Spark-conf source expressions."""
+    configuration = spec.get("configuration", {}) if isinstance(spec, dict) else None
+    if (not isinstance(configuration, dict) or spec.get("catalog") != catalog or spec.get("schema") != schema
+            or configuration.get("careflow.catalog", "workspace") != catalog
+            or configuration.get("careflow.schema", "careflow360") != schema
+            or configuration.get("careflow.streaming_state_profile", "legacy") != profile
+            or configuration.get("careflow.bronze_source_schema", "") != bronze_source_schema):
+        raise ValueError("Effective pipeline source/target/profile routing differs from the reviewed namespace")
+    return configuration
+
+
 def column(name):
     return "`" + name.replace("`", "``") + "`"
 
@@ -192,7 +204,9 @@ def reviewed_source_manifest():
     """Identify local reviewed bytes; this does not authenticate deployed code."""
     root = Path(__file__).resolve().parents[1]
     paths = ("scripts/verify_bounded_state_candidate.py", "scripts/prepare_bounded_state_cutover.py",
-             "src/pipelines/02_silver.py", "src/pipelines/03_gold.py", "src/notebooks/03_create_views.py")
+             "scripts/bounded_state_lifecycle.py", "scripts/run_bounded_state_acceptance.py",
+             "scripts/prepare_bounded_state_lifecycle.py", "src/pipelines/02_silver.py",
+             "src/pipelines/03_gold.py", "src/notebooks/03_create_views.py")
     return [{"path": path, "sha256": hashlib.sha256((root / path).read_bytes()).hexdigest()} for path in paths]
 
 
@@ -420,17 +434,9 @@ def main():
     cdc_view = f"{args.catalog}.{args.live_silver_schema}.patient_location_history"
     def pipeline_snapshots():
         legacy_spec, legacy_update = latest_completed_update(cli, LEGACY_PIPELINE_ID)
-        configuration = legacy_spec.get("configuration", {})
-        if (legacy_spec.get("catalog") != args.catalog or legacy_spec.get("schema") != args.live_schema
-                or configuration.get("careflow.streaming_state_profile", "legacy") != "legacy"
-                or configuration.get("careflow.bronze_source_schema")):
-            raise RuntimeError("Legacy pipeline does not use the expected retained source and state profile")
+        validate_pipeline_routing(legacy_spec, args.catalog, args.live_schema, "legacy", "")
         candidate_spec, candidate_update = latest_completed_update(cli, args.candidate_pipeline_id)
-        configuration = candidate_spec.get("configuration", {})
-        if (candidate_spec.get("catalog") != args.catalog or candidate_spec.get("schema") != args.candidate_schema
-                or configuration.get("careflow.streaming_state_profile") != "isolated_v2"
-                or configuration.get("careflow.bronze_source_schema") != args.live_schema):
-            raise RuntimeError("Candidate pipeline does not use the expected isolated source and destination")
+        validate_pipeline_routing(candidate_spec, args.catalog, args.candidate_schema, "isolated_v2", args.live_schema)
         return {
             "legacy_update_id": legacy_update, "candidate_update_id": candidate_update,
             "pipeline_spec_sha256": {"legacy": canonical_digest(legacy_spec),
@@ -463,8 +469,8 @@ def main():
             raise RuntimeError("Inconsistent verification row counts")
         return values
 
-    before = source_snapshot()
     pipelines = pipeline_snapshots()
+    before = source_snapshot()
     reference = {"catalog": args.catalog, "live_schema": args.live_schema,
                  "candidate_schema": args.candidate_schema, "live_silver_schema": args.live_silver_schema,
                  "candidate_pipeline_id": args.candidate_pipeline_id}

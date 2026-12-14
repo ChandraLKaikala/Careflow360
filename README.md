@@ -58,7 +58,7 @@ The job allows one concurrent run. Scheduled generation chooses **50–150 patie
 
 Nine checkpoint-owned streaming tables prohibit full refresh. The legacy deduplication state can grow: a one-day event-time watermark with event-ID-only `dropDuplicates` does not prove bounded state. A separate bounded-state candidate requires an approved isolated migration; existing checkpoints must remain intact.
 
-The [state recovery runbook](docs/REPLAY_RECOVERY.md) now includes receipt/consumer-route safeguards, an offline reversible-plan validator, and generated eviction, beyond-watermark replay and full downstream restart/parity fixtures. These checks passed locally; the active profile is unchanged and native migration remains blocked on approved runtime, quota, deployed-source and consumer-rollback evidence.
+The [state recovery runbook](docs/REPLAY_RECOVERY.md#opt-in-native-acceptance-and-persistent-lifecycle) includes receipt/consumer-route safeguards, generated eviction/replay/downstream fixtures, an opt-in existing-resource native acceptance runner, and a concrete persistent seven-task lifecycle with exact job/view inverses. The inactive proposal retains original Bronze ingestion, refreshes the isolated candidate through the existing presentation task, preserves consumer routes and original Bronze-vital model history, and disables the retained maintenance task so compaction cannot advance frozen legacy versions. Local checks pass; the active profile is unchanged. Native execution and cutover still require approved access, quota capacity, exact deployed-source evidence and consumer/rollback acceptance.
 
 ## Triage model and evaluation
 
@@ -96,7 +96,7 @@ Notebook 05 prepares six synthetic policy documents and preserves stable chunk/t
 
 Start with the [isolated quickstart](QUICKSTART.md) in a new learning workspace. For the existing deployment, use the [bound bundle CI/CD guide](docs/DATABRICKS_CI_CD.md), inspect its plan, and obtain deployment approval. A successful GitHub workflow is evidence of its checks, not proof that Databricks tasks ran successfully.
 
-The bundle declares four schemas and intended layer tags. Effective grants and live bindings require workspace verification. Maintenance checks 13 owned tables weekly, compacts when at least 32 files exist, and permits `VACUUM RETAIN 168 HOURS` only with explicit consumer-retention approval and refreshed pipeline/backlog evidence. The audit did not execute maintenance or alter retention.
+The bundle declares four schemas and intended layer tags. Effective grants and live bindings require workspace verification. Default maintenance checks 13 owned tables weekly, compacts when at least 32 files exist, and permits `VACUUM RETAIN 168 HOURS` only with explicit consumer-retention approval and refreshed pipeline/backlog evidence. The optional [bounded-state lifecycle proposal](docs/REPLAY_RECOVERY.md#concrete-persistent-job-and-consumer-plan) retains but disables this task until an approved maintenance policy or exact rollback restores it. The audit did not execute maintenance or alter retention.
 
 Free Edition quotas constrain concurrent tasks, pipeline instances, warehouses and apps. The [deployment safety checklist](DEPLOYMENT_SAFETY_CHECKLIST.md) records source bindings and remaining checks. Do not create an additional active pipeline merely to test in a shared workspace.
 
