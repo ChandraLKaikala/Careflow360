@@ -8,11 +8,15 @@
 # MAGIC Pull GitHub main into this Databricks Git folder first. This notebook
 # MAGIC defaults to DRY RUN. It never creates a second job or pipeline.
 # MAGIC No full refresh, data deletion, checkpoint reset, or real patient data.
+# MAGIC Legacy Workspace-source jobs only: the adopted Git-source `ci` job must
+# MAGIC use the bound bundle runbook. Supply the reviewed Git model blob SHA-256
+# MAGIC in `model_code_revision`; exported model bytes must match it exactly.
 
 # COMMAND ----------
 
 import base64
 import copy
+import hashlib
 import json
 import posixpath
 import re
@@ -29,8 +33,12 @@ CRON = "0 0 2 * * ?"
 SCHEMA = "careflow360"
 GOLD = "careflow360_gold"
 
-def make_plan(tasks, paths):
+def make_plan(tasks, paths, model_code_revision):
     """Preserve existing 4 task settings, add policy + per-run validation + maintenance."""
+    if (not isinstance(model_code_revision, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", model_code_revision)
+            or model_code_revision == "0" * 64):
+        raise ValueError("The reviewed Git model blob SHA-256 is required")
     original = {t["task_key"]: copy.deepcopy(t) for t in tasks}
     four = {"generate_daily_patients", "refresh_pipeline",
             "create_presentation_views", "train_ml_model"}
@@ -71,6 +79,11 @@ def make_plan(tasks, paths):
     old_parameters = model["notebook_task"].get("base_parameters") or {}
     model_parameters = {
         "catalog": "workspace", "schema": GOLD,
+        "pipeline_schema": SCHEMA,
+        "model_code_revision": model_code_revision,
+        "scoring_job_run_id": "{{job.run_id}}",
+        "job_started_at_ms": "{{job.start_time.timestamp_ms}}",
+        "replay_run_id": "{{tasks.generate_daily_patients.values.run_id}}",
         "model_name": old_parameters.get("model_name", "triage_acuity_model"),
         "max_local_rows": str(min(4000, int(old_parameters.get("max_local_rows", "4000")))),
     }
@@ -99,6 +112,7 @@ def make_plan(tasks, paths):
         "gold_schema": GOLD, "max_snapshot_age_hours": "36",
         "expected_run_id": "{{tasks.generate_daily_patients.values.run_id}}",
         "expected_new_patients": "{{tasks.generate_daily_patients.values.num_patients}}",
+        "allow_intake_backlog": "{{tasks.train_ml_model.values.intake_backlog}}",
     })
     maintenance = original.get("maintenance") or copy.deepcopy(views)
     maintenance["task_key"] = "maintenance"
@@ -137,7 +151,7 @@ def canonical_notebook_root(root):
     return root
 
 
-def checked_notebooks(client, root):
+def checked_notebooks(client, root, model_code_revision):
     expected = {
         "01_generate_sample_data.py": [
             'f"P{run_id}-{i:06d}"', 'dbutils.jobs.taskValues.set(key="run_id"',
@@ -150,7 +164,7 @@ def checked_notebooks(client, root):
             "split_patient_holdout",
             "candidate_wins_same_holdout",
             "find_champion_version",
-            '["patient_id", "encounter_id"], "left_anti"',
+            'encounter_keys, "left_anti"',
         ],
         "05_create_policy_docs.py": [
             "policy_table_name", "upsert_policy_chunks", "whenNotMatchedInsertAll"
@@ -181,9 +195,13 @@ def checked_notebooks(client, root):
             )
             if not isinstance(response.content, str) or len(response.content) > 4_000_000:
                 raise RuntimeError(f"Invalid or oversized notebook export: {candidate}")
-            source = base64.b64decode(response.content, validate=True).decode("utf-8")
+            source_bytes = base64.b64decode(response.content, validate=True)
+            source = source_bytes.decode("utf-8")
             if any(marker not in source for marker in markers):
                 raise RuntimeError(f"Outdated notebook: {candidate}; pull GitHub main first")
+            if (filename == "04_train_triage_model.py"
+                    and hashlib.sha256(source_bytes).hexdigest() != model_code_revision):
+                raise RuntimeError("Exported model source digest differs from the reviewed Git blob")
             matches.append(candidate)
         if len(matches) != 1:
             raise RuntimeError(f"Expected one executable notebook {filename} under {root}; found {len(matches)}")
@@ -277,6 +295,7 @@ def save_backup(client, settings):
 # COMMAND ----------
 
 dbutils.widgets.text("notebook_root", "")
+dbutils.widgets.text("model_code_revision", "")
 dbutils.widgets.dropdown("apply_changes", "false", ["false", "true"])
 dbutils.widgets.dropdown("verify_with_new_run", "false", ["false", "true"])
 apply_changes = dbutils.widgets.get("apply_changes") == "true"
@@ -303,10 +322,11 @@ if active_runs:
     )
 if len(current.settings.tasks) not in (4, 6, 7):
     raise RuntimeError("Unexpected task count; review manually")
-paths = checked_notebooks(client, root)
+model_code_revision = dbutils.widgets.get("model_code_revision").strip()
+paths = checked_notebooks(client, root, model_code_revision)
 pipeline_paths = verify_pipeline_sources(client, root)
 print("Verified live Lakeflow source libraries:", pipeline_paths)
-plan = make_plan([task.as_dict() for task in current.settings.tasks], paths)
+plan = make_plan([task.as_dict() for task in current.settings.tasks], paths, model_code_revision)
 print("Existing job:", JOB_ID, JOB_NAME)
 print("Preserved cron:", schedule_before)
 print("Preserved pipeline:", PIPELINE_ID)

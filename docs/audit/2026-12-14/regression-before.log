@@ -1,0 +1,151 @@
+test_arrival_encounters_do_not_count_repeated_triage_events (__main__.ConsumptionGrainTests.test_arrival_encounters_do_not_count_repeated_triage_events) ... FAIL
+test_genie_alert_measure_is_active_and_join_fanout_safe (__main__.ConsumptionGrainTests.test_genie_alert_measure_is_active_and_join_fanout_safe) ... FAIL
+test_genie_join_cardinality_matches_actual_dataset_grains (__main__.ConsumptionGrainTests.test_genie_join_cardinality_matches_actual_dataset_grains) ... FAIL
+test_prediction_distribution_counts_return_visits (__main__.ConsumptionGrainTests.test_prediction_distribution_counts_return_visits) ... FAIL
+test_missing_rejection_evidence_blocks_each_layout (__main__.ReleaseAssetTests.test_missing_rejection_evidence_blocks_each_layout) ...
+  test_missing_rejection_evidence_blocks_each_layout (__main__.ReleaseAssetTests.test_missing_rejection_evidence_blocks_each_layout) (layout='split') ... FAIL
+  test_missing_rejection_evidence_blocks_each_layout (__main__.ReleaseAssetTests.test_missing_rejection_evidence_blocks_each_layout) (layout='unified') ... FAIL
+test_zero_rejections_is_valid_for_each_layout (__main__.ReleaseAssetTests.test_zero_rejections_is_valid_for_each_layout) ...
+  test_zero_rejections_is_valid_for_each_layout (__main__.ReleaseAssetTests.test_zero_rejections_is_valid_for_each_layout) (layout='split') ... FAIL
+  test_zero_rejections_is_valid_for_each_layout (__main__.ReleaseAssetTests.test_zero_rejections_is_valid_for_each_layout) (layout='unified') ... FAIL
+
+======================================================================
+FAIL: test_arrival_encounters_do_not_count_repeated_triage_events (__main__.ConsumptionGrainTests.test_arrival_encounters_do_not_count_repeated_triage_events)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/643f3d67d927/Careflow360/tests/test_audit_consumption_contracts.py", line 31, in test_arrival_encounters_do_not_count_repeated_triage_events
+    self.assertEqual(db.execute("SELECT " + expression + " FROM triage").fetchone()[0], 2)
+AssertionError: 3 != 2
+
+======================================================================
+FAIL: test_genie_alert_measure_is_active_and_join_fanout_safe (__main__.ConsumptionGrainTests.test_genie_alert_measure_is_active_and_join_fanout_safe)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/643f3d67d927/Careflow360/tests/test_audit_consumption_contracts.py", line 55, in test_genie_alert_measure_is_active_and_join_fanout_safe
+    self.assertEqual(db.execute("SELECT " + expression + " FROM patients").fetchone()[0], 1)
+AssertionError: 3 != 1
+
+======================================================================
+FAIL: test_genie_join_cardinality_matches_actual_dataset_grains (__main__.ConsumptionGrainTests.test_genie_join_cardinality_matches_actual_dataset_grains)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/643f3d67d927/Careflow360/tests/test_audit_consumption_contracts.py", line 63, in test_genie_join_cardinality_matches_actual_dataset_grains
+    self.assertIn("FROM_RELATIONSHIP_TYPE_ONE_TO_MANY", relationships["triage_training"])
+AssertionError: 'FROM_RELATIONSHIP_TYPE_ONE_TO_MANY' not found in 'workspace.careflow360_gold.patient_360.patient_id = workspace.careflow360_gold.triage_training.patient_id AND workspace.careflow360_gold.patient_360.encounter_id = workspace.careflow360_gold.triage_training.encounter_id--rt=FROM_RELATIONSHIP_TYPE_ONE_TO_ONE--'
+
+======================================================================
+FAIL: test_prediction_distribution_counts_return_visits (__main__.ConsumptionGrainTests.test_prediction_distribution_counts_return_visits)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/643f3d67d927/Careflow360/tests/test_audit_consumption_contracts.py", line 42, in test_prediction_distribution_counts_return_visits
+    self.assertEqual(result, 3, "Historical encounter predictions must include a returning patient's visits")
+AssertionError: 2 != 3 : Historical encounter predictions must include a returning patient's visits
+
+======================================================================
+FAIL: test_missing_rejection_evidence_blocks_each_layout (__main__.ReleaseAssetTests.test_missing_rejection_evidence_blocks_each_layout) (layout='split')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/643f3d67d927/Careflow360/tests/test_audit_consumption_contracts.py", line 95, in test_missing_rejection_evidence_blocks_each_layout
+    self.assertIn(f"MISSING TABLE: {target}", result["errors"])
+AssertionError: 'MISSING TABLE: workspace.careflow360_silver.event_rejections' not found in []
+
+======================================================================
+FAIL: test_missing_rejection_evidence_blocks_each_layout (__main__.ReleaseAssetTests.test_missing_rejection_evidence_blocks_each_layout) (layout='unified')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/643f3d67d927/Careflow360/tests/test_audit_consumption_contracts.py", line 95, in test_missing_rejection_evidence_blocks_each_layout
+    self.assertIn(f"MISSING TABLE: {target}", result["errors"])
+AssertionError: 'MISSING TABLE: workspace.careflow360.silver_event_rejections' not found in []
+
+======================================================================
+FAIL: test_zero_rejections_is_valid_for_each_layout (__main__.ReleaseAssetTests.test_zero_rejections_is_valid_for_each_layout) (layout='split')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/643f3d67d927/Careflow360/tests/test_audit_consumption_contracts.py", line 101, in test_zero_rejections_is_valid_for_each_layout
+    self.assertIn(target, result["required"])
+AssertionError: 'workspace.careflow360_silver.event_rejections' not found in ['workspace.careflow360_bronze.triage', 'workspace.careflow360_bronze.vitals', 'workspace.careflow360_bronze.adt', 'workspace.careflow360_bronze.chief_complaints', 'workspace.careflow360_silver.triage', 'workspace.careflow360_silver.triage_quarantine', 'workspace.careflow360_silver.vitals', 'workspace.careflow360_silver.adt', 'workspace.careflow360_silver.chief_complaints', 'workspace.careflow360_silver.patient_location_history', 'workspace.careflow360_gold.patient_360', 'workspace.careflow360_gold.hospital_command_center', 'workspace.careflow360_gold.department_hourly', 'workspace.careflow360_gold.live_alerts', 'workspace.careflow360_gold.triage_training', 'workspace.careflow360_gold.triage_predictions', 'workspace.careflow360_gold.policy_chunks']
+
+======================================================================
+FAIL: test_zero_rejections_is_valid_for_each_layout (__main__.ReleaseAssetTests.test_zero_rejections_is_valid_for_each_layout) (layout='unified')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/643f3d67d927/Careflow360/tests/test_audit_consumption_contracts.py", line 101, in test_zero_rejections_is_valid_for_each_layout
+    self.assertIn(target, result["required"])
+AssertionError: 'workspace.careflow360.silver_event_rejections' not found in ['workspace.careflow360.bronze_triage', 'workspace.careflow360.bronze_vitals', 'workspace.careflow360.bronze_adt', 'workspace.careflow360.bronze_chief_complaints', 'workspace.careflow360.silver_triage', 'workspace.careflow360.silver_triage_quarantine', 'workspace.careflow360.silver_vitals', 'workspace.careflow360.silver_adt', 'workspace.careflow360.silver_chief_complaints', 'workspace.careflow360.silver_patient_location_history', 'workspace.careflow360.gold_patient_360', 'workspace.careflow360.gold_hospital_command_center', 'workspace.careflow360.gold_department_hourly', 'workspace.careflow360.gold_live_alerts', 'workspace.careflow360.gold_triage_training', 'workspace.careflow360.gold_triage_predictions', 'workspace.careflow360.gold_policy_chunks']
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.026s
+
+FAILED (failures=8)
+Validating CareFlow360 split layout, catalog=workspace
+workspace.careflow360_bronze.triage: nonempty
+workspace.careflow360_bronze.vitals: nonempty
+workspace.careflow360_bronze.adt: nonempty
+workspace.careflow360_bronze.chief_complaints: nonempty
+workspace.careflow360_silver.triage: nonempty
+workspace.careflow360_silver.triage_quarantine: nonempty
+workspace.careflow360_silver.vitals: nonempty
+workspace.careflow360_silver.adt: nonempty
+workspace.careflow360_silver.chief_complaints: nonempty
+workspace.careflow360_silver.patient_location_history: nonempty
+workspace.careflow360_gold.patient_360: nonempty
+workspace.careflow360_gold.hospital_command_center: nonempty
+workspace.careflow360_gold.department_hourly: nonempty
+workspace.careflow360_gold.live_alerts: nonempty
+workspace.careflow360_gold.triage_training: nonempty
+workspace.careflow360_gold.triage_predictions: nonempty
+workspace.careflow360_gold.policy_chunks: nonempty
+Validating CareFlow360 unified layout, catalog=workspace
+workspace.careflow360.bronze_triage: nonempty
+workspace.careflow360.bronze_vitals: nonempty
+workspace.careflow360.bronze_adt: nonempty
+workspace.careflow360.bronze_chief_complaints: nonempty
+workspace.careflow360.silver_triage: nonempty
+workspace.careflow360.silver_triage_quarantine: nonempty
+workspace.careflow360.silver_vitals: nonempty
+workspace.careflow360.silver_adt: nonempty
+workspace.careflow360.silver_chief_complaints: nonempty
+workspace.careflow360.silver_patient_location_history: nonempty
+workspace.careflow360.gold_patient_360: nonempty
+workspace.careflow360.gold_hospital_command_center: nonempty
+workspace.careflow360.gold_department_hourly: nonempty
+workspace.careflow360.gold_live_alerts: nonempty
+workspace.careflow360.gold_triage_training: nonempty
+workspace.careflow360.gold_triage_predictions: nonempty
+workspace.careflow360.gold_policy_chunks: nonempty
+Validating CareFlow360 split layout, catalog=workspace
+workspace.careflow360_bronze.triage: nonempty
+workspace.careflow360_bronze.vitals: nonempty
+workspace.careflow360_bronze.adt: nonempty
+workspace.careflow360_bronze.chief_complaints: nonempty
+workspace.careflow360_silver.triage: nonempty
+workspace.careflow360_silver.triage_quarantine: nonempty
+workspace.careflow360_silver.vitals: nonempty
+workspace.careflow360_silver.adt: nonempty
+workspace.careflow360_silver.chief_complaints: nonempty
+workspace.careflow360_silver.patient_location_history: nonempty
+workspace.careflow360_gold.patient_360: nonempty
+workspace.careflow360_gold.hospital_command_center: nonempty
+workspace.careflow360_gold.department_hourly: nonempty
+workspace.careflow360_gold.live_alerts: nonempty
+workspace.careflow360_gold.triage_training: nonempty
+workspace.careflow360_gold.triage_predictions: nonempty
+workspace.careflow360_gold.policy_chunks: nonempty
+Validating CareFlow360 unified layout, catalog=workspace
+workspace.careflow360.bronze_triage: nonempty
+workspace.careflow360.bronze_vitals: nonempty
+workspace.careflow360.bronze_adt: nonempty
+workspace.careflow360.bronze_chief_complaints: nonempty
+workspace.careflow360.silver_triage: nonempty
+workspace.careflow360.silver_triage_quarantine: nonempty
+workspace.careflow360.silver_vitals: nonempty
+workspace.careflow360.silver_adt: nonempty
+workspace.careflow360.silver_chief_complaints: nonempty
+workspace.careflow360.silver_patient_location_history: nonempty
+workspace.careflow360.gold_patient_360: nonempty
+workspace.careflow360.gold_hospital_command_center: nonempty
+workspace.careflow360.gold_department_hourly: nonempty
+workspace.careflow360.gold_live_alerts: nonempty
+workspace.careflow360.gold_triage_training: nonempty
+workspace.careflow360.gold_triage_predictions: nonempty
+workspace.careflow360.gold_policy_chunks: nonempty

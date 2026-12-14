@@ -1,0 +1,42 @@
+[
+  {
+    "command": [
+      "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+      "tests/integration/check_event_rejection_traceability.py"
+    ],
+    "SPARK_LOCAL_IP": "127.0.0.1",
+    "exit_code": 0,
+    "elapsed_seconds": 13.88,
+    "log": "docs/audit/2026-12-14/check_event_rejection_traceability.log"
+  },
+  {
+    "command": [
+      "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+      "tests/integration/check_historical_census_backtest.py"
+    ],
+    "SPARK_LOCAL_IP": "127.0.0.1",
+    "exit_code": 0,
+    "elapsed_seconds": 15.197,
+    "log": "docs/audit/2026-12-14/check_historical_census_backtest.log"
+  },
+  {
+    "command": [
+      "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+      "tests/integration/check_model_monitoring.py"
+    ],
+    "SPARK_LOCAL_IP": "127.0.0.1",
+    "exit_code": 0,
+    "elapsed_seconds": 13.514,
+    "log": "docs/audit/2026-12-14/check_model_monitoring.log"
+  },
+  {
+    "command": [
+      "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+      "tests/integration/check_stream_checkpoint_compatibility.py"
+    ],
+    "SPARK_LOCAL_IP": "127.0.0.1",
+    "exit_code": 0,
+    "elapsed_seconds": 27.573,
+    "log": "docs/audit/2026-12-14/check_stream_checkpoint_compatibility.log"
+  }
+]

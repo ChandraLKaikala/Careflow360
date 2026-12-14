@@ -1,259 +1,137 @@
 # Databricks notebook source
-# DBTITLE 1,CareFlow360 — Every Notebook Explained
 # MAGIC %md
-# MAGIC # 📒 CareFlow360 — Every Notebook Explained
-# MAGIC ## Detailed Guide to All Notebooks in the CareFlow360 Project
+# MAGIC # CareFlow360 — Every notebook explained
 # MAGIC
-# MAGIC **Last Updated**: November 3, 2026
-# MAGIC **Status**: ✅ FULLY OPERATIONAL — All fixes applied, daily job passing
-# MAGIC
-# MAGIC ---
-# MAGIC
-# MAGIC This notebook provides a detailed explanation of every notebook in the CareFlow360 Hospital Operations Analytics Platform, including its purpose, key code patterns, and role in the overall architecture.
-# MAGIC
-# MAGIC ### Notebook Index
-# MAGIC
-# MAGIC | # | Notebook | Location | Purpose |
-# MAGIC | --- | --- | --- | --- |
-# MAGIC | 0 | `00_preflight` | `src/notebooks/` | UC schema + volume setup |
-# MAGIC | 1 | `01_generate_sample_data` | `src/notebooks/` | Synthetic patient data generator (random 50–150/run) |
-# MAGIC | 2 | `03_create_views` | `src/notebooks/` | Layer views, department capacity, forecast and journeys |
-# MAGIC | 3 | `04_train_triage_model` | `src/notebooks/` | ML training + MLflow + UC registration |
-# MAGIC | 4 | `05_create_policy_docs` | `src/notebooks/` | Policy document chunking for RAG |
-# MAGIC | 5 | `06_validate` | `src/notebooks/` | Runtime data validation |
-# MAGIC | 6 | `07_ai_functions` | `src/notebooks/` | AI function demonstrations |
-# MAGIC | 7 | `00_setup` | `sql/` | Monitoring schema + quality rules setup |
-# MAGIC | 8 | `08_upgrade_existing_daily_job` | `src/notebooks/` | In-place live-job upgrade helper (applied Nov 3) |
-# MAGIC | 9 | `09_compare_free_edition_models` | `src/notebooks/` | Optional CPU model comparison |
+# MAGIC This source walkthrough covers three pipeline files and eleven operational/optional notebooks. It separates implementation from live verification. The [cell ledger](../docs/audit/2026-12-14/notebook-cells.csv) accounts for every Databricks source cell, including SQL and presentation notebooks, with its line range and purpose.
 
 # COMMAND ----------
 
-# DBTITLE 1,Notebook 0: 00_preflight
 # MAGIC %md
-# MAGIC ---
-# MAGIC ## Notebook 0: `00_preflight` — Pre-Flight Setup
+# MAGIC ## Scheduled order
 # MAGIC
-# MAGIC **Location**: `src/notebooks/00_preflight.py`
-# MAGIC **Role**: Infrastructure setup — runs before everything else
-# MAGIC
-# MAGIC ### What It Does
-# MAGIC 1. Creates the UC schema `workspace.careflow360` if it doesn't exist
-# MAGIC 2. Creates the UC volume `workspace.careflow360.landing` for file ingestion
-# MAGIC 3. Verifies workspace permissions and catalog access
-# MAGIC 4. Prints a summary of all created resources
-# MAGIC
-# MAGIC ### Key Code Pattern
-# MAGIC ```python
-# MAGIC spark.sql(f"CREATE SCHEMA IF NOT EXISTS {catalog}.{schema}")
-# MAGIC spark.sql(f"CREATE VOLUME IF NOT EXISTS {catalog}.{schema}.landing")
-# MAGIC ```
-# MAGIC
-# MAGIC ### Design Decisions
-# MAGIC - **Idempotent**: Uses `IF NOT EXISTS` so it can be re-run safely
-# MAGIC - **UC-native**: Uses Unity Catalog schemas and volumes (not DBFS)
-# MAGIC - **Widget-driven**: Accepts `catalog` and `schema` as widget parameters for flexibility
+# MAGIC Generate → incremental pipeline refresh → presentation views → model and policy tasks in parallel → validation → guarded maintenance. This is seven tasks. Preflight, standard SQL examples, the legacy upgrader, comparison and optional classifier are outside the daily workload.
 
 # COMMAND ----------
 
-# DBTITLE 1,Notebook 1: 01_generate_sample_data
 # MAGIC %md
-# MAGIC ---
-# MAGIC ## Notebook 1: `01_generate_sample_data` — Synthetic Patient Data Generator
+# MAGIC ## Pipeline 01 — Bronze
 # MAGIC
-# MAGIC **Location**: `src/notebooks/01_generate_sample_data.py`
-# MAGIC **Role**: Generates realistic hospital event data for the pipeline
-# MAGIC **Used by**: Job task `generate_sample_events` (live key `generate_daily_patients`) — random 50–150 patients per run
+# MAGIC **What/why:** ingest four generated event streams with explicit schemas and source-arrival evidence. **Inputs:** immutable JSON under the landing volume. **Outputs:** `bronze_triage`, `bronze_vitals`, `bronze_adt`, `bronze_chief_complaints`.
 # MAGIC
-# MAGIC ### What It Does
-# MAGIC 1. Generates synthetic patients with realistic clinical attributes (age, sex, arrival mode)
-# MAGIC 2. Creates 4 event types per patient:
-# MAGIC    - **Triage**: ESI level 1-5, chief complaint, arrival mode
-# MAGIC    - **Vitals**: BP, HR, temperature, SpO2, respiratory rate, GCS, pain score
-# MAGIC    - **ADT**: Admit/transfer/discharge events with department and room
-# MAGIC    - **Chief Complaints**: Free-text complaint with category
-# MAGIC 3. Writes JSON files to the landing volume for Auto Loader ingestion
-# MAGIC 4. Supports batch mode (one-time) and continuous mode (configurable interval)
-# MAGIC
-# MAGIC ### Key Parameters (from job)
-# MAGIC - `catalog=workspace, schema=careflow360, volume=landing`
-# MAGIC - `num_patients=random, num_batches=5, reset_events=false` (scheduled job)
-# MAGIC - `seconds_between_batches=0`
-# MAGIC
-# MAGIC ### Key Code Patterns
-# MAGIC - **Run-scoped identifiers** — scheduled runs generate a random 50–150 patients per run
-# MAGIC - **Realistic clinical distributions** (ESI weighted toward levels 3-4, vitals within normal ranges with some abnormalities)
-# MAGIC - **JSON output** for Auto Loader compatibility
-# MAGIC - **Append mode** (`reset_events=false`) for incremental data growth
-# MAGIC
-# MAGIC ### Data Volume
-# MAGIC - Initial seed run: 600 patients → ~4,650 events (triage 600, vitals 2,065, ADT 1,385, complaints 600)
-# MAGIC - Live baseline (Nov 3, 2026): 1,000 unique patients, growing ~100/day (random 50–150 per run)
+# MAGIC Auto Loader discovers incremental files; each row records `_ingest_ts` and `_source_file`. Required non-null key/time expectations drop invalid rows; plausible-event-time expectations report other issues. Explicit schemas do not prove that every malformed or additional field is preserved. Keep immutable landing and expectation metrics for investigation. Recovery uses the existing checkpoint and a normal incremental update; it does not reset offsets or full-refresh the four streaming tables.
 
 # COMMAND ----------
 
-# DBTITLE 1,Notebook 2: 03_create_views
 # MAGIC %md
-# MAGIC ---
-# MAGIC ## Notebook 2: `03_create_views` — Presentation Layer Views
+# MAGIC ## Pipeline 02 — Silver
 # MAGIC
-# MAGIC **Location**: `src/notebooks/03_create_views.py`
-# MAGIC **Role**: Creates views in bronze/silver/gold presentation schemas pointing to pipeline tables
-# MAGIC **Used by**: Job task `create_presentation_views`
-# MAGIC **Note**: This notebook was CREATED on Oct 10, 2026 — it previously existed only as a `.py` file, causing the job to fail with `RESOURCE_NOT_FOUND` for 7 consecutive days.
+# MAGIC **What/why:** produce accepted event streams, rejection evidence and location history. **Inputs:** four Bronze datasets. **Outputs:** four accepted streams, `silver_triage_quarantine`, `silver_event_rejections`, and checkpoint-owned `silver_patient_location_history` — **seven datasets**.
 # MAGIC
-# MAGIC ### What It Does
-# MAGIC 1. Creates 3 presentation schemas if they don't exist:
-# MAGIC    - `workspace.careflow360_bronze` — Bronze layer views
-# MAGIC    - `workspace.careflow360_silver` — Silver layer views
-# MAGIC    - `workspace.careflow360_gold` — Gold layer views
-# MAGIC 2. Creates views that point to pipeline tables in `workspace.careflow360`:
-# MAGIC    - 4 Bronze views (triage, vitals, adt, chief_complaints)
-# MAGIC    - 6 Silver views (triage, triage_quarantine, vitals, adt, chief_complaints, patient_location_history)
-# MAGIC    - 7 Gold views (patient_360, hospital_command_center, department_hourly, live_alerts, triage_training, triage_model_quality, triage_predictions_current)
-# MAGIC 3. Each view strips the layer prefix (e.g., `bronze_triage` → `triage`)
+# MAGIC Triage adds `shock_index = heart_rate / systolic_bp` and `pulse_pressure = systolic_bp - diastolic_bp` under its validity rules. Vital flags use HR below 45 or above 130, SpO2 below 90, systolic BP below 85, temperature above 39.5, or `fall_detected`. These are synthetic engineering thresholds, not treatment rules. Rejection evidence avoids narrative/vital payload exposure.
 # MAGIC
-# MAGIC ### Key Code Pattern
-# MAGIC ```python
-# MAGIC for t in bronze_tables:
-# MAGIC     view_name = t.replace("bronze_", "")
-# MAGIC     spark.sql(
-# MAGIC         f"CREATE OR REPLACE VIEW {CATALOG}.{BRONZE_SCHEMA}.{view_name} "
-# MAGIC         f"COMMENT 'Bronze view -> {CATALOG}.{PIPELINE_SCHEMA}.{t}' "
-# MAGIC         f"AS SELECT * FROM {CATALOG}.{PIPELINE_SCHEMA}.{t}"
-# MAGIC     )
-# MAGIC ```
-# MAGIC
-# MAGIC ### Key Design Decisions
-# MAGIC - **3-Schema Separation**: Pipeline working schema (`careflow360`) vs. presentation schemas (`careflow360_bronze/silver/gold`) for access control
-# MAGIC - **View naming**: Strip layer prefix (e.g., `gold_patient_360` → `patient_360`) for cleaner consumer access
-# MAGIC - **Idempotent**: Uses `CREATE OR REPLACE VIEW` so it can be re-run safely
-# MAGIC - **Comments on every view**: Documents the source table for lineage
+# MAGIC The legacy path keeps the existing watermark and event-ID deduplication state contract. That state can grow despite the watermark. A bounded-state candidate is isolated and requires migration approval. AUTO CDC preserves its existing SCD2 state; the public historical view in notebook 03 supplies deterministic tie ordering without replacing that checkpoint.
 
 # COMMAND ----------
 
-# DBTITLE 1,Notebook 3: 04_train_triage_model
 # MAGIC %md
-# MAGIC ---
-# MAGIC ## Notebook 3: `04_train_triage_model` — Resource-Bounded, Patient-Grouped ML
+# MAGIC ## Pipeline 03 — Gold
 # MAGIC
-# MAGIC **Location**: `src/notebooks/04_train_triage_model.py`
-# MAGIC **Run type**: ML task of the daily workflow after Lakeflow and presentation views.
+# MAGIC **What/why:** expose operational grains. **Inputs:** accepted Silver events plus retained Bronze ADT for canonical late-event reconciliation. **Outputs:** five materialized views: Patient 360, command center, department hourly events, current synthetic alerts and event-grain triage features.
 # MAGIC
-# MAGIC ### Pipeline and Free Edition enhancements
-# MAGIC 1. Reads the Gold `triage_training` presentation view (or unified-schema `gold_triage_training`).
-# MAGIC 2. Uses a stable XXHASH64 order to cap the pandas training sample to 4,000 encounters by default, rather than crashing as historical encounters accumulate.
-# MAGIC 3. Splits **by patient ID** with GroupShuffleSplit, preventing the same patient's different encounters from leaking between train and holdout.
-# MAGIC 4. Fits a scikit-learn pipeline with imputation, OneHotEncoder and a 96-tree RandomForest (depth 12, maximum 2 CPU workers).
-# MAGIC 5. Logs measured accuracy, balanced accuracy, macro-F1, macro-precision/recall, sample capping, distinct train/test patient counts and a majority-class baseline to MLflow.
-# MAGIC 6. Registers a Unity Catalog model under the configured Gold schema and promotes it to the `Champion` alias **only if its macro-F1 meets or beats the incumbent Champion's**; otherwise the alias is left unchanged and a warning is logged.
-# MAGIC 7. Finds **previously unseen current patient IDs** with a Spark left-anti join, scores only their latest encounter, and inserts only new IDs using Delta MERGE; historical predictions remain untouched.
-# MAGIC
-# MAGIC **Expected physical prediction target (split layout)**: `workspace.careflow360_gold.triage_predictions`.
-# MAGIC **Data**: Fabricated synthetic patient records only. This ML model is **not validated for clinical use**.
-# MAGIC
-# MAGIC ### Performance interpretation
-# MAGIC Do not quote a permanent accuracy percentage. Read the actual held-out MLflow run and compare macro-F1 with the majority-class baseline. A patient-held-out estimate is not directly comparable to the earlier leaked encounter-level split.
-# MAGIC
+# MAGIC Patient 360 selects one latest encounter per patient and joins vitals/complaints/location on both patient and encounter, avoiding cross-visit fan-out. Current alerts require admission. Command-center counts remain zero on empty input while an average without observations is null. The training view may contain several events per encounter; notebook 04 selects canonical intake separately. Pipeline completion/freshness must be verified before consumer acceptance.
 
 # COMMAND ----------
 
-# DBTITLE 1,Notebook 4: 05_create_policy_docs
 # MAGIC %md
-# MAGIC ---
-# MAGIC ## Notebook 4: `05_create_policy_docs` — Synthetic Policy Text
+# MAGIC ## Notebook 00 — Read-only preflight
 # MAGIC
-# MAGIC **Location**: `src/notebooks/05_create_policy_docs.py`.
-# MAGIC Generates six fabricated hospital-operations policy chunks and enables Delta Change Data Feed for the optional AI Search extension.
-# MAGIC
-# MAGIC **Physical output**: `workspace.careflow360_gold.policy_chunks` in split-schema DAB deployments; `gold_policy_chunks` in the unified quickstart.
-# MAGIC Each chunk has a stable `chunk_id`, document metadata and source text. Do not treat this generated text as authoritative clinical or hospital policy.
-# MAGIC AI Search is optional and requires an available workspace embedding endpoint and Free Edition quota.
-# MAGIC
+# MAGIC Inspects the current catalog and Lakeflow import context. It does **not** create schemas, a volume or a job. Setup belongs to the bundle or the explicit manual quickstart. A missing `pyspark.pipelines` import outside the Lakeflow runtime does not establish that the pipeline itself is invalid.
 
 # COMMAND ----------
 
-# DBTITLE 1,Notebook 5: 06_validate
 # MAGIC %md
-# MAGIC ---
-# MAGIC ## Notebook 5: `06_validate` — Read-Only Runtime Acceptance Gates
+# MAGIC ## Notebook 01 — Durable synthetic generation
 # MAGIC
-# MAGIC **Location**: `src/notebooks/06_validate.py`.
-# MAGIC Checks that required Bronze, Silver and Gold assets exist and have expected nonempty outputs; quarantine/alert tables may legitimately be empty.
-# MAGIC It checks triage acuities, one Patient 360 row per distinct patient, prediction label ranges and command-center KPI snapshot age.
-# MAGIC In the scheduled job, it also receives `expected_run_id` and `expected_new_patients`, then **fails** unless that run's new patient IDs appear in Bronze triage, Silver triage, Gold Patient 360 and predictions.
-# MAGIC These are engineering/synthetic data checks, not clinical verification or comprehensive health-data compliance controls.
+# MAGIC Validates identifiers, patient and batch bounds, then builds run-scoped ADT, triage, vitals and complaint records. The scheduled request resolves a random 50–150 patients; manual runs allow 50–2,000. Existing bed reservations and run-scoped identities prevent reuse within the declared generator contract.
 # MAGIC
+# MAGIC Files are staged and hashed before landing publication. An immutable prepared/committed manifest records the actual population and event counts. Repair reuses the original run, verifies existing files and restores task values after a lost acknowledgement. Unknown staging, inconsistent hashes and competing manifests fail closed. Single-job concurrency remains important; the generator is not an account-wide writer lock. See [replay recovery](../docs/REPLAY_RECOVERY.md).
 
 # COMMAND ----------
 
-# DBTITLE 1,Notebook 6: 07_ai_functions
 # MAGIC %md
-# MAGIC ---
-# MAGIC ## Notebook 6: `07_ai_functions` — Free Edition Analytics and Optional AI
+# MAGIC ## Notebook 03 — Presentation views and occupancy evidence
 # MAGIC
-# MAGIC **Location**: `src/notebooks/07_ai_functions.py`.
-# MAGIC The executable notebook uses ordinary Spark SQL: KPI rollups, a 12-hour moving-average baseline, and aggregate keyword groups for synthetic chief complaints.
-# MAGIC These are deterministic demonstration heuristics, **not a foundation model, clinical classification, or validated forecasting**.
+# MAGIC Uses validated catalog/schema widgets to create **20 unique views**: four Bronze, seven Silver and nine Gold. Projection checks protect stable consumer contracts. Public location history derives deterministic intervals from accepted ADT. Patient/encounter journeys, occupancy scenarios, frozen daily observations, as-issued forecast history and matched error tables support separate retrospective and prospective questions.
 # MAGIC
-# MAGIC Databricks SQL `AI_CLASSIFY`, `AI_EXTRACT`, `AI_FORECAST` and `AI_QUERY` are optional ideas only. They are not executed by the core scheduled job and may require unavailable permissions, supported AI endpoints, quotas or previews in Free Edition.
-# MAGIC Do not present optional AI function availability or accuracy as verified until you actually run it in the specific Databricks workspace.
-# MAGIC
+# MAGIC The notebook initializes complaint categories as unclassified, allowing optional AI to remain outside the daily core. Prediction-dependent views are created when their physical source exists; notebook 04 also creates them after first scoring. It does not provide an atomic publication transaction across every output. Preserve historical occupancy/forecast rows and repair a failed task before calling its results accepted.
 
 # COMMAND ----------
 
-# DBTITLE 1,Notebook 7: 00_setup & Pipeline Files Summary
 # MAGIC %md
-# MAGIC ---
-# MAGIC ## Notebook 7: `00_setup` — Monitoring Schema & Quality Rules
+# MAGIC ## Notebook 04 — Synthetic triage model lifecycle
 # MAGIC
-# MAGIC **Location**: `sql/00_setup.sql`
-# MAGIC **Role**: Sets up monitoring infrastructure and seeds quality rules
-# MAGIC **Language**: SQL notebook
+# MAGIC The notebook pins serverless environment version 6, MLflow 3.18.1, Databricks SDK 0.174.0 and scikit-learn 1.7.2. `model_code_revision` must identify the exact Git notebook blob for fitting and managed job provenance. Job start time binds an event/arrival cutoff, preventing later-arriving facts from entering the historical training sample.
 # MAGIC
-# MAGIC ### What It Does
-# MAGIC 1. Creates monitoring and quality schemas:
-# MAGIC    - `workspace.careflow360_monitoring` — Pipeline metrics and health
-# MAGIC    - `workspace.careflow360_quality` — Data quality rules and failures
-# MAGIC 2. Creates monitoring tables:
-# MAGIC    - `pipeline_runs` — Run history and status
-# MAGIC    - `data_quality_rules` — Metadata-driven quality rules
-# MAGIC    - `alert_thresholds` — Configurable alert thresholds
-# MAGIC    - `quality_failure_samples` — Sample of failed records for review
-# MAGIC    - `table_metrics_history` — Historical row counts and freshness metrics
-# MAGIC 3. Seeds 20 data quality rules across Bronze/Silver/Gold layers
-# MAGIC 4. Seeds 10 alert thresholds for clinical and operational metrics
+# MAGIC It selects the earliest eligible Silver intake per patient/encounter, projects 12 numeric and three categorical features, deterministically caps 4,000 rows and splits whole patient groups. Preprocessing fits only on training data. The 96-tree Random Forest uses depth 12, minimum leaf size 2, balanced classes and at most two CPU workers. Evaluation includes majority-class baseline, balanced accuracy, macro-F1 and per-class support/recall. At least 20 holdout samples per class are required. Same-holdout incumbent comparison and artifact checks precede registration/promotion; ties retain `Champion`.
 # MAGIC
-# MAGIC ### Key Design Decisions
-# MAGIC - **Metadata-driven**: Quality rules and thresholds stored as data (not hardcoded)
-# MAGIC - **Historical tracking**: Metrics history enables trend analysis and SLA monitoring
-# MAGIC - **Separation of concerns**: Monitoring schemas separate from pipeline and presentation schemas
+# MAGIC Normal daily inference uses an exact registered model version. Insert-only intake predictions retain historical encounters. Bounded vital revisions record source event ID, measurement/arrival time and model lineage; identical replays do not create another known revision and conflicting payloads stop the writer. Deferred intake/revision counts are explicit. The notebook adds three monitoring views after scoring. Unknown legacy lineage is preserved, not inferred. See [model operations](../docs/MODEL_OPERATIONS.md) for release recovery and comparison limitations.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Notebook 05 — Policy document preparation
 # MAGIC
-# MAGIC ---
+# MAGIC Prepares six fabricated documents in stable two-sentence chunks. Identity checks reject duplicate IDs, source collisions and unreviewed retirement of existing demo chunks. A Delta upsert preserves table identity and Change Data Feed. This is document preparation plus SQL lookup support; there is no implemented embedding/index/retrieval/answer-generation chain. A failed identity check requires investigation rather than overwrite.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Notebook 06 — Acceptance gates
 # MAGIC
-# MAGIC ## Pipeline Source Files (SDP)
+# MAGIC Checks required tables/views, valid grains, freshness, current encounter predictions and source-to-target run reconciliation. Both expected run ID and actual manifest patient count are required for scheduled acceptance. Quarantine, `event_rejections` and alerts must exist but may be empty. Event-ID and ADT lifecycle checks detect duplicate/conflicting identities and invalid ordering. New-era occupied-bed collisions fail; retained legacy-only conflicts are reported separately.
 # MAGIC
-# MAGIC In addition to the notebooks above, the project includes 3 Python source files for the SDP pipeline:
+# MAGIC The notebook aggregates failures and raises an error. It does not repair data or certify the entire workspace security posture. Explicit backlog mode is for a known bounded historical drain, not a substitute for current-run coverage.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Notebook 07 — Standard SQL examples
 # MAGIC
-# MAGIC | File | Layer | Key Tables | Key Patterns |
-# MAGIC | --- | --- | --- | --- |
-# MAGIC | `01_bronze.py` | Bronze | 4 streaming tables | Auto Loader, StructType schema, expect_or_drop |
-# MAGIC | `02_silver.py` | Silver | 6 tables + quarantine | Dedup, expect_or_quarantine, SCD2 (AUTO CDC), derived columns |
-# MAGIC | `03_gold.py` | Gold | 5 materialized views | Aggregations, joins, ML features (predictions/policy tables are notebook-managed) |
+# MAGIC Runs hourly flow aggregation, a moving-average baseline, keyword complaint grouping and KPI SQL. It requires no foundation-model endpoint. Its final Markdown discusses optional AI possibilities without executing them. A moving average is a baseline, not a validated forecast or continuous surveillance service.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Notebook 08 — Legacy unbundled-job upgrade
 # MAGIC
-# MAGIC These files are deployed via DAB to the pipeline's deployment directory and executed by the SDP pipeline engine.
+# MAGIC A guarded maintenance tool for the older pre-bundle job shape. The current bound `ci` deployment uses the bundle runbook instead. Planning verifies exact job/pipeline identity, schedule, source paths, no conflicting active runs and compatible notebook source. It now requires the exact model Git-blob SHA-256 and compares exported model bytes before any apply, and supplies current provenance/replay parameters.
 # MAGIC
-# MAGIC ---
+# MAGIC The default is preview. Applying or verifying a run changes live state and requires separate operator approval. It backs up settings and preserves the seven-task dependency shape. Do not use it to bypass bundle ownership, recreate resources or alter schedules.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Notebook 09 — Optional model comparison
 # MAGIC
-# MAGIC ### 📋 Summary
+# MAGIC A manual CPU-only experiment on a deterministic capped sample, default 2,000 rows. Whole patients are separated into training, validation and final test groups. It compares majority-class, Logistic Regression, Random Forest, Extra Trees and histogram gradient boosting, selects on validation macro-F1, then reports final test/baseline metrics and fit time. It neither registers models nor promotes `Champion`, and is absent from the daily job.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Notebook 10 — Guarded Delta maintenance
 # MAGIC
-# MAGIC The CareFlow360 project contains **10 notebooks** (9 Python + 1 SQL) and **3 pipeline source files**, covering:
-# MAGIC - Infrastructure setup (preflight, setup)
-# MAGIC - Data generation (sample data)
-# MAGIC - Pipeline processing (bronze, silver, gold source files)
-# MAGIC - Presentation layer (create views)
-# MAGIC - Machine learning (train triage model)
-# MAGIC - RAG / AI Search (policy documents)
-# MAGIC - Runtime validation (validate)
-# MAGIC - AI functions (classify, extract, forecast, query)
+# MAGIC Inspect 13 allowlisted owned tables on the configured weekly day. Validate physical table identity and file metadata before optional compaction at 32 files. Before every potential `VACUUM RETAIN 168 HOURS`, recheck pipeline flow completion, landing backlog and explicit consumer-retention approval. Unknown/ambiguous health skips cleanup. No audit approval authorizes changing retention, deleting historical data or running this live.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Notebook 11 — Optional complaint classification
 # MAGIC
-# MAGIC **All notebooks are accessible and the daily job runs all 6 tasks end-to-end (random 50–150 patients per run) successfully as of November 3, 2026.**
+# MAGIC Manually enrich up to 50 unclassified synthetic complaints using the supported `ai_classify` function. Resource identifiers and maximum work are bounded, and table existence prevents unrelated creation. Existing categories remain usable when this optional action is unavailable. It is not a clinical classifier and is not in the seven-task job.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Assets and verification limits
+# MAGIC
+# MAGIC The source declares 16 pipeline datasets, 23 unique views and seven physical Gold tables. The [data dictionary](../docs/DATA_DICTIONARY.md) defines their grains. Historical workspace counts and run IDs remain dated records in [end-to-end verification](../docs/END_TO_END_VERIFICATION.md). Current native execution, grants, model aliases, dashboard publication and Genie responses were blocked during the December 14 audit; offline success does not establish those results.

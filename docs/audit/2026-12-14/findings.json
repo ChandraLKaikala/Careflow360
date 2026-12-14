@@ -1,0 +1,277 @@
+[
+  {
+    "id": "CF-001",
+    "repository": "ChandraLKaikala/Careflow360",
+    "severity": "P2",
+    "title": "Empty command-center census returns null patient counts",
+    "classification": "CONFIRMED_DEFECT",
+    "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+    "locations": [
+      {
+        "path": "src/pipelines/03_gold.py",
+        "lines": "174-182",
+        "cell": null
+      }
+    ],
+    "existing_implementation": "Four sums of Boolean-to-integer expressions return null over an empty input.",
+    "evidence": [
+      "spark-counts-before.log: empty generated frame produced four null counts; three tests, one failure",
+      "spark-counts-after.log: three real local Spark tests passed"
+    ],
+    "root_cause": "SUM semantics were used for count metrics without a zero-row contract.",
+    "technical_impact": "Empty or wholly unknown eligible input can leave count KPIs null rather than zero.",
+    "business_impact": "Consumers cannot reliably distinguish zero patients from unavailable numeric counts.",
+    "correction": "Use count(when(condition,1)) for four counts; keep the average null when no acuity is observed.",
+    "regression_tests": [
+      "tests/integration/check_gold_count_semantics.py: empty, mixed and inactive census"
+    ],
+    "deployment_implications": "Requires approved normal pipeline source deployment/update; no table, schema, checkpoint or schedule migration.",
+    "rollback_implications": "Revert the Gold expression commit if needed; never roll back tables/checkpoints. Reverting restores null-empty behavior.",
+    "verification_status": "CORRECTED_LOCAL_SPARK_PASS_NATIVE_BLOCKED"
+  },
+  {
+    "id": "CF-002",
+    "repository": "ChandraLKaikala/Careflow360",
+    "severity": "P1",
+    "title": "Acceptance omits required cross-stream rejection evidence",
+    "classification": "CONFIRMED_DEFECT",
+    "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+    "locations": [
+      {
+        "path": "src/notebooks/06_validate.py",
+        "lines": "113-115,140-153",
+        "cell": 2
+      }
+    ],
+    "existing_implementation": "The required Silver list excludes event_rejections even though pipeline and presentation source declare it.",
+    "evidence": [
+      "regression-before.log: missing asset accepted in split and unified layouts",
+      "regression-after.log and final-unit-tests.log: missing evidence fails and empty evidence passes"
+    ],
+    "root_cause": "Validator asset inventory lagged the addition of the cross-stream rejection materialized view.",
+    "technical_impact": "A release can pass the asset gate while missing its rejection investigation surface.",
+    "business_impact": "Operators could accept a run without the evidence needed to explain excluded source events.",
+    "correction": "Require event_rejections in both layouts and explicitly allow zero rejection rows.",
+    "regression_tests": [
+      "tests/test_audit_consumption_contracts.py::ReleaseAssetTests"
+    ],
+    "deployment_implications": "Approved notebook deployment may expose a pre-existing missing asset. Investigate/deploy the already-declared view; do not weaken the gate.",
+    "rollback_implications": "Revert code only after documenting the lost acceptance gate; preserve all rejection/source evidence.",
+    "verification_status": "CORRECTED_LOCAL_BEHAVIOR_PASS_NATIVE_BLOCKED"
+  },
+  {
+    "id": "CF-003",
+    "repository": "ChandraLKaikala/Careflow360",
+    "severity": "P2",
+    "title": "Dashboard arrival and prediction measures mix event, encounter and patient grains",
+    "classification": "CONFIRMED_DEFECT",
+    "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+    "locations": [
+      {
+        "path": "dashboards/careflow_hospital_operations.json",
+        "lines": "13-16,38-41,120-133,552-584,663-723",
+        "cell": null
+      }
+    ],
+    "existing_implementation": "Arrival encounters use COUNT(1) on triage events; historical prediction distribution counts distinct patients and labels them patients.",
+    "evidence": [
+      "Generated duplicate-triage fixture: three rows represent two encounters",
+      "Returning-patient fixture: three predicted encounters for two patients; baseline distribution returns two",
+      "regression-before.log and regression-after.log"
+    ],
+    "root_cause": "Consumer measures did not follow the existing event-grain training/triage and encounter-grain prediction contracts.",
+    "technical_impact": "Repeated triage events inflate arrivals; returning-patient predictions are understated at a given class.",
+    "business_impact": "Dashboard users receive inconsistent denominators across operational and model views.",
+    "correction": "Count distinct patient/encounter structures; rename prediction measure/widget references to encounters and qualify historical/in-sample labels.",
+    "regression_tests": [
+      "tests/test_audit_consumption_contracts.py::ConsumptionGrainTests; existing dashboard field-reference tests"
+    ],
+    "deployment_implications": "Dashboard export is excluded from core bundle; separate approved update of the same existing dashboard is required. No live publication done.",
+    "rollback_implications": "Restore prior export through the existing dashboard revision process after approval; preserve IDs and sharing settings.",
+    "verification_status": "CORRECTED_SQLITE_AGGREGATE_PASS_RENDERING_BLOCKED"
+  },
+  {
+    "id": "CF-004",
+    "repository": "ChandraLKaikala/Careflow360",
+    "severity": "P2",
+    "title": "Genie active-alert measure and relationship metadata can miscount patients",
+    "classification": "CONFIRMED_DEFECT",
+    "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+    "locations": [
+      {
+        "path": "extensions/genie/careflow_space.json",
+        "lines": "237,347-393,413-420,443-451",
+        "cell": null
+      }
+    ],
+    "existing_implementation": "Alert measure sums all flagged rows without admission eligibility or distinct patient identity. Training join is one-to-one and live-alert join one-to-many despite opposite source grains.",
+    "evidence": [
+      "Duplicate joined active patient plus discharged flagged patient yields three versus one active distinct alert patient",
+      "Source Gold training preserves multiple triage events per pair; live_alerts selects current admitted pair",
+      "regression-before.log and regression-after.log"
+    ],
+    "root_cause": "Genie instructions/metadata drifted from Gold row grains and current-admission conditions.",
+    "technical_impact": "Fan-out/discharged flags inflate counts and incorrect relationship cardinality can influence generated SQL.",
+    "business_impact": "Natural-language consumers can receive inaccurate operational answers.",
+    "correction": "Use COUNT(DISTINCT CASE WHEN admitted AND flagged THEN patient_id END), fix active filter/cardinalities, and align synthetic thresholds/feature descriptions.",
+    "regression_tests": [
+      "tests/test_audit_consumption_contracts.py::ConsumptionGrainTests; existing Genie grounding tests"
+    ],
+    "deployment_implications": "Applying serialized Genie JSON needs existing space identity/ETag and separate approval; no live update or answer benchmark executed.",
+    "rollback_implications": "Restore prior serialized config via the same existing space after approval. Do not create duplicate spaces.",
+    "verification_status": "CORRECTED_LOCAL_CONTRACT_PASS_NATIVE_ANSWERS_BLOCKED"
+  },
+  {
+    "id": "CF-005",
+    "repository": "ChandraLKaikala/Careflow360",
+    "severity": "P1",
+    "title": "Legacy job upgrader rejects current source and omits required model provenance",
+    "classification": "CONFIRMED_DEFECT",
+    "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+    "locations": [
+      {
+        "path": "src/notebooks/08_upgrade_existing_daily_job.py",
+        "lines": "32-120,140-191,306-309",
+        "cell": "2-3"
+      }
+    ],
+    "existing_implementation": "Current model export fails an obsolete literal left_anti marker; the plan omits model digest, pipeline schema, replay ID, job run ID and job-start milliseconds.",
+    "evidence": [
+      "legacy-upgrade-baseline-evidence.json uses the real baseline two-argument helper and records the missing fields/current-source rejection",
+      "legacy-upgrade-before.log contains expected new-signature TypeErrors and is NOT independent defect proof",
+      "legacy-upgrade-after.log: three behavioral tests passed"
+    ],
+    "root_cause": "Maintenance planner and source compatibility checks were not updated with the current model release contract.",
+    "technical_impact": "The documented legacy path cannot pass preflight; bypassing its stale marker would still leave bootstrap/provenance broken.",
+    "business_impact": "An operator cannot safely upgrade the older unbundled job using current source.",
+    "correction": "Require reviewed exact Git model blob digest, validate exported bytes, update the compatible marker and pass current provenance/backlog parameters. Keep preview default and current bound-bundle path separate.",
+    "regression_tests": [
+      "tests/test_legacy_upgrade_provenance.py; updated existing legacy/maintenance planner tests retain previous assertions"
+    ],
+    "deployment_implications": "No current scheduled task graph changes. Legacy apply remains a separately approved live action; exact Databricks export-byte behavior remains untested.",
+    "rollback_implications": "Revert helper and tests together; restore backed-up job settings only if separately approved and ever applied. No application occurred in audit.",
+    "verification_status": "CORRECTED_LOCAL_MOCK_PASS_NATIVE_EXPORT_BLOCKED"
+  },
+  {
+    "id": "CF-006",
+    "repository": "ChandraLKaikala/Careflow360",
+    "severity": "P2",
+    "title": "Manual quickstart cannot satisfy current bootstrap and validation contracts",
+    "classification": "CONFIRMED_DEFECT",
+    "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+    "locations": [
+      {
+        "path": "QUICKSTART.md",
+        "lines": "44-112",
+        "cell": null
+      }
+    ],
+    "existing_implementation": "Training passes only catalog/schema; no exact source digest. Validation has no run/count/layout widgets and the required policy task is absent.",
+    "evidence": [
+      "Model require_model_source_revision and train_candidate require valid 64-hex digest for fit",
+      "Validator rejects absent expected run/count by default and requires policy_chunks",
+      "Source comparison reproduced missing setup inputs without executing live notebooks"
+    ],
+    "root_cause": "Walkthrough predates source provenance, required manifest acceptance and policy-table gates.",
+    "technical_impact": "A new manual setup fails model fit or validation and can accidentally inspect the active default layout.",
+    "business_impact": "Beginners cannot reproduce the intended demonstration from the published instructions.",
+    "correction": "Document exact Git-blob hashing, isolated schema/experiment, original replay ID, policy initialization and complete validator widget values; preserve class-support gates and quota/resource isolation.",
+    "regression_tests": [
+      "Source-contract review; static validation and relative-link validation. Full clean native install BLOCKED."
+    ],
+    "deployment_implications": "Documentation only; executing setup still requires approved isolated namespace and available Free Edition quota.",
+    "rollback_implications": "Revert documentation only; no resources or data created by this correction.",
+    "verification_status": "CORRECTED_SOURCE_REVIEW_NATIVE_SETUP_BLOCKED"
+  },
+  {
+    "id": "CF-007",
+    "repository": "ChandraLKaikala/Careflow360",
+    "severity": "P3",
+    "title": "Portfolio documentation and presentations contain stale counts and unsupported claims",
+    "classification": "CONFIRMED_DEFECT",
+    "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+    "locations": [
+      {
+        "path": "README.md",
+        "lines": "14-38,55,74-86",
+        "cell": null
+      },
+      {
+        "path": "docs/EVERY_NOTEBOOK_EXPLAINED.md",
+        "lines": "18-25,33-49,72-107",
+        "cell": null
+      },
+      {
+        "path": "docs/SUMMARY_EACH_STEP.md",
+        "lines": "100-116,194-224,250-286",
+        "cell": null
+      },
+      {
+        "path": "docs/DATA_DICTIONARY.md",
+        "lines": "12",
+        "cell": null
+      },
+      {
+        "path": "docs/DATABRICKS_WORKSPACE_SYNC.md",
+        "lines": "129-159",
+        "cell": null
+      },
+      {
+        "path": "presentations/",
+        "lines": "All four tracked Markdown source notebooks; see baseline inventory for exact per-file ranges",
+        "cell": "All"
+      }
+    ],
+    "existing_implementation": "Current guides list 15 datasets/19 views, describe preflight as provisioning, conflate patient/encounter grain, state unexecuted AI/RAG/clinical outcomes and treat historical benchmark claims as current.",
+    "evidence": [
+      "Source declares 16 pipeline datasets, 23 unique views and seven physical Gold tables",
+      "Preflight is read-only; policy notebook prepares chunks only; notebook07 does not execute AI_EXTRACT",
+      "Genie contains eight benchmark definitions, not evidence of eight current passing answers"
+    ],
+    "root_cause": "Documentation and derivative presentations accumulated claims from different source/runtime revisions.",
+    "technical_impact": "Setup, metric interpretation, architecture explanation and verification claims contradict current implementation.",
+    "business_impact": "Portfolio and interview material overstates functionality and can mislead consumers/operators.",
+    "correction": "Align current guides and four Markdown presentations with source, correct grain/counts/optional scope, preserve dated history under explicit evidence boundaries, add per-cell ledger.",
+    "regression_tests": [
+      "Full text/source comparison; static notebook parsing; relative-link validation"
+    ],
+    "deployment_implications": "Documentation only; no dashboard credentials, schedules or live publication changed.",
+    "rollback_implications": "Restore documentation revision if required, retaining explicit historical/native boundaries.",
+    "verification_status": "CORRECTED_SOURCE_REVIEW_PASS"
+  },
+  {
+    "id": "CF-008",
+    "repository": "ChandraLKaikala/Careflow360",
+    "severity": "P2",
+    "title": "Legacy event-ID-only streaming deduplication retains growing state",
+    "classification": "CONFIRMED_EXISTING_LIMITATION",
+    "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+    "locations": [
+      {
+        "path": "src/pipelines/02_silver.py",
+        "lines": "34-76",
+        "cell": null
+      },
+      {
+        "path": "tests/integration/check_stream_checkpoint_compatibility.py",
+        "lines": "1-133",
+        "cell": null
+      }
+    ],
+    "existing_implementation": "Default legacy profile applies a one-day event-time watermark then dropDuplicates([event_id]), preserving the old checkpoint state contract.",
+    "evidence": [
+      "check_stream_checkpoint_compatibility.log: legacy three retained keys/zero evictions versus isolated_v2 one retained/two evictions after watermark advance; output parity for fixture",
+      "Same log intentionally reproduces incompatible state-schema restart; error is expected and no production checkpoint was touched"
+    ],
+    "root_cause": "Existing checkpoint-compatible dedup operator does not store event-time state suitable for the intended bounded eviction.",
+    "technical_impact": "State can grow as historical event identities accumulate; growth magnitude in the actual workspace is unmeasured.",
+    "business_impact": "Future resource pressure can increase triggered processing cost or reliability risk under Free Edition quotas.",
+    "correction": "Preserve current checkpoint. Use existing isolated_v2 candidate only in an approved fresh *_state_v2 namespace; prove identical closed-interval output/late-event semantics, native restart and consumer recovery before migration.",
+    "regression_tests": [
+      "Local generated Structured Streaming compatibility/parity fixture passes; native pipeline migration NOT TESTED"
+    ],
+    "deployment_implications": "Requires explicit migration approval, isolated quota capacity and native checkpoint/consumer verification. In-place change or reset prohibited.",
+    "rollback_implications": "Retain original writer/checkpoint and consumers until approved cutover acceptance; revert consumer bindings to original generation if isolated candidate fails. Delete no history.",
+    "verification_status": "BLOCKED_MIGRATION_APPROVAL_AND_NATIVE_RUNTIME"
+  }
+]

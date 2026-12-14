@@ -1,289 +1,57 @@
-# 📚 Step-by-Step Learning Summary
-## CareFlow360 Hospital Operations Analytics Platform
+# CareFlow360 — Step-by-step learning summary
 
----
+The project demonstrates synthetic hospital operations engineering. It does not validate clinical decisions, hospital outcomes or a live telemetry service. Follow the [quickstart](../QUICKSTART.md) for an isolated learning workspace and the [bound runbook](DATABRICKS_WORKSPACE_SYNC.md) for existing resources.
 
-This guide follows implementation topics. The seven-task scheduled order is listed in the [notebook walkthrough](EVERY_NOTEBOOK_EXPLAINED.md).
+## Step 0 — Separate inspection from provisioning
 
-## Table of Contents
-1. [Step 0: Preflight Setup](#step-0)
-2. [Step 1: Sample Data Generation](#step-1)
-3. [Step 2: Bronze Layer Ingestion](#step-2)
-4. [Step 3: Silver Layer Cleansing](#step-3)
-5. [Step 4: Gold Layer Aggregation](#step-4)
-6. [Step 5: ML Model Training](#step-5)
-7. [Step 6: RAG Policy Documents](#step-6)
-8. [Step 7: AI Functions](#step-7)
-9. [Cross-Cutting Learnings](#cross-cutting)
-10. [Production Best Practices](#production)
+Preflight reads catalog/runtime context. The reviewed bundle or explicit SQL creates approved isolated resources. Bind an existing job/pipeline before deployment and preserve its schedule. A second schema does not remove account-level Free Edition quotas.
 
----
+## Step 1 — Make generated inputs durable
 
-<a id="step-0"></a>
-## 🏗️ Step 0: Preflight Setup
+Use a run ID to define one synthetic population. The scheduled count is randomly selected within 50–150 and recorded once; a retry consumes the same manifest and files. Stable identifiers, staged file hashes, admission ordering and bed reservations make a failure investigable. A new run ID means new data; it is not a repair shortcut.
 
-### What Was Built
-- UC schema `workspace.careflow360` for pipeline tables
-- UC volume `workspace.careflow360.landing` for file ingestion
-- Landing directories for 4 event types
+## Step 2 — State the Bronze contract accurately
 
-### Key Learning: Infrastructure as Code
-- **Idempotent creation** — `CREATE SCHEMA IF NOT EXISTS` makes the script re-runnable
-- **UC volumes over DBFS** — Volumes are governed, access-controlled, and auditable
-- **Single pipeline schema** — All 15 pipeline datasets in one schema, views in separate schemas for RBAC
+Four Auto Loader streaming tables apply explicit schemas, required key/time gates and ingestion metadata. Bronze can contain identical event replays, but some invalid inputs are dropped by expectations and additional fields are not automatically promoted into the schema. Landing files and expectation metrics preserve the investigation path. Do not claim unrestricted source fidelity or universal exactly-once processing.
 
----
+## Step 3 — Give rejection evidence a consumer contract
 
-<a id="step-1"></a>
-## 📊 Step 1: Sample Data Generation
+Four Silver event streams apply validity and deduplication rules. Two materialized views expose triage quarantine and cross-stream rejection reasons. One streaming AUTO CDC table retains legacy location history. The validator requires rejection assets to exist even when their row count is zero.
 
-### What Was Built
-- Initial seed run: 600 synthetic patients; scheduled runs now generate a random 50–150 per run
-- 4 event types: triage (600), vitals (2,065), ADT (1,385), chief complaints (600)
+`shock_index` and `pulse_pressure` are engineered inputs. Synthetic alert flags use source-defined thresholds; no numeric threshold in this demonstration is a treatment recommendation. A watermark does not by itself prove bounded state when deduplication uses only event ID. Preserve existing checkpoints while evaluating a separately isolated bounded-state candidate.
 
-### Key Learning: Deterministic Synthetic Data
-- **Fixed random seed** — Reproducible across runs and environments
-- **Realistic distributions** — Triage acuity follows typical ED patterns (most patients level 3)
-- **Temporal consistency** — ADT events follow admit → transfer → discharge sequence
-- **Clinical realism** — Vital signs include occasional abnormal values for alert testing
+## Step 4 — Choose each metric's grain
 
----
+Five Gold materialized views expose current Patient 360, one-row command-center counts, hourly ADT events, current admitted alerts and event-grain triage features. Patient 360 is one row per patient; encounters, events and current patients are different denominators. Count distinct patient/encounter pairs for arrivals and historical prediction counts. Active alert counts additionally require admission and must resist join fan-out.
 
-<a id="step-2"></a>
-## 🔄 Step 2: Bronze Layer Ingestion
+Notebook 03 provides 20 views and occupancy/forecast evidence; notebook 04 adds three monitors. Together with seven physical Gold tables, these are declared source assets, not verified current workspace counts. Forecast errors are recorded only when the matching future observation becomes available.
 
-### What Was Built
-- 4 Bronze streaming tables via Auto Loader
-- Explicit StructType schema enforcement
-- DQ gates: expect_or_drop on critical fields
+## Step 5 — Evaluate the implemented synthetic target
 
-### Key Learning: The Bronze Layer Contract
-- **Bronze = Immutable** — Never modify, update, or delete Bronze data
-- **Schema enforcement** — StructType prevents schema drift at ingest time
-- **Auto Loader** — `cloudFiles()` handles incremental file discovery, idempotent processing
-- **Audit metadata** — `_ingest_ts` and `_source_file` on every record for traceability
+The model predicts synthetic acuity classes 1–5 using 12 numeric and three categorical inputs. The canonical earliest Silver intake is selected with event/arrival cutoffs. A deterministic 4,000-row cap and whole-patient holdout prevent arbitrary driver growth and within-run patient leakage. Preprocessing fits on the training split.
 
-```python
-# Schema enforcement pattern
-triage_schema = T.StructType([
-    T.StructField("event_id", T.StringType()),
-    T.StructField("patient_id", T.StringType()),
-    T.StructField("event_ts", T.TimestampType()),
-    # ... 17 more fields
-])
+The 96-tree Random Forest is evaluated against a majority-class baseline and the incumbent with balanced accuracy, macro-F1, class support/recall and artifact prediction checks. Preserve at least 20 holdout samples per class. Record exact notebook source digest and pinned environment. Similarity to the synthetic label-generation rules limits external validity even when group isolation is correct.
 
-@dp.table(name="bronze_triage")
-@dp.expect_or_drop("event_id_not_null", "event_id IS NOT NULL")
-def bronze_triage():
-    return (spark.readStream.format("cloudFiles")
-        .option("cloudFiles.format", "json")
-        .schema(triage_schema)
-        .load(f"{ROOT}/triage"))
-```
+Weekly/bootstrap training and daily version-pinned inference are separate paths. Intake predictions are immutable per encounter; vital revisions carry event identity and lineage. Retry release manifests and the single-job writer reduce duplicate release risk. An external competing alias writer still requires coordination.
 
----
+## Step 6 — Distinguish document preparation from RAG
 
-<a id="step-3"></a>
-## ✨ Step 3: Silver Layer Cleansing
+Six fabricated policies become stable Delta chunks with source metadata and Change Data Feed. SQL/Genie can retrieve matching rows for citation. There is no implemented vector embedding/index, retrieval service, answer-generation chain or end-to-end retrieval evaluation. Chunk size is a design choice here, not a measured optimal retrieval setting.
 
-### What Was Built
-- 6 Silver tables: triage, quarantine, vitals, adt, complaints, location history
-- Derived columns: shock_index, pulse_pressure, operational_alert_flag
-- SCD Type 2 via AUTO CDC for patient location
+## Step 7 — Keep optional work outside the daily job
 
-### Key Learning: Data Quality as a Product
+Notebook 07 runs ordinary SQL, keyword groups and a moving-average baseline. Notebook 09 compares small CPU models without promotion. Notebook 11 optionally classifies at most 50 complaints when the workspace permits the function. The app and Genie are separately managed extensions. These do not justify claiming every Databricks AI feature has been deployed or tested.
 
-#### 1. Quarantine, Don't Discard
-```python
-# Rejected records saved with rejection_reason for investigation
-silver_triage_quarantine = df.where(invalid)
-    .withColumn("rejection_reason", F.when(...))
-```
+## Step 8 — Reconcile before calling a run accepted
 
-#### 2. Derived Clinical Metrics
-| Metric | Formula | Clinical Meaning |
-|--------|---------|------------------|
-| shock_index | HR / systolic_bp | >0.8 = hemodynamic instability |
-| pulse_pressure | systolic - diastolic | Wide = vascular stiffness |
-| operational_alert_flag | HR/SpO2/BP/temp thresholds | Requires clinical attention |
+The seven-task job generates, refreshes, creates views, runs model/policy tasks, validates and performs guarded maintenance. Validate the immutable manifest through Bronze, Silver, Patient 360 and current-run predictions. Individual Delta commits do not make all outputs atomic: a downstream failure can leave partial visible updates. Repair using the original evidence and repeat affected consumer checks.
 
-#### 3. SCD Type 2 via AUTO CDC
-- Patient location changes tracked with `valid_from`, `valid_to`, `is_current`
-- No manual SCD2 code — Delta CDF handles it automatically
+## Step 9 — Preserve recovery and governance
 
----
+Nine checkpoint-owned streams disallow full refresh. Thirteen owned tables have guarded weekly maintenance; retention cleanup requires explicit consumer approval and fresh flow/backlog evidence. No source audit authorizes a checkpoint reset, data deletion, alias rollback, sharing change or deployment.
 
-<a id="step-4"></a>
-## 📈 Step 4: Gold Layer Aggregation
+Layer schemas and tags describe intended organization. Actual access requires read-only checks of principals, grants, dashboard embedded credentials and app resource bindings. Repository secrets/dependency checks cannot prove live least privilege.
 
-### What Was Built
-- 5 pipeline materialized views + 2 notebook-managed gold views + 3 physical tables
-- Patient 360, command center, department hourly, live alerts, training features (+ model-quality and current-prediction views)
+## Explain the evidence honestly
 
-### Key Learning: The Gold Layer Pattern
-
-#### 1. Latest-Per-Patient via Window Functions
-```python
-w = Window.partitionBy("patient_id").orderBy(
-    F.col("event_ts").desc(), F.col("event_id").desc())
-latest = df.withColumn("_rn", F.row_number().over(w)).where("_rn = 1")
-```
-
-#### 2. Patient 360 Assembly
-- Joins latest triage + latest vitals + latest complaint + current location
-- One row per patient = the "360-degree view"
-
-#### 3. Command Center KPIs
-- Single row with aggregate counts for dashboard consumption
-- `active_patients`, `ed_patients`, `icu_patients`, `operational_alert_patients`
-
----
-
-<a id="step-5"></a>
-## 🤖 Step 5: ML Model Training
-
-### What Was Built
-- RandomForest classifier (96 trees, patient-held-out evaluation (verify current MLflow metrics))
-- MLflow tracking + UC model registry with Champion alias
-- Batch-scored predictions for all current patients (1,000 as of Nov 3, 2026)
-
-### Key Learning: Production ML on Databricks
-
-#### 1. sklearn Pipeline Pattern
-```python
-pipeline = Pipeline([
-    ("preprocessor", ColumnTransformer([
-        ("numeric", numeric_pipe, numeric_features),
-        ("categorical", categorical_pipe, categorical_features),
-    ])),
-    ("model", RandomForestClassifier(n_estimators=96, max_depth=12))
-])
-```
-
-#### 2. MLflow + UC Model Registry
-- `mlflow.set_experiment()` — Track runs
-- `mlflow.sklearn.log_model()` — Save model artifact
-- `mlflow.register_model()` — Register in UC
-- `client.set_registered_model_alias()` — Set "Champion" for deployment
-
-#### 3. Batch Scoring (Free Edition Compatible)
-```python
-# Pin daily inference to the recorded Champion version.
-approved_pipeline = mlflow.sklearn.load_model(f"models:/{full_model_name}/{approved_version}")
-predictions = approved_pipeline.predict(features)
-```
-
----
-
-<a id="step-6"></a>
-## 📄 Step 6: RAG Policy Documents
-
-### What Was Built
-- 6 synthetic hospital policy documents
-- Chunked into ~2-sentence segments for RAG retrieval
-- Delta CDF enabled for streaming RAG pipelines
-
-### Key Learning: Document Chunking for RAG
-- **Chunk size matters** — 2 sentences balances context and retrieval precision
-- **Chunk ID format** — `{doc_id}-C{chunk_number:02d}` for traceability
-- **Change Data Feed** — Enables incremental sync to vector search indexes
-
----
-
-<a id="step-7"></a>
-## 🧠 Step 7: AI Functions
-
-### What Was Built
-- ai_classify: 50 complaints → Cardiac/Respiratory/GI/Neuro/Trauma
-- ai_extract v2.1: body_part, symptom, severity from text
-- ai_forecast: 12-hour admission volume prediction (preview-gated)
-- Direct SQL: Natural-language questions answered via SQL
-
-### Key Learning: SQL AI Functions
-
-#### ai_classify (works ✅)
-```sql
-SELECT AI_CLASSIFY(chief_complaint_clean,
-    ARRAY('Cardiac', 'Respiratory', 'Gastrointestinal', 'Neurological', 'Trauma', 'Other'))
-FROM workspace.careflow360_silver.chief_complaints
-```
-
-#### ai_extract v2.1 (works ✅)
-```sql
-SELECT AI_EXTRACT(chief_complaint_clean,
-    '{"body_part": {"type": "string"}, "symptom": {"type": "string"}, "severity_hint": {"type": "string"}}',
-    MAP('version', '2.1'))
-FROM workspace.careflow360_silver.chief_complaints
-```
-
-#### ai_forecast (preview-gated ⚠️)
-```sql
-SELECT * FROM AI_FORECAST(
-    TABLE(forecast_input),
-    horizon => (SELECT MAX(ts) + INTERVAL 12 HOURS FROM data),
-    time_col => 'ts', value_col => 'y', version => '1')
-```
-
----
-
-<a id="cross-cutting"></a>
-## 🌐 Cross-Cutting Learnings
-
-### 1. Medallion Architecture
-| Layer | Purpose | Who Accesses |
-|-------|---------|--------------|
-| Bronze | Raw, immutable, append-only | Data engineering only |
-| Silver | Cleansed, deduplicated, enriched | Analysts, ML engineers |
-| Gold | Business KPIs, ML features | All consumers, dashboards, Genie |
-
-### 2. Unity Catalog Governance
-- **Schemas** — Separate by layer for RBAC
-- **Tags** — domain=healthcare, layer=bronze/silver/gold, classification=raw/cleansed/analytics
-- **Volumes** — Governed file storage for landing data
-
-### 3. SDP (Spark Declarative Pipelines)
-- **Declarative** — Define what tables to create, not how to create them
-- **Streaming-first** — `readStream` + `writeStream` built in
-- **Auto-refresh** — Materialized views update automatically on pipeline refresh
-- **Serverless** — No cluster management required
-
-### 4. Genie Space Configuration
-- 8 text instructions (business terms, clinical thresholds)
-- 5 SQL examples (common query patterns)
-- 10 knowledge snippets (joins, filters, measures)
-- 15 column descriptions with clinical context
-- Entity matching on 14 categorical columns
-- 8 benchmark questions (all passing)
-
----
-
-<a id="production"></a>
-## 🎯 Production Best Practices
-
-### Data Engineering
-✅ Use Medallion architecture (Bronze/Silver/Gold)
-✅ Enforce schemas at ingest with StructType
-✅ Quarantine bad records, don't discard
-✅ Use watermarks for streaming deduplication
-✅ Add audit metadata on every Bronze record
-✅ Separate schemas by layer for access control
-
-### ML
-✅ Use sklearn Pipeline for preprocessing + model
-✅ Log to MLflow for reproducibility
-✅ Register in UC model registry with aliases
-✅ Batch score for Free Edition compatibility
-
-### Governance
-✅ Apply UC tags (domain, layer, classification)
-✅ Use UC volumes, not DBFS
-✅ Comment all schemas, tables, and views
-✅ Enable Delta CDF for change tracking
-
-### Genie Space
-✅ Add text instructions for business terms
-✅ Add SQL examples for common patterns
-✅ Add knowledge snippets for joins and filters
-✅ Enable entity matching on categorical columns
-✅ Add column descriptions with business context
-✅ Run benchmarks to verify accuracy
+Source definitions, local unit tests, local generated Spark/Delta tests, GitHub CI and native Databricks execution are separate evidence classes. The [audit validation report](../VALIDATION_REPORT.md) states what ran. Historical model metrics or dashboard publications do not prove today's runtime. The portfolio is stronger when these boundaries and remaining risks are explicit.

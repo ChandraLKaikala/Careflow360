@@ -1,0 +1,216 @@
+{
+  "reviewer": "/root/drugsafety_audit",
+  "review_type": "independent second pass; no Care source edits",
+  "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+  "reviewed_head_at_start": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+  "revision_status": "All18 reviewed content hashes reverified against committed correction; report-only commit may follow.",
+  "scope": [
+    "Full changed executable logic in Gold aggregate, validation asset requirements and legacy job planner; enclosing relevant definitions and callers.",
+    "Dashboard and Genie changed measures, grains, joins, descriptions, widget references and existing view semantics.",
+    "New consumption/provenance/Spark tests and changed existing planner/maintenance tests.",
+    "Protected bundle schedules, task dependencies, full-refresh restrictions, source digests and model environment pins."
+  ],
+  "files": [
+    {
+      "path": "src/pipelines/03_gold.py",
+      "sha256": "93bbe9b5dcff226334c5c34e74d66692ff674f5f97c59ce2ac3715de882dfd48",
+      "git_blob_oid": "7a9011ac8691b839899ba92a4fe9ba5e114d6390",
+      "lines": 241,
+      "baseline_sha256": "87d4151c7d556b653007c5b5c0012ec5ce9cae7171e0b7922e19691c856a3721",
+      "byte_equal_to_baseline": false
+    },
+    {
+      "path": "src/notebooks/06_validate.py",
+      "sha256": "6b2d543b4b51428044d2bc23de76899674e4321c3cb51ace0eeffbb70a4227bd",
+      "git_blob_oid": "a4415e41a23fb2c29fac64cdde983cc293506daf",
+      "lines": 497,
+      "baseline_sha256": "3f4ac0c69ff102c9060fae8d2d329e80c02944b86042280d8ae5da5d53c881fc",
+      "byte_equal_to_baseline": false
+    },
+    {
+      "path": "src/notebooks/08_upgrade_existing_daily_job.py",
+      "sha256": "6f437c8c4d1d5ba2ad53499a4288ed053aa62f59ef6d74397cc155f340f70d9e",
+      "git_blob_oid": "8bd4a7d2648c923d713f5bbdce7bb9e55437380c",
+      "lines": 402,
+      "baseline_sha256": "3acbe651c862fc366f2aacd7315df3d34d944d1291b04b4edb8c8d6ce4817867",
+      "byte_equal_to_baseline": false
+    },
+    {
+      "path": "src/notebooks/03_create_views.py",
+      "sha256": "50cb2367f74ad7e46a154fbf4e6ab929dd839f7d4f31a56b14c3cac2f70f5edb",
+      "git_blob_oid": "ea89f565e37de9999bbaab2b1889ee4b400659ea",
+      "lines": 357,
+      "baseline_sha256": "e40349299dfedc73f49659da7d62f30d0fce68106f3909c15567ce307dcccbd7",
+      "byte_equal_to_baseline": false
+    },
+    {
+      "path": "src/notebooks/04_train_triage_model.py",
+      "sha256": "59051d324200d5c5cc83bc3a2b9014c3378d1af97612e67415eb3b92a0c0c7fe",
+      "git_blob_oid": "48ebc956ab5474a90a958b8dfcde0192f053b7c2",
+      "lines": 1052,
+      "baseline_sha256": "59051d324200d5c5cc83bc3a2b9014c3378d1af97612e67415eb3b92a0c0c7fe",
+      "byte_equal_to_baseline": true
+    },
+    {
+      "path": "src/notebooks/01_generate_sample_data.py",
+      "sha256": "a9a17869c539911286c3edfd005350440cb629fdade7dcd2635d62c18ee42feb",
+      "git_blob_oid": "7f6c6c7af02e3e2b669f160a167fb05b67a1b1b9",
+      "lines": 828,
+      "baseline_sha256": "6dcc372ba064b4bb88e32a455c6b68e3247abfb460f5d7ccb7635a6ea6364213",
+      "byte_equal_to_baseline": false
+    },
+    {
+      "path": "src/pipelines/01_bronze.py",
+      "sha256": "10b8852f08a27804ec343eda39f7d07aea4d527760f4b9beeefb64b59a88139c",
+      "git_blob_oid": "f3c741ee73d3ca6a92d32ea2607334794370c1af",
+      "lines": 148,
+      "baseline_sha256": "10b8852f08a27804ec343eda39f7d07aea4d527760f4b9beeefb64b59a88139c",
+      "byte_equal_to_baseline": true
+    },
+    {
+      "path": "src/pipelines/02_silver.py",
+      "sha256": "91bfe1fc0cc3e1f0cb76b46e9dbb4b1e21dde2d1d48d46a9492a868077e48f4e",
+      "git_blob_oid": "cdeb07f2c301b19e8c3633ed10e75b055794ec82",
+      "lines": 265,
+      "baseline_sha256": "91bfe1fc0cc3e1f0cb76b46e9dbb4b1e21dde2d1d48d46a9492a868077e48f4e",
+      "byte_equal_to_baseline": true
+    },
+    {
+      "path": "databricks.yml",
+      "sha256": "d3e5125bfee08261cd842e6939d2aeffc17dcd7915cae26fa0a27c74cb04f129",
+      "git_blob_oid": "b272c5625ce9685a61f66501e804b1bc9d59dc3a",
+      "lines": 104,
+      "baseline_sha256": "d3e5125bfee08261cd842e6939d2aeffc17dcd7915cae26fa0a27c74cb04f129",
+      "byte_equal_to_baseline": true
+    },
+    {
+      "path": "resources/02_pipeline.yml",
+      "sha256": "186e8e36f284e37636b826eb4fe13773d0b0da53bb22a1a3d8a4be626e5a8b9c",
+      "git_blob_oid": "d6c65e5f8c881f641f5afccc334b61593f56525e",
+      "lines": 20,
+      "baseline_sha256": "186e8e36f284e37636b826eb4fe13773d0b0da53bb22a1a3d8a4be626e5a8b9c",
+      "byte_equal_to_baseline": true
+    },
+    {
+      "path": "resources/03_jobs.yml",
+      "sha256": "523e6f885f7142ca77eb9803c92d23affb825b0155c6b0966797657c1190802e",
+      "git_blob_oid": "a4680f1ed8bf4afbb375e74bd012af1423939321",
+      "lines": 124,
+      "baseline_sha256": "992f8b3767b0df37d71ca33b8688f29d85c147e2d76e297129eee3adba2ffa30",
+      "byte_equal_to_baseline": false
+    },
+    {
+      "path": "dashboards/careflow_hospital_operations.json",
+      "sha256": "701de6e3d83ec882789d300654c31ecc8de8f046f32bfde76434e2837863fa5d",
+      "git_blob_oid": "d33947d6304144eb1cd30b07372512162127b91e",
+      "lines": 1237,
+      "baseline_sha256": "07d42b31fac4c1015a16bfcb9bdd06f2c2ab7cbe136cb7ade5bd6f204e87f39a",
+      "byte_equal_to_baseline": false
+    },
+    {
+      "path": "extensions/genie/careflow_space.json",
+      "sha256": "272183240d5695584992b5affaeeb797afbe98321661624b0ea10e1de6844346",
+      "git_blob_oid": "c9b13834f39d6f8e8b0c02bff34a5b4318c31c8f",
+      "lines": 571,
+      "baseline_sha256": "0806ccafd941cd89920598e1d2d1d5b6eeccf453b5e093d7cc32120f17f6502f",
+      "byte_equal_to_baseline": false
+    },
+    {
+      "path": "tests/test_audit_consumption_contracts.py",
+      "sha256": "b9dd42cadc82c33dd4027b33ae00166c4f64f5bc3b9490eec5b2c3975ab09887",
+      "git_blob_oid": "46c9b6677b58a8f3aa3536985a44a8cf39357292",
+      "lines": 105,
+      "baseline_sha256": null,
+      "byte_equal_to_baseline": false
+    },
+    {
+      "path": "tests/test_legacy_upgrade_provenance.py",
+      "sha256": "ca1315eb68c57809717f9d9b70e9d7c26d29d1c2c65af78fb58a22504bbac92b",
+      "git_blob_oid": "0f5db186fc054bebb3d67fa7d3304980d0c80278",
+      "lines": 69,
+      "baseline_sha256": null,
+      "byte_equal_to_baseline": false
+    },
+    {
+      "path": "tests/test_live_job_upgrade_plan.py",
+      "sha256": "7e50ccccb47076a11237c7ed2e42816d899077feb93d8d717dba7f0431fbcba7",
+      "git_blob_oid": "9176f05333e0daaa3f4d3310f4d4ffa0a13d6d51",
+      "lines": 222,
+      "baseline_sha256": "b03d28603f5cbf427df148392c109f904622a3a225b4a5181b642c7fe6744c30",
+      "byte_equal_to_baseline": false
+    },
+    {
+      "path": "tests/test_maintenance_contract.py",
+      "sha256": "0a79042c6b2dc74a55d28cb87d86b1064ccaeb4d64b4f019cb2a78f5ac86142e",
+      "git_blob_oid": "7678f6da4890020fce329fc86524de4ad373ad1d",
+      "lines": 332,
+      "baseline_sha256": "1163b8cd12136dc4d96ebff773cdeb809c366e014638d68a3f5c082073953eee",
+      "byte_equal_to_baseline": false
+    },
+    {
+      "path": "tests/integration/check_gold_count_semantics.py",
+      "sha256": "3a0001e49c137a05d2cc7f9e9b92219c96f4e20db78ad8ed36f55c6126e57b82",
+      "git_blob_oid": "d034c28921eb282ab9c100af80c137c5e019f2d8",
+      "lines": 60,
+      "baseline_sha256": null,
+      "byte_equal_to_baseline": false
+    }
+  ],
+  "tests": [
+    {
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests/test_audit_consumption_contracts.py tests/test_legacy_upgrade_provenance.py tests/test_live_job_upgrade_plan.py tests/test_maintenance_contract.py -q --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/INDEPENDENT_CAREFLOW_UNIT.xml",
+      "cwd": "/workspace/scratch/643f3d67d927/Careflow360",
+      "exit_code": 0,
+      "passed": 25,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "subtests_passed": 12,
+      "duration_seconds": 0.27
+    },
+    {
+      "command": "SPARK_LOCAL_IP=127.0.0.1 /workspace/scratch/643f3d67d927/audit-venv/bin/python tests/integration/check_gold_count_semantics.py",
+      "cwd": "/workspace/scratch/643f3d67d927/Careflow360",
+      "exit_code": 0,
+      "passed": 3,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "duration_seconds": 11.283,
+      "warnings": "Local Spark emitted Hadoop native-library fallback, network MAC and Python socket ResourceWarnings; all assertions passed. Python3.12.16/PySpark3.5.8/Java21 local test, not Databricks native."
+    }
+  ],
+  "asserted_invariants": {
+    "protected_files_byte_identical": [
+      "databricks.yml",
+      "resources/02_pipeline.yml",
+      "src/notebooks/04_train_triage_model.py",
+      "src/pipelines/01_bronze.py",
+      "src/pipelines/02_silver.py"
+    ],
+    "job_yaml_semantically_identical": true,
+    "scheduled_tasks": 7,
+    "schedule": {
+      "quartz_cron_expression": "0 0 2 * * ?",
+      "timezone_id": "UTC",
+      "pause_status": "UNPAUSED"
+    },
+    "pipeline_full_refresh": false,
+    "dev_free_paused": true,
+    "model_code_revision_equals_exact_git_blob_and_environment_bytes": "59051d324200d5c5cc83bc3a2b9014c3378d1af97612e67415eb3b92a0c0c7fe"
+  },
+  "findings": [],
+  "result": "PASS for examined code changes and offline regression checks; no introduced reproducible defect found",
+  "limits": [
+    "No native Databricks workspace access, deployed source, credentials, model registration/promotion, dashboard publication or pipeline update executed.",
+    "Actual workspace export canonicalization of source bytes remains a native legacy-upgrade prerequisite; mismatch fails closed.",
+    "This is a focused independent change review, not a duplicate full repository audit or proof of zero defects."
+  ],
+  "reviewed_correction_commit": "aa2077bd9a96d654e3258d09b91c0214af9c48ff",
+  "reviewed_correction_tree": "5d7a458ff1f49cd709fa6cf04b5d953a04e857e8",
+  "post_commit_hash_reconciliation": {
+    "files": 18,
+    "mismatches": [],
+    "status": "PASS"
+  }
+}

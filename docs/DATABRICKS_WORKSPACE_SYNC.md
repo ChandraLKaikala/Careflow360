@@ -1,13 +1,15 @@
 # CareFlow360 — safe GitHub → existing Databricks workspace sync
 
+> **December 14, 2026 audit scope:** source bindings were checked against Git. The workspace connector was disabled by its administrator, so the dated native observations below were not independently repeated. Deployment, job edits, runs and dashboard schedule/sharing changes require separate approval. See [deployment safety](../DEPLOYMENT_SAFETY_CHECKLIST.md).
+
 Use only synthetic or public non-PHI data in Databricks Free Edition.
 
-## Live resources verified December 10, 2026 (UTC)
+## Historical resource observations recorded December 10, 2026 (UTC)
 
 - Job `484367296292508` is **CareFlow360 Daily Incremental Pipeline**, with seven tasks and one concurrent run.
 - Pipeline `dde7c33b-8715-4666-8f6b-ad2af0848966` is **CareFlow360_DAB_Pipeline**, triggered by the job.
 - Both IDs are bound to the `ci` bundle target. The daily schedule is enabled at 02:00 UTC.
-- The latest verified scheduled run, `944276009678458`, started on December 10 at 02:00 UTC and completed successfully.
+- The recorded scheduled run, `944276009678458`, started on December 10 at 02:00 UTC and completed successfully.
 - The standalone published AI/BI dashboard ID is `01f1d736e970117691b85864cd342c10`. Its definition is tracked under `dashboards/`.
 
 **Schedule stagger across the three projects:** CareFlow360 runs daily at 02:00 UTC through the
@@ -54,7 +56,7 @@ job. Use Step 2 for the currently managed job.
 
 After pulling the latest GitHub `main` into your Databricks Git folder, open
 [`src/notebooks/08_upgrade_existing_daily_job.py`](../src/notebooks/08_upgrade_existing_daily_job.py)
-**inside that Git folder** and run all its cells. See the [cohort validation and manual upgrade safeguards](COHORT_VALIDATION_UPGRADE_SAFETY.md).
+**inside that Git folder**. Supply `model_code_revision` as the SHA-256 of `git show HEAD:src/notebooks/04_train_triage_model.py`; the helper compares the exported notebook bytes with that exact reviewed Git blob before planning. Then run all cells in preview mode. See the [cohort validation and manual upgrade safeguards](COHORT_VALIDATION_UPGRADE_SAFETY.md).
 
 1. First leave the widgets at **`apply_changes=false`** and
    **`verify_with_new_run=false`**. This is a read-only dry run: it checks
@@ -120,14 +122,13 @@ receives those exact values using dynamic references, then verifies the current 
 the manifest-declared event counts for **triage, vitals, ADT and complaints** across Bronze and Silver, plus the configured test count (50–150 for scheduled runs) of new Patient 360 records and predictions. **Missing event streams or zero new patients cause a job failure**,
 not a green success. Run this check after deploying the bundle from Step 2.
 
-Then run the ML notebook on the Gold presentation schema, followed by `06_validate.py` with
+Then run the ML notebook with the explicit catalog, `schema=careflow360_gold`, `pipeline_schema=careflow360`, `replay_run_id=<run_id>` and the exact reviewed `model_code_revision` SHA-256. A fit requires that digest; a managed job also supplies its real run/start parameters. Ensure the required policy task has succeeded. Follow with `06_validate.py` using
 `layout=split`, `gold_schema=careflow360_gold`, `silver_schema=careflow360_silver`,
 `bronze_schema=careflow360_bronze`, `max_snapshot_age_hours=36`,
 `schema=careflow360`, `landing_volume=landing`, `expected_run_id=<run_id from generated manifest>`, `expected_new_patients=50`. The validator then reads the immutable manifest to check every event stream.
 The prediction table must be `triage_predictions`, not `gold_triage_predictions`.
 
-The updated ML scorer uses an **insert-only Delta MERGE** by `patient_id` so old prediction
-rows are retained and brand-new patient IDs insert fresh rows. The existing predictions
+The ML scorer uses an **insert-only Delta MERGE** by `(patient_id, encounter_id)` so old predictions remain and previously unscored eligible historical/current encounters insert new rows. The existing predictions
 table is configured with the `appendOnly` Delta feature, so matched updates are *not*
 performed without a deliberate separate change to its table properties. This is
 deliberately different from Patient 360 (a materialized latest-state view) and
@@ -140,10 +141,7 @@ Databricks Free Edition has **no SLA** and can stop compute when fair-usage quot
 The recorded gap on October 23–26 and October 31 requires investigating run history and workspace notices.
 
 The AI/BI dashboard has a separate dataset refresh schedule from the Lakeflow pipeline.
-Check the dashboard schedule in the UI and set it **after** the successful pipeline window
-(e.g. 02:30 UTC), avoiding duplicate schedules. Display data freshness prominently.
-For streaming demonstrations, replay micro-batches using the existing triggered pipeline
-or a short, supervised continuous demo; never present yesterday's events as live telemetry.
+Inspect the current dashboard schedule and freshness in the UI. If its timing is unsuitable, propose a concrete change for approval; do not change the existing schedule during verification. For streaming demonstrations, use approved finite triggered updates with generated micro-batches. Do not describe scheduled updates as continuously running telemetry.
 
 ## Rollback
 
@@ -155,8 +153,7 @@ the pipeline without understanding checkpoint/table effects.
 ## Verification boundaries
 
 - GitHub CI now verifies Python source/cells, YAML, synthetic JSON event counts/unique IDs/timestamps, modeled ML feature/prediction shape, notebook output contracts and job dependencies, **not** actual Spark/Lakeflow or MLflow registry execution.
-- Current ChatGPT Databricks connection supports Genie read-only analysis and AI/BI dashboard
-  APIs; it cannot update Jobs or workspace notebooks or initiate pipeline runs.
+- Connector capabilities and authorization must be checked in the current session. During the December 14 audit, Databricks access returned `DISABLED_BY_ADMIN`; live reads and native execution were blocked.
 - Full validation requires a successful controlled workspace run and comparison of resulting tables.
 
 Official references:

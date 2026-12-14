@@ -1,5 +1,7 @@
 # Cross-project remediation ledger
 
+> **Archived backlog import:** the linked TSV files describe their recorded historical revisions and prior claims. The December 14 audit validates their structure and preserves them; it does not recertify every old external runtime claim. Current findings and coverage are in [FULL_REPOSITORY_AUDIT.md](../FULL_REPOSITORY_AUDIT.md) and [AUDIT_COVERAGE.csv](../AUDIT_COVERAGE.csv).
+
 The [remediation ledger](remediation-ledger.tsv) covers CareFlow360, DrugSafety360, and Retail AI. [GitHub issue #112](https://github.com/ChandraLKaikala/Careflow360/issues/112) is the discussion and live evidence log.
 
 The December 12, 2026 import matched all 226 numbered entries from the available backlog upload against the issue. The issue adds three reported defects and 13 runtime checks, some of which overlap numbered requirements. 19 additional defects are tracked separately. The separate 1,000+ item source referenced in the master request was unavailable. These 261 rows are the known subset.

@@ -1,0 +1,294 @@
+Databricks skills are not installed. To work with Databricks reliably, first run: databricks aitools install --agents codex --scope global
+Error: failed during request visitor: default auth: cannot configure default credentials, please check https://docs.databricks.com/en/dev-tools/auth.html#databricks-client-unified-authentication to configure credentials for your preferred authentication method. Config: databricks_cli_path=/workspace/scratch/643f3d67d927/audit_evidence/tmp/databricks-cli.mbnylF/databricks. Env: DATABRICKS_CLI_PATH
+
+{
+  "bundle": {
+    "engine": "direct",
+    "environment": "ci",
+    "git": {
+      "branch": "main"
+    },
+    "mode": "production",
+    "name": "careflow360",
+    "target": "ci"
+  },
+  "include": [
+    "resources/01_uc.yml",
+    "resources/02_pipeline.yml",
+    "resources/03_jobs.yml"
+  ],
+  "resources": {
+    "experiments": {
+      "triage_experiment": {
+        "name": "/Workspace/Users/${workspace.current_user.userName}/${var.experiment_suffix}/triage_experiment"
+      }
+    },
+    "jobs": {
+      "careflow360_job": {
+        "max_concurrent_runs": 1,
+        "name": "CareFlow360 Daily Incremental Pipeline",
+        "queue": {
+          "enabled": true
+        },
+        "schedule": {
+          "pause_status": "UNPAUSED",
+          "quartz_cron_expression": "0 0 2 * * ?",
+          "timezone_id": "UTC"
+        },
+        "tags": {
+          "domain": "healthcare",
+          "project": "careflow360"
+        },
+        "tasks": [
+          {
+            "notebook_task": {
+              "base_parameters": {
+                "catalog": "${var.catalog}",
+                "max_files_per_stream_update": "50",
+                "num_batches": "5",
+                "num_patients": "random",
+                "reset_events": "false",
+                "run_id": "{{job.run_id}}",
+                "schema": "${resources.schemas.pipeline_schema.name}",
+                "seconds_between_batches": "0",
+                "volume": "${resources.volumes.landing_volume.name}"
+              },
+              "notebook_path": "../src/notebooks/01_generate_sample_data.py"
+            },
+            "task_key": "generate_sample_events",
+            "timeout_seconds": 600
+          },
+          {
+            "depends_on": [
+              {
+                "task_key": "generate_sample_events"
+              }
+            ],
+            "pipeline_task": {
+              "full_refresh": false,
+              "pipeline_id": "${resources.pipelines.hospital_pipeline.id}"
+            },
+            "task_key": "refresh_lakehouse",
+            "timeout_seconds": 1800
+          },
+          {
+            "depends_on": [
+              {
+                "task_key": "refresh_lakehouse"
+              }
+            ],
+            "notebook_task": {
+              "base_parameters": {
+                "bronze_schema": "${resources.schemas.bronze_schema.name}",
+                "catalog": "${var.catalog}",
+                "gold_schema": "${resources.schemas.gold_schema.name}",
+                "pipeline_schema": "${resources.schemas.pipeline_schema.name}",
+                "silver_schema": "${resources.schemas.silver_schema.name}"
+              },
+              "notebook_path": "../src/notebooks/03_create_views.py"
+            },
+            "task_key": "create_presentation_views",
+            "timeout_seconds": 600
+          },
+          {
+            "depends_on": [
+              {
+                "task_key": "create_presentation_views"
+              }
+            ],
+            "notebook_task": {
+              "base_parameters": {
+                "catalog": "${var.catalog}",
+                "policy_table_name": "policy_chunks",
+                "schema": "${resources.schemas.gold_schema.name}"
+              },
+              "notebook_path": "../src/notebooks/05_create_policy_docs.py"
+            },
+            "task_key": "create_policy_docs",
+            "timeout_seconds": 600
+          },
+          {
+            "depends_on": [
+              {
+                "task_key": "create_presentation_views"
+              }
+            ],
+            "notebook_task": {
+              "base_parameters": {
+                "catalog": "${var.catalog}",
+                "experiment_path": "${resources.experiments.triage_experiment.name}",
+                "job_started_at_ms": "{{job.start_time.timestamp_ms}}",
+                "max_local_rows": "4000",
+                "max_scoring_batches": "2",
+                "model_code_revision": "${var.model_code_revision}",
+                "model_name": "${var.model_name}",
+                "pipeline_schema": "${resources.schemas.pipeline_schema.name}",
+                "replay_run_id": "{{tasks.generate_sample_events.values.run_id}}",
+                "schema": "${resources.schemas.gold_schema.name}",
+                "scoring_job_run_id": "{{job.run_id}}"
+              },
+              "notebook_path": "../src/notebooks/04_train_triage_model.py"
+            },
+            "task_key": "train_triage_model",
+            "timeout_seconds": 1500
+          },
+          {
+            "depends_on": [
+              {
+                "task_key": "create_policy_docs"
+              },
+              {
+                "task_key": "train_triage_model"
+              }
+            ],
+            "notebook_task": {
+              "base_parameters": {
+                "allow_intake_backlog": "{{tasks.train_triage_model.values.intake_backlog}}",
+                "bronze_schema": "${resources.schemas.bronze_schema.name}",
+                "catalog": "${var.catalog}",
+                "expected_new_patients": "{{tasks.generate_sample_events.values.num_patients}}",
+                "expected_run_id": "{{tasks.generate_sample_events.values.run_id}}",
+                "gold_schema": "${resources.schemas.gold_schema.name}",
+                "landing_volume": "${resources.volumes.landing_volume.name}",
+                "max_snapshot_age_hours": "36",
+                "pipeline_schema": "${resources.schemas.pipeline_schema.name}",
+                "schema": "${resources.schemas.pipeline_schema.name}",
+                "silver_schema": "${resources.schemas.silver_schema.name}"
+              },
+              "notebook_path": "../src/notebooks/06_validate.py"
+            },
+            "task_key": "validate_project",
+            "timeout_seconds": 600
+          },
+          {
+            "depends_on": [
+              {
+                "task_key": "validate_project"
+              }
+            ],
+            "max_retries": 0,
+            "notebook_task": {
+              "base_parameters": {
+                "catalog": "${var.catalog}",
+                "gold_schema": "${resources.schemas.gold_schema.name}",
+                "landing_volume": "${resources.volumes.landing_volume.name}",
+                "pipeline_schema": "${resources.schemas.pipeline_schema.name}"
+              },
+              "notebook_path": "../src/notebooks/10_maintenance.py"
+            },
+            "task_key": "maintenance",
+            "timeout_seconds": 900
+          }
+        ],
+        "timeout_seconds": 3000
+      }
+    },
+    "pipelines": {
+      "hospital_pipeline": {
+        "catalog": "${var.catalog}",
+        "channel": "CURRENT",
+        "configuration": {
+          "careflow.catalog": "${var.catalog}",
+          "careflow.landing_volume": "${resources.volumes.landing_volume.name}",
+          "careflow.schema": "${resources.schemas.pipeline_schema.name}"
+        },
+        "continuous": false,
+        "libraries": [
+          {
+            "glob": {
+              "include": "../src/pipelines/**"
+            }
+          }
+        ],
+        "name": "CareFlow360_DAB_Pipeline",
+        "schema": "${resources.schemas.pipeline_schema.name}",
+        "serverless": true,
+        "tags": {
+          "data_classification": "synthetic",
+          "domain": "healthcare",
+          "project": "careflow360"
+        }
+      }
+    },
+    "schemas": {
+      "bronze_schema": {
+        "catalog_name": "${var.catalog}",
+        "comment": "Bronze layer - raw ingested hospital events from Auto Loader. Append-only, schema-enforced, DQ-gated.",
+        "name": "${var.bronze_schema}"
+      },
+      "gold_schema": {
+        "catalog_name": "${var.catalog}",
+        "comment": "Gold layer - analytics-ready aggregates, patient 360, ML features/predictions, and policy docs.",
+        "name": "${var.gold_schema}"
+      },
+      "pipeline_schema": {
+        "catalog_name": "${var.catalog}",
+        "comment": "CareFlow360 SDP pipeline working schema (internal). Bronze/silver/gold views expose data to consumers.",
+        "name": "${var.schema}"
+      },
+      "silver_schema": {
+        "catalog_name": "${var.catalog}",
+        "comment": "Silver layer - cleansed, deduplicated, enriched, and SCD2-tracked hospital events.",
+        "name": "${var.silver_schema}"
+      }
+    },
+    "volumes": {
+      "landing_volume": {
+        "catalog_name": "${var.catalog}",
+        "comment": "Landing and replay area for CareFlow360 public/synthetic hospital events.",
+        "name": "${var.landing_volume}",
+        "schema_name": "${resources.schemas.pipeline_schema.name}",
+        "volume_type": "MANAGED"
+      }
+    }
+  },
+  "sync": {
+    "exclude": [
+      "dashboards/careflow_hospital_operations.json"
+    ],
+    "paths": [
+      "."
+    ]
+  },
+  "variables": {
+    "bronze_schema": {
+      "default": "careflow360_bronze",
+      "description": "Bronze presentation schema."
+    },
+    "catalog": {
+      "default": "workspace",
+      "description": "Unity Catalog catalog. Run SELECT current_catalog() to discover it."
+    },
+    "experiment_suffix": {
+      "default": "careflow360",
+      "description": "Experiment folder namespace."
+    },
+    "gold_schema": {
+      "default": "careflow360_gold",
+      "description": "Gold presentation schema."
+    },
+    "landing_volume": {
+      "default": "landing",
+      "description": "Managed volume for source/replay files."
+    },
+    "model_code_revision": {
+      "default": "59051d324200d5c5cc83bc3a2b9014c3378d1af97612e67415eb3b92a0c0c7fe",
+      "description": "SHA-256 of the deployed triage notebook source (including its pinned environment)."
+    },
+    "model_name": {
+      "default": "triage_acuity_model",
+      "description": "Unity Catalog model name."
+    },
+    "schema": {
+      "default": "careflow360",
+      "description": "Project schema."
+    },
+    "silver_schema": {
+      "default": "careflow360_silver",
+      "description": "Silver presentation schema."
+    }
+  },
+  "workspace": {
+    "root_path": "/Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}"
+  }
+}

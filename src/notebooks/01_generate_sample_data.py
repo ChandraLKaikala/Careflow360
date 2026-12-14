@@ -4,7 +4,7 @@
 # environment_version = "6"
 # ///
 # MAGIC %md
-# MAGIC # Generate synthetic real-time hospital events
+# MAGIC # Generate synthetic hospital event batches
 # MAGIC Creates micro-batch JSON files for ADT, triage, bedside vitals and chief complaints.
 # MAGIC The data is synthetic and intentionally **not** clinically validated.
 

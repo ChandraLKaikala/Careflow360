@@ -172,7 +172,7 @@ for t in gold_tables:
 #    Prediction-dependent views are CONDITIONAL: on a fresh install this
 #    task runs before the first ML training write, so triage_predictions
 #    does not exist yet and creating these views would fail the whole task.
-#    The next daily run after the ML task creates them.
+#    The model task creates these views after its first successful prediction write.
 predictions_table = f"{CATALOG}.{GOLD_SCHEMA}.triage_predictions"
 if spark.catalog.tableExists(predictions_table):
     spark.sql(
@@ -224,7 +224,7 @@ else:
     print(
         f"  - {GOLD_SCHEMA}.triage_model_quality and triage_predictions_current "
         f"deferred: {predictions_table} does not exist yet (fresh install). "
-        f"The next daily run after the ML task creates them."
+        f"The model task creates them after its first successful prediction write."
     )
 
 # Keep the dashboard table available even when the optional model endpoint

@@ -1,35 +1,35 @@
-# CareFlow360 Quickstart
+# CareFlow360 quickstart
 
-For the existing scheduled deployment, use the [bound bundle runbook](docs/DATABRICKS_WORKSPACE_SYNC.md). The steps below create an isolated manual demo using a separate schema and synthetic data. Choose either the manual demo or the bundle path in step 9 before creating resources.
+For the existing deployment, use the [bound bundle runbook](docs/DATABRICKS_WORKSPACE_SYNC.md). This walkthrough is for an **isolated manual demo in a separate learning workspace**, or an already approved isolated resource with sufficient quota. A different schema alone does not create additional Free Edition pipeline capacity. Do not create another pipeline or deploy an unbound bundle in the existing shared workspace.
 
-## 1. Bring the repository into Databricks safely
+Choose the manual path below or the bundle alternative before creating resources. The data is generated and has no clinical validity.
 
-This GitHub repository contains project sources, **not** a prebuilt ZIP archive.
-Use a Databricks **Git folder** linked to this GitHub repository (recommended), then
-check out a reviewed branch or pull the merged `main` branch.
+## 1. Select an exact source revision
 
-**Existing CareFlow360 workspace:** Before connecting code to any already-deployed job
-or pipeline, read [the workspace sync runbook](docs/DATABRICKS_WORKSPACE_SYNC.md).
-Pulling Git files does not automatically change the existing daily job or its tasks.
-Do not create a second pipeline by deploying a fresh, unbound bundle.
+Open a Databricks Git folder linked to this repository and check out a reviewed revision. Record its commit SHA. Pulling Git files does not update existing deployed job notebooks.
 
-## 2. Discover your catalog
+Before a model fit, compute the SHA-256 of the **exact Git notebook blob**, without changing line endings:
 
-Open `src/notebooks/00_preflight.py` as a notebook and run it on serverless compute.
+```bash
+git rev-parse HEAD
+git show HEAD:src/notebooks/04_train_triage_model.py | sha256sum
+```
 
-Or execute in SQL Editor:
+Copy the 64-character digest as `<MODEL_SOURCE_SHA256>`. Run the notebook from that same revision; an unrelated release's digest is not reproducibility evidence.
+
+## 2. Inspect the available catalog
+
+Run `src/notebooks/00_preflight.py` on serverless compute. It is a read-only capability check; it does not provision schemas or volumes. Alternatively:
 
 ```sql
 SELECT current_catalog();
 ```
 
-Copy the returned catalog name. The examples below call it `<CATALOG>`.
+Use the permitted catalog as `<CATALOG>` below. A current catalog does not itself grant create/write permissions.
 
-## 3. Create the project schema and volume
+## 3. Create the isolated schema and landing volume
 
-Run `sql/00_setup.sql` after replacing `<CATALOG>`.
-
-Minimum commands:
+Review `sql/00_setup.sql` and replace its catalog placeholder. The minimum setup is:
 
 ```sql
 USE CATALOG `<CATALOG>`;
@@ -37,23 +37,26 @@ CREATE SCHEMA IF NOT EXISTS careflow360_dev;
 CREATE VOLUME IF NOT EXISTS careflow360_dev.landing;
 ```
 
-## 4. Generate replayable hospital events
+Keep the manual unified schema separate from the existing `careflow360` pipeline and split presentation schemas.
 
-Run:
+## 4. Generate a durable synthetic seed
 
-`src/notebooks/01_generate_sample_data.py`
+Run `src/notebooks/01_generate_sample_data.py` with:
 
-Set widgets:
+| Widget | Value |
+| --- | --- |
+| `catalog` | `<CATALOG>` |
+| `schema` | `careflow360_dev` |
+| `volume` | `landing` |
+| `run_id` | `demo-seed-01` or another unique identifier of 1–40 letters, digits, `_` or `-` |
+| `reset_events` | `false` |
+| `num_patients` | `2000` |
+| `num_batches` | `20` |
+| `seconds_between_batches` | `0` |
 
-- `reset_events`: `false` (safe append; do not delete previous landing files)
-- `catalog`: your catalog
-- `schema`: `careflow360_dev`
-- `volume`: `landing`
-- `num_patients`: `1200` for the initial seed (the scheduled daily job instead uses `random`, inserting a random 50-150 patients per run)
-- `num_batches`: `20`
-- `seconds_between_batches`: `0` for a fast seed, or `5` to space out staging during a demo
+The initial model needs at least 20 held-out samples in **each** synthetic class. A seed size does not guarantee that distribution. If the model stops for insufficient support, inspect measured class counts and add a new committed cohort under a **new run ID**; keep the evaluation gate intact. Scheduled runs instead resolve a random 50–150 patients and record the actual count.
 
-It writes multiple JSON files into:
+The generator stages immutable files, publishes four stream directories and commits a manifest:
 
 ```text
 /Volumes/<CATALOG>/careflow360_dev/landing/events/adt/
@@ -62,77 +65,94 @@ It writes multiple JSON files into:
 /Volumes/<CATALOG>/careflow360_dev/landing/events/chief_complaints/
 ```
 
-Each file represents a micro-batch. The generator stages the run first, publishes the landing files, then commits the manifest. Run a triggered refresh after the generator succeeds.
+Wait for a successful commit before refreshing the pipeline. Repair an interrupted run using its original run ID and settings; inspect the manifest rather than generating a replacement population. See [replay recovery](docs/REPLAY_RECOVERY.md).
 
-## 5. Create the Lakeflow pipeline in the UI
+## 5. Refresh the isolated Lakeflow pipeline
 
-If you want the easiest Free Edition path:
+Only in the isolated learning workspace, create or use the approved serverless pipeline:
 
-1. Go to **Jobs & Pipelines → Pipelines → Create pipeline**.
-2. Name: `careflow360-hospital-pipeline`.
-3. Select **serverless** compute.
-4. Choose **Triggered** mode initially.
-5. Add the source folder:
-   `src/pipelines/`
-6. Catalog: `<CATALOG>`.
-7. Schema: `careflow360_dev`.
-8. Add these pipeline configuration entries:
+1. Select **Triggered** mode.
+2. Attach `src/pipelines/` from the reviewed revision.
+3. Set catalog `<CATALOG>` and schema `careflow360_dev`.
+4. Add these configuration values:
 
 ```text
-careflow.catalog          = <CATALOG>
-careflow.schema           = careflow360_dev
-careflow.landing_volume   = landing
+careflow.catalog        = <CATALOG>
+careflow.schema         = careflow360_dev
+careflow.landing_volume = landing
 ```
 
-9. Start the pipeline.
+Run a normal incremental update. Do not select full refresh or reset checkpoints. The source defines 16 datasets: four Bronze streams, seven Silver datasets and five Gold materialized views. The unified layout does not need notebook 03's split-schema presentation views.
 
-The graph should build Bronze, Silver and Gold assets plus the SCD2 location-history table.
+## 6. Train or reuse the triage model
 
-## 6. Train the triage model
-
-Run:
-
-`src/notebooks/04_train_triage_model.py`
-
-with:
+Run `src/notebooks/04_train_triage_model.py` with:
 
 ```text
-catalog = <CATALOG>
-schema  = careflow360_dev
+catalog             = <CATALOG>
+schema              = careflow360_dev
+pipeline_schema     = careflow360_dev
+model_code_revision = <MODEL_SOURCE_SHA256>
+experiment_path     = /Workspace/Users/<YOUR_USER>/careflow360_dev/triage_experiment
+replay_run_id       = demo-seed-01
+training_mode       = auto
 ```
 
-This tracks the experiment in MLflow, registers a Unity Catalog model and writes batch predictions to `gold_triage_predictions`.
+Leave `scoring_job_run_id`, `job_started_at` and `job_started_at_ms` empty for this interactive path. Managed jobs pass their real run identity and timestamp. The notebook pins the approved numeric model version for scoring, writes `gold_triage_predictions` and records source/model lineage. It fails if training support or promotion gates are not met; a failed fit must not be presented as model acceptance.
 
-## 7. Validate everything
+The serverless notebook declares environment version 6 and exact MLflow, SDK and scikit-learn dependencies. Resolve those in the supported notebook environment. A local mock does not substitute for native model registration and artifact-access checks.
 
-Run:
+## 7. Prepare the required synthetic policy table
 
-`src/notebooks/06_validate.py`
+Run `src/notebooks/05_create_policy_docs.py` with:
 
-It checks required tables, row counts and basic Gold-layer invariants.
+```text
+catalog           = <CATALOG>
+schema            = careflow360_dev
+policy_table_name = gold_policy_chunks
+```
 
-## 8. Build AI/BI dashboard
+This writes six fabricated documents as chunks while preserving table identity. It prepares document data; no vector index or answer-generation service is deployed.
 
-Open `sql/dashboard_queries.sql` in SQL Editor, replace `<CATALOG>`, and use the result sets to create a dashboard for the isolated demo. The [dashboard guide](docs/DASHBOARD_GENIE.md) describes the existing standalone dashboard.
+## 8. Validate this committed run
 
-## 9. Deploy with DAB instead of UI
+Run `src/notebooks/06_validate.py` with:
 
-In a separate demo workspace, choose a development bundle deployment as an alternative to creating the pipeline manually. For the existing production-mode `ci` target, follow the [workspace runbook](docs/DATABRICKS_WORKSPACE_SYNC.md).
+```text
+catalog               = <CATALOG>
+schema                = careflow360_dev
+layout                = unified
+landing_volume        = landing
+expected_run_id       = demo-seed-01
+expected_new_patients = 2000
+```
+
+Use the **actual committed manifest count** if a different seed was used. Both expected values are required for run-level reconciliation; do not disable them to hide missing manifests or predictions. `event_rejections` and quarantine must exist but may be empty. The validator checks event identities, stream counts, patient/encounter consistency, freshness and predictions. Investigate deferred historical backlog before accepting its explicit backlog mode.
+
+## 9. Explore the results
+
+`sql/dashboard_queries.sql` contains unified-layout examples. Replace `<CATALOG>` and confirm the schema before executing. Arrival counts, current-patient counts and historical encounter predictions have different grains; the [data dictionary](docs/DATA_DICTIONARY.md) explains them.
+
+The existing standalone dashboard is independent of this demo. Do not republish it or change embedded credentials/sharing during setup. Optional Genie and the [Streamlit app](extensions/app/README.md) require separate feature, permission and resource-binding checks.
+
+## Bundle alternative for a new learning workspace
+
+Use this path **instead of** manually creating a pipeline. Validate and inspect the development plan first:
 
 ```bash
 databricks bundle validate -t dev --var="catalog=<CATALOG>"
+databricks bundle plan -t dev --var="catalog=<CATALOG>"
+```
+
+After the operator approves the plan and confirms there is no existing managed resource to adopt:
+
+```bash
 databricks bundle deploy -t dev --var="catalog=<CATALOG>"
 databricks bundle run -t dev careflow360_job --var="catalog=<CATALOG>"
 ```
 
-The bundle defaults to the `workspace` catalog. Pass the catalog explicitly and review the plan before deploying.
+The bundle binds all seven tasks and the source digest. Its development schedule remains paused. Use the [CI/CD runbook](docs/DATABRICKS_CI_CD.md) for the already-bound `ci` target.
 
-## 10. Add Kaggle datasets
+## Optional data sources
 
-Follow `docs/KAGGLE_DATA.md`. Do not redistribute Kaggle files with this repository; download them yourself under their respective licenses and upload them into the project volume.
-
-## 11. Optional extensions
-
-Deploy the [Streamlit command center app](extensions/app/README.md) after the core is healthy. It contains its own README because some resources need workspace-specific IDs or feature availability.
-
-The former `genie`, `ai_search`, `model_serving`, and `lakebase` template bundles were removed from this repository: those templates were outside the deployed project. Check workspace feature availability before adding optional services.
+The core needs only generated events. [Kaggle notes](docs/KAGGLE_DATA.md) describe an unimplemented extension, not a working adapter. Any public source needs explicit approval, current license review, schema mapping, identity/replay tests and isolated validation. Do not upload real patient records or provider-restricted data.

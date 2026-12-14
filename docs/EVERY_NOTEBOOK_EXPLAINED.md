@@ -1,112 +1,87 @@
-# CareFlow360 — Every Notebook Explained (What & Why)
+# CareFlow360 — Every notebook explained
 
-A complete, detailed walkthrough of the CareFlow360 hospital operations analytics platform.
+This source walkthrough covers three pipeline files and eleven operational/optional notebooks. It separates implementation from live verification. The [cell ledger](audit/2026-12-14/notebook-cells.csv) accounts for every Databricks source cell, including SQL and presentation notebooks, with its line range and purpose.
 
-**Core scheduled order:** Generate new synthetic patients → incremental Lakeflow refresh (Bronze/Silver/Gold) → presentation views → (ML training and policy creation in parallel) → validation → Delta maintenance. Preflight, AI function examples, and the comparison notebook are manual learning workflows.
+## Scheduled order
 
----
+Generate → incremental pipeline refresh → presentation views → model and policy tasks in parallel → validation → guarded maintenance. This is seven tasks. Preflight, standard SQL examples, the legacy upgrader, comparison and optional classifier are outside the daily workload.
 
-## 01_bronze.py — Bronze Layer: Raw Event Ingestion
+## Pipeline 01 — Bronze
 
-### What it does
-Ingests raw hospital events from JSON files in the landing volume using Auto Loader (cloudFiles). Creates 4 Bronze streaming tables with explicit schema enforcement and data quality gates.
+**What/why:** ingest four generated event streams with explicit schemas and source-arrival evidence. **Inputs:** immutable JSON under the landing volume. **Outputs:** `bronze_triage`, `bronze_vitals`, `bronze_adt`, `bronze_chief_complaints`.
 
-### Tables created (4)
-- `bronze_triage` — ED triage assessments with vitals, demographics, acuity
-- `bronze_vitals` — Continuous vital sign monitoring events
-- `bronze_adt` — Admission/Discharge/Transfer (ADT) location events
-- `bronze_chief_complaints` — Patient chief complaint text
+Auto Loader discovers incremental files; each row records `_ingest_ts` and `_source_file`. Required non-null key/time expectations drop invalid rows; plausible-event-time expectations report other issues. Explicit schemas do not prove that every malformed or additional field is preserved. Keep immutable landing and expectation metrics for investigation. Recovery uses the existing checkpoint and a normal incremental update; it does not reset offsets or full-refresh the four streaming tables.
 
-### Key design decisions
-- **Explicit StructType schemas** — No schema drift; invalid records dropped at ingest
-- **Auto Loader (cloudFiles)** — Incremental file discovery, idempotent, handles late arrivals
-- **DQ gates** — `expect_or_drop` on event_id, patient_id, event_ts (non-null)
-- **Audit columns** — `_ingest_ts` and `_source_file` on every record for traceability
+## Pipeline 02 — Silver
 
----
+**What/why:** produce accepted event streams, rejection evidence and location history. **Inputs:** four Bronze datasets. **Outputs:** four accepted streams, `silver_triage_quarantine`, `silver_event_rejections`, and checkpoint-owned `silver_patient_location_history` — **seven datasets**.
 
-## 02_silver.py — Silver Layer: Cleansed & Enriched Events
+Triage adds `shock_index = heart_rate / systolic_bp` and `pulse_pressure = systolic_bp - diastolic_bp` under its validity rules. Vital flags use HR below 45 or above 130, SpO2 below 90, systolic BP below 85, temperature above 39.5, or `fall_detected`. These are synthetic engineering thresholds, not treatment rules. Rejection evidence avoids narrative/vital payload exposure.
 
-### What it does
-Transforms raw Bronze events into cleansed, deduplicated, enriched streaming tables with derived columns, quarantine, and SCD2 tracking.
+The legacy path keeps the existing watermark and event-ID deduplication state contract. That state can grow despite the watermark. A bounded-state candidate is isolated and requires migration approval. AUTO CDC preserves its existing SCD2 state; the public historical view in notebook 03 supplies deterministic tie ordering without replacing that checkpoint.
 
-### Tables created (6)
-- `silver_triage` — Validated triage events with shock_index, pulse_pressure
-- `silver_triage_quarantine` — Rejected records with rejection_reason
-- `silver_vitals` — Cleansed vitals with operational_alert_flag
-- `silver_adt` — Validated ADT events
-- `silver_chief_complaints` — Cleaned complaint text
-- `silver_patient_location_history` — SCD2 via AUTO CDC
+## Pipeline 03 — Gold
 
-### Key design decisions
-- **Watermark + dropDuplicates** — 1-day watermark eliminates duplicates
-- **DQ quarantine** — Rejected records retained with rejection_reason
-- **Derived columns** — shock_index = HR/systolic_bp, pulse_pressure = systolic-diastolic
-- **Operational alert flag** — TRUE for HR<50/>120, SpO2<90, BP<90/>180, temp>38.5/<35, fall=TRUE
-- **AUTO CDC SCD2** — Patient-location history tracked using `__START_AT` and `__END_AT`; previous versions are preserved
+**What/why:** expose operational grains. **Inputs:** accepted Silver events plus retained Bronze ADT for canonical late-event reconciliation. **Outputs:** five materialized views: Patient 360, command center, department hourly events, current synthetic alerts and event-grain triage features.
 
----
+Patient 360 selects one latest encounter per patient and joins vitals/complaints/location on both patient and encounter, avoiding cross-visit fan-out. Current alerts require admission. Command-center counts remain zero on empty input while an average without observations is null. The training view may contain several events per encounter; notebook 04 selects canonical intake separately. Pipeline completion/freshness must be verified before consumer acceptance.
 
-## 03_gold.py — Gold Layer: Analytics-Ready Aggregates
+## Notebook 00 — Read-only preflight
 
-### What it does
-Creates business-ready materialized views for dashboards and ML training, with optional Genie use.
+Inspects the current catalog and Lakeflow import context. It does **not** create schemas, a volume or a job. Setup belongs to the bundle or the explicit manual quickstart. A missing `pyspark.pipelines` import outside the Lakeflow runtime does not establish that the pipeline itself is invalid.
 
-### Tables created (5 MVs + 3 notebook tables)
-- `gold_patient_360` — Latest snapshot per patient: triage + vitals + complaint + location
-- `gold_hospital_command_center` — KPI summary: active, ED, ICU, alerts, avg acuity
-- `gold_department_hourly` — Hourly ADT events by department
-- `gold_live_alerts` — Patients with active vital-sign alerts
-- `gold_triage_training` — ML feature table
-- `triage_predictions` (physical table in the split Gold presentation schema) — Batch ML predictions
-- `policy_chunks` (physical table in the split Gold presentation schema) — RAG policy documents
-- `chief_complaint_categories` (physical table in the split Gold presentation schema) — Complaint categories
+## Notebook 01 — Durable synthetic generation
 
-### Key design decisions
-- **Materialized views** — Auto-refreshed by SDP pipeline
-- **Window functions** — latest triage per `patient_id`; latest vitals, complaints and location per `(patient_id, encounter_id)` to prevent mixing data from separate visits. Current live alerts are restricted to the admitted patient's current encounter.
-- **Patient 360 assembly** — Joins latest triage + vitals + complaint + location
+Validates identifiers, patient and batch bounds, then builds run-scoped ADT, triage, vitals and complaint records. The scheduled request resolves a random 50–150 patients; manual runs allow 50–2,000. Existing bed reservations and run-scoped identities prevent reuse within the declared generator contract.
 
----
+Files are staged and hashed before landing publication. An immutable prepared/committed manifest records the actual population and event counts. Repair reuses the original run, verifies existing files and restores task values after a lost acknowledgement. Unknown staging, inconsistent hashes and competing manifests fail closed. Single-job concurrency remains important; the generator is not an account-wide writer lock. See [replay recovery](REPLAY_RECOVERY.md).
 
-## 00 · Preflight Setup
-Creates UC schema `workspace.careflow360`, volume `landing`, and landing directories for each event type. Idempotent with `IF NOT EXISTS`.
+## Notebook 03 — Presentation views and occupancy evidence
 
-## 01 · Generate Sample Data
-Generates run-scoped synthetic patient identifiers and append-only ADT, triage, vitals and complaint JSON events for Auto Loader. The scheduled source job config requests a random 50–150 new patients per execution (`num_patients=random`), not a repeated static cohort; the actual count is published through the run manifest and job task values. Each run has an independent immutable manifest. Repairs resume verified staged batches or restore task values after a commit. See the [recovery runbook](REPLAY_RECOVERY.md).
+Uses validated catalog/schema widgets to create **20 unique views**: four Bronze, seven Silver and nine Gold. Projection checks protect stable consumer contracts. Public location history derives deterministic intervals from accepted ADT. Patient/encounter journeys, occupancy scenarios, frozen daily observations, as-issued forecast history and matched error tables support separate retrospective and prospective questions.
 
-## 02 · Kaggle Normalize (removed)
-Kaggle integration was removed from the project; the pipeline runs fully on synthetic data from `01_generate_sample_data`. This section is kept only to preserve historical numbering.
+The notebook initializes complaint categories as unclassified, allowing optional AI to remain outside the daily core. Prediction-dependent views are created when their physical source exists; notebook 04 also creates them after first scoring. It does not provide an atomic publication transaction across every output. Preserve historical occupancy/forecast rows and repair a failed task before calling its results accepted.
 
-## 03 · Create Views
-Creates 19 presentation views (4 bronze, 6 silver, 9 gold — including `triage_model_quality` for historical agreement and `triage_predictions_current` for current-encounter predictions) pointing to pipeline tables, and initializes unseen synthetic complaints as unclassified; notebook 11 provides optional AI category enrichment. Strips layer prefix for clean names. Runs as job task after pipeline refresh.
+## Notebook 04 — Synthetic triage model lifecycle
 
-## 04 · Train Triage ML Model
-RandomForest (96 trees, depth 12, up to 2 CPU workers). A deterministic historical-encounter sample is capped at 4,000 rows by default for Free Edition. Evaluation holds out complete patient IDs using GroupShuffleSplit and logs majority-class baselines, accuracy, balanced accuracy and macro-F1. The weekly or bootstrap fit compares on the same holdout, verifies the registered artifact, then promotes. The normal daily path runs inference from the exact Champion version. See [model operations](MODEL_OPERATIONS.md). Insert-only Delta MERGE adds predictions for previously unscored current `(patient_id, encounter_id)` pairs. No fixed accuracy is promised; inspect actual MLflow metrics.
+The notebook pins serverless environment version 6, MLflow 3.18.1, Databricks SDK 0.174.0 and scikit-learn 1.7.2. `model_code_revision` must identify the exact Git notebook blob for fitting and managed job provenance. Job start time binds an event/arrival cutoff, preventing later-arriving facts from entering the historical training sample.
 
-## 05 · Create Policy Documents
-6 synthetic policies (ICU escalation, ED surge, bed assignment, discharge, data quality, synthetic data). Chunked for RAG. Delta CDF enabled.
+It selects the earliest eligible Silver intake per patient/encounter, projects 12 numeric and three categorical features, deterministically caps 4,000 rows and splits whole patient groups. Preprocessing fits only on training data. The 96-tree Random Forest uses depth 12, minimum leaf size 2, balanced classes and at most two CPU workers. Evaluation includes majority-class baseline, balanced accuracy, macro-F1 and per-class support/recall. At least 20 holdout samples per class are required. Same-holdout incumbent comparison and artifact checks precede registration/promotion; ties retain `Champion`.
 
-## 06 · Validate
-Aggregate checks for required assets, one-row-per-patient grain, acuity ranges and snapshot freshness; in the scheduled job it also requires the current run's new patient IDs to appear in Bronze, Silver, Gold Patient 360 and predictions.
+Normal daily inference uses an exact registered model version. Insert-only intake predictions retain historical encounters. Bounded vital revisions record source event ID, measurement/arrival time and model lineage; identical replays do not create another known revision and conflicting payloads stop the writer. Deferred intake/revision counts are explicit. The notebook adds three monitoring views after scoring. Unknown legacy lineage is preserved, not inferred. See [model operations](MODEL_OPERATIONS.md) for release recovery and comparison limitations.
 
-## 07 · AI Functions
-The executable notebook uses Free Edition-friendly SQL for KPI aggregates, complaint-keyword grouping and a moving-average baseline; SQL AI functions are optional and are not prerequisites of the scheduled core job.
+## Notebook 05 — Policy document preparation
 
----
+Prepares six fabricated documents in stable two-sentence chunks. Identity checks reject duplicate IDs, source collisions and unreviewed retirement of existing demo chunks. A Delta upsert preserves table identity and Change Data Feed. This is document preparation plus SQL lookup support; there is no implemented embedding/index/retrieval/answer-generation chain. A failed identity check requires investigation rather than overwrite.
 
-## 09 · Optional model comparison (manual Free Edition notebook)
-`09_compare_free_edition_models.py` benchmarks majority-class, Logistic Regression, Random Forest, Extra Trees, and CPU histogram gradient boosting using a deterministic capped sample (2,000 rows by default). Patients are held out **as groups** in train/validation/test, with model selection on validation macro-F1 and a separate final test. It logs only aggregate metrics to MLflow. It does **not** change the production `Champion` alias, deploy endpoints or add work to the scheduled job. Do not claim one model is superior until its actual workspace metrics and training times have been compared.
+## Notebook 06 — Acceptance gates
 
-## 10 · Delta maintenance
+Checks required tables/views, valid grains, freshness, current encounter predictions and source-to-target run reconciliation. Both expected run ID and actual manifest patient count are required for scheduled acceptance. Quarantine, `event_rejections` and alerts must exist but may be empty. Event-ID and ADT lifecycle checks detect duplicate/conflicting identities and invalid ordering. New-era occupied-bed collisions fail; retained legacy-only conflicts are reported separately.
 
-Runs after validation. Weekly table inspection determines which tables to compact. Lakeflow progress determines whether VACUUM can proceed. See the [recovery runbook](REPLAY_RECOVERY.md).
+The notebook aggregates failures and raises an error. It does not repair data or certify the entire workspace security posture. Explicit backlog mode is for a known bounded historical drain, not a substitute for current-run coverage.
 
-## Verification scope
+## Notebook 07 — Standard SQL examples
 
-- Source pipeline declares **15 materialized/streaming datasets**. The split-schema layout provides layer views, model-monitoring views, and physical Gold tables for intake predictions, vital-revision history, policy chunks and complaint categories.
-- As checked on November 3, 2026, the live workspace contained **1,000 unique current patient IDs** and **1,000 current predictions**. (Earlier observation, November 1: 600 patients, 2,800 triage encounters, 5,609 ADT events.) These are historical observations, not perpetual row-count constants.
-- The standalone published dashboard is the **CareFlow360 Hospital Operations Dashboard**. See the [dashboard guide](DASHBOARD_GENIE.md) for its export and verification scope.
-- Patient growth and the MLflow model's holdout accuracy must be verified **after** the corrected code has actually been deployed to Databricks. GitHub CI passing is not that deployment.
+Runs hourly flow aggregation, a moving-average baseline, keyword complaint grouping and KPI SQL. It requires no foundation-model endpoint. Its final Markdown discusses optional AI possibilities without executing them. A moving average is a baseline, not a validated forecast or continuous surveillance service.
 
-Notebook 11 optionally classifies up to 50 previously unclassified synthetic complaints. The dashboard and core job do not need an AI endpoint.
+## Notebook 08 — Legacy unbundled-job upgrade
+
+A guarded maintenance tool for the older pre-bundle job shape. The current bound `ci` deployment uses the bundle runbook instead. Planning verifies exact job/pipeline identity, schedule, source paths, no conflicting active runs and compatible notebook source. It now requires the exact model Git-blob SHA-256 and compares exported model bytes before any apply, and supplies current provenance/replay parameters.
+
+The default is preview. Applying or verifying a run changes live state and requires separate operator approval. It backs up settings and preserves the seven-task dependency shape. Do not use it to bypass bundle ownership, recreate resources or alter schedules.
+
+## Notebook 09 — Optional model comparison
+
+A manual CPU-only experiment on a deterministic capped sample, default 2,000 rows. Whole patients are separated into training, validation and final test groups. It compares majority-class, Logistic Regression, Random Forest, Extra Trees and histogram gradient boosting, selects on validation macro-F1, then reports final test/baseline metrics and fit time. It neither registers models nor promotes `Champion`, and is absent from the daily job.
+
+## Notebook 10 — Guarded Delta maintenance
+
+Inspect 13 allowlisted owned tables on the configured weekly day. Validate physical table identity and file metadata before optional compaction at 32 files. Before every potential `VACUUM RETAIN 168 HOURS`, recheck pipeline flow completion, landing backlog and explicit consumer-retention approval. Unknown/ambiguous health skips cleanup. No audit approval authorizes changing retention, deleting historical data or running this live.
+
+## Notebook 11 — Optional complaint classification
+
+Manually enrich up to 50 unclassified synthetic complaints using the supported `ai_classify` function. Resource identifiers and maximum work are bounded, and table existence prevents unrelated creation. Existing categories remain usable when this optional action is unavailable. It is not a clinical classifier and is not in the seven-task job.
+
+## Assets and verification limits
+
+The source declares 16 pipeline datasets, 23 unique views and seven physical Gold tables. The [data dictionary](DATA_DICTIONARY.md) defines their grains. Historical workspace counts and run IDs remain dated records in [end-to-end verification](END_TO_END_VERIFICATION.md). Current native execution, grants, model aliases, dashboard publication and Genie responses were blocked during the December 14 audit; offline success does not establish those results.

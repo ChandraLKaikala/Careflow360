@@ -25,7 +25,7 @@ Confirm:
 /Volumes/<CATALOG>/careflow360_dev/landing/events/triage/
 ```
 
-contains JSON files. Rerun `01_generate_sample_data.py`.
+contains the expected JSON files for a committed manifest. Repair `01_generate_sample_data.py` with the original run ID and settings after inspecting staging/manifests. A new run ID creates a new population and is not a repair of the old one.
 
 ## `pyspark.pipelines` import fails in a normal notebook
 
@@ -33,7 +33,7 @@ That API is evaluated by Lakeflow pipeline runtime. The preflight notebook catch
 
 ## DAB validation reports an unknown property
 
-Use a current Databricks CLI and run:
+Use the project-pinned Databricks CLI version (1.30.0 at this revision) and run:
 
 ```bash
 databricks -v
@@ -44,7 +44,7 @@ Databricks adds bundle resource types frequently; older CLIs can reject current 
 
 ## Model training fails on package import
 
-Serverless environments can change package versions. Inspect the current environment. The project intentionally avoids installing packages from the public internet during the core path.
+Inspect the declared serverless environment version and notebook dependency pins. The model notebook declares MLflow-skinny[databricks] 3.18.1, Databricks SDK 0.174.0 and scikit-learn 1.7.2. Resolve those declared dependencies through the supported environment; blocked artifact/package access is an execution blocker, not a reason to silently change model versions.
 
 ## AI Search or Model Serving quota error
 

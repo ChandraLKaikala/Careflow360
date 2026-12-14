@@ -1,0 +1,21 @@
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/14 03:10:54 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+26/12/14 03:10:55 WARN MacAddressUtil: Failed to find a usable hardware address from the network interfaces; using random bytes: af:6d:2f:31:7b:aa:7a:65
+test_empty_census_has_zero_counts_and_unknown_average (__main__.CommandCenterCounts.test_empty_census_has_zero_counts_and_unknown_average) ... [Stage 0:>                                                          (0 + 1) / 1]                                                                                /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/socket.py:791: ResourceWarning: unclosed <socket.socket fd=8, family=2, type=1, proto=6, laddr=('127.0.0.1', 42814), raddr=('127.0.0.1', 45953)>
+  self._sock = None
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_inactive_census_keeps_average_unknown (__main__.CommandCenterCounts.test_inactive_census_keeps_average_unknown) ... /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/socket.py:791: ResourceWarning: unclosed <socket.socket fd=8, family=2, type=1, proto=6, laddr=('127.0.0.1', 59486), raddr=('127.0.0.1', 33635)>
+  self._sock = None
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_nonempty_counts_include_only_eligible_patients (__main__.CommandCenterCounts.test_nonempty_counts_include_only_eligible_patients) ... /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/socket.py:791: ResourceWarning: unclosed <socket.socket fd=8, family=2, type=1, proto=6, laddr=('127.0.0.1', 38186), raddr=('127.0.0.1', 38261)>
+  self._sock = None
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 13.309s
+
+OK

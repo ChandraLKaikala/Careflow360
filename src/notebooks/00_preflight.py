@@ -38,4 +38,4 @@ except Exception as exc:
 
 # MAGIC %md
 # MAGIC ## Next
-# MAGIC For the existing split-schema scheduled job, **pull the latest GitHub main and run 08_upgrade_existing_daily_job.py in dry-run mode** before changing any resources. The separate `sql/00_setup.sql` is for the unified quickstart only; do not create its `careflow360_dev` schema as a substitute for the already deployed pipeline.
+# MAGIC For the existing split-schema scheduled job, follow `docs/DATABRICKS_WORKSPACE_SYNC.md` and preview the already bound `ci` bundle plan before an approved deployment. Notebook 08 is a legacy updater for earlier task names; it is not the update path for the bound seven-task job. The separate `sql/00_setup.sql` is for the unified quickstart only; do not create its `careflow360_dev` schema as a substitute for the already deployed pipeline.

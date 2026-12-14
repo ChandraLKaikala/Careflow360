@@ -1,0 +1,71 @@
+test_current_source_passes_markers_and_changed_bytes_fail_digest (__main__.LegacyUpgradeProvenance.test_current_source_passes_markers_and_changed_bytes_fail_digest) ... ERROR
+test_invalid_revision_cannot_become_a_plan (__main__.LegacyUpgradeProvenance.test_invalid_revision_cannot_become_a_plan) ...
+  test_invalid_revision_cannot_become_a_plan (__main__.LegacyUpgradeProvenance.test_invalid_revision_cannot_become_a_plan) (revision='') ... ERROR
+  test_invalid_revision_cannot_become_a_plan (__main__.LegacyUpgradeProvenance.test_invalid_revision_cannot_become_a_plan) (revision='interactive-unversioned') ... ERROR
+  test_invalid_revision_cannot_become_a_plan (__main__.LegacyUpgradeProvenance.test_invalid_revision_cannot_become_a_plan) (revision='0000000000000000000000000000000000000000000000000000000000000000') ... ERROR
+  test_invalid_revision_cannot_become_a_plan (__main__.LegacyUpgradeProvenance.test_invalid_revision_cannot_become_a_plan) (revision='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA') ... ERROR
+  test_invalid_revision_cannot_become_a_plan (__main__.LegacyUpgradeProvenance.test_invalid_revision_cannot_become_a_plan) (revision='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa') ... ERROR
+test_plan_carries_exact_source_job_and_replay_identity (__main__.LegacyUpgradeProvenance.test_plan_carries_exact_source_job_and_replay_identity) ... ERROR
+
+======================================================================
+ERROR: test_current_source_passes_markers_and_changed_bytes_fail_digest (__main__.LegacyUpgradeProvenance.test_current_source_passes_markers_and_changed_bytes_fail_digest)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/643f3d67d927/Careflow360/tests/test_legacy_upgrade_provenance.py", line 61, in test_current_source_passes_markers_and_changed_bytes_fail_digest
+    resolved = load('checked_notebooks')(client, '/Workspace/Users/test/Careflow360/src/notebooks', REVISION)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: checked_notebooks() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_invalid_revision_cannot_become_a_plan (__main__.LegacyUpgradeProvenance.test_invalid_revision_cannot_become_a_plan) (revision='')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/643f3d67d927/Careflow360/tests/test_legacy_upgrade_provenance.py", line 48, in test_invalid_revision_cannot_become_a_plan
+    load('make_plan')(old_tasks(), paths(), revision)
+TypeError: make_plan() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_invalid_revision_cannot_become_a_plan (__main__.LegacyUpgradeProvenance.test_invalid_revision_cannot_become_a_plan) (revision='interactive-unversioned')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/643f3d67d927/Careflow360/tests/test_legacy_upgrade_provenance.py", line 48, in test_invalid_revision_cannot_become_a_plan
+    load('make_plan')(old_tasks(), paths(), revision)
+TypeError: make_plan() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_invalid_revision_cannot_become_a_plan (__main__.LegacyUpgradeProvenance.test_invalid_revision_cannot_become_a_plan) (revision='0000000000000000000000000000000000000000000000000000000000000000')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/643f3d67d927/Careflow360/tests/test_legacy_upgrade_provenance.py", line 48, in test_invalid_revision_cannot_become_a_plan
+    load('make_plan')(old_tasks(), paths(), revision)
+TypeError: make_plan() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_invalid_revision_cannot_become_a_plan (__main__.LegacyUpgradeProvenance.test_invalid_revision_cannot_become_a_plan) (revision='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/643f3d67d927/Careflow360/tests/test_legacy_upgrade_provenance.py", line 48, in test_invalid_revision_cannot_become_a_plan
+    load('make_plan')(old_tasks(), paths(), revision)
+TypeError: make_plan() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_invalid_revision_cannot_become_a_plan (__main__.LegacyUpgradeProvenance.test_invalid_revision_cannot_become_a_plan) (revision='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/643f3d67d927/Careflow360/tests/test_legacy_upgrade_provenance.py", line 48, in test_invalid_revision_cannot_become_a_plan
+    load('make_plan')(old_tasks(), paths(), revision)
+TypeError: make_plan() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_plan_carries_exact_source_job_and_replay_identity (__main__.LegacyUpgradeProvenance.test_plan_carries_exact_source_job_and_replay_identity)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/643f3d67d927/Careflow360/tests/test_legacy_upgrade_provenance.py", line 32, in test_plan_carries_exact_source_job_and_replay_identity
+    plan = load('make_plan')(old_tasks(), paths(), REVISION)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: make_plan() takes 2 positional arguments but 3 were given
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.091s
+
+FAILED (errors=7)

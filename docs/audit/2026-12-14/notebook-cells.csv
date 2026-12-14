@@ -1,0 +1,188 @@
+scope,revision,file_path,cell,first_line,last_line,cell_type,purpose
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,1,1,35,Markdown,Presentation section: 🏥 CareFlow360 — Hospital Operations Analytics Platform
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,2,36,62,Markdown,Presentation section: 1. Executive Summary {#executive-summary}
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,3,63,111,Markdown,Presentation section: 2. Architecture Overview {#architecture-overview}
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,4,112,174,Markdown,Presentation section: 3. Medallion Architecture Deep Dive {#medallion-architecture}
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,5,175,240,Markdown,Presentation section: 4. SDP Pipeline (Bronze → Silver → Gold) {#sdp-pipeline}
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,6,241,320,Markdown,Presentation section: 5. Lakeflow Job — Daily Incremental Pipeline {#lakeflow-job}
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,7,321,397,Markdown,Presentation section: 6. ML/AI Capabilities {#ml-ai-capabilities}
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,8,398,484,Markdown,Presentation section: 8. Genie Space — Hospital Operations Agent {#genie-space}
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,9,485,554,Markdown,Presentation section: 10. UC Governance & Security {#uc-governance}
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,10,555,604,Markdown,"Presentation section: 13. Fixes Applied (Oct 10, 2026) {#fixes-applied}"
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,11,605,667,Markdown,Presentation section: 14. Project Health Summary {#project-health}
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,12,668,754,Markdown,Presentation section: 16. File Inventory {#file-inventory}
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,13,755,755,Python,Presentation section: source-aligned explanation and limitations
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,1,1,29,Markdown,Presentation section: 📒 CareFlow360 — Every Notebook Explained
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,2,30,56,Markdown,Presentation section: Notebook 0: `00_preflight` — Pre-Flight Setup
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,3,57,92,Markdown,Presentation section: Notebook 1: `01_generate_sample_data` — Synthetic Patient Data Generator
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,4,93,132,Markdown,Presentation section: Notebook 2: `03_create_views` — Presentation Layer Views
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,5,133,158,Markdown,"Presentation section: Notebook 3: `04_train_triage_model` — Resource-Bounded, Patient-Grouped ML"
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,6,159,173,Markdown,Presentation section: Notebook 4: `05_create_policy_docs` — Synthetic Policy Text
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,7,174,187,Markdown,Presentation section: Notebook 5: `06_validate` — Read-Only Runtime Acceptance Gates
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,8,188,202,Markdown,Presentation section: Notebook 6: `07_ai_functions` — Free Edition Analytics and Optional AI
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,9,203,259,Markdown,Presentation section: Notebook 7: `00_setup` — Monitoring Schema & Quality Rules
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Presentation Talk Track.py,1,1,45,Markdown,Presentation section: 🎤 CareFlow360 — Presentation Talk Track
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Presentation Talk Track.py,2,46,105,Markdown,Presentation section: Part 3: Bronze Layer — Raw Ingestion
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Presentation Talk Track.py,3,106,157,Markdown,Presentation section: Part 6: Presentation Layer Views
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Presentation Talk Track.py,4,158,221,Markdown,Presentation section: Part 9: DAB Deployment & Daily Job
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Presentation Talk Track.py,5,222,222,Python,Presentation section: source-aligned explanation and limitations
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,1,1,10,Markdown,Presentation section: 📚 Step-by-Step Learning Summary
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,2,11,25,Markdown,Presentation section: 🏗️ Step 0: Preflight Setup
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,3,26,41,Markdown,Presentation section: 📊 Step 1: Sample Data Generation
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,4,42,58,Markdown,Presentation section: 🔄 Step 2: Bronze Layer Ingestion
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,5,59,84,Markdown,Presentation section: ✨ Step 3: Silver Layer Cleansing
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,6,85,105,Markdown,Presentation section: 📈 Step 4: Gold Layer Aggregation
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,7,106,127,Markdown,Presentation section: 🤖 Step 5: ML Model Training
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,8,128,143,Markdown,Presentation section: 📄 Step 6: RAG Policy Documents
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,9,144,161,Markdown,Presentation section: 🧠 Step 7: AI Functions
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,10,162,191,Markdown,Presentation section: 🌐 Cross-Cutting Learnings
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,11,192,225,Markdown,Presentation section: 🎯 Production Best Practices
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,12,226,271,Markdown,"Presentation section: 📊 Update: October 10, 2026 — Fixes Applied & Project Status"
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/00_setup.sql,1,1,24,SQL,SQL notebook section: QUICKSTART ONLY — not used by the DAB job. This file bootstraps the
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/dashboard_queries.sql,1,1,8,SQL,SQL notebook section: CareFlow360 AI/BI dashboard query pack.
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/dashboard_queries.sql,2,9,21,SQL,SQL notebook section: KPI cards
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/dashboard_queries.sql,3,22,32,SQL,SQL notebook section: Patient flow over time
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/dashboard_queries.sql,4,33,43,SQL,SQL notebook section: Current department census
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/dashboard_queries.sql,5,44,55,SQL,"SQL notebook section: Synthetic operational alert activity: aggregate only, no patient identifiers."
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/dashboard_queries.sql,6,56,64,SQL,SQL notebook section: Triage mix
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/dashboard_queries.sql,7,65,71,SQL,SQL notebook section: Model prediction distribution
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/genie_benchmarks.sql,1,1,40,SQL,SQL notebook section: Queries you can use to benchmark Genie responses after configuring the agent.
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/validation.sql,1,1,23,SQL,SQL notebook section: QUICKSTART ONLY — not used by the DAB job. The table names below refer
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/00_preflight.py,1,1,10,Markdown,Explain read-only capability scope
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/00_preflight.py,2,11,21,Python,Read current catalog without listing patient data
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/00_preflight.py,3,22,37,Python,Probe Lakeflow import availability in current runtime
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/00_preflight.py,4,38,41,Markdown,Direct operator to the bound deployment or isolated setup runbook
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/01_generate_sample_data.py,1,1,11,Markdown,Explain generated event batch scope
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/01_generate_sample_data.py,2,12,33,Python,Import deterministic generation and hashing dependencies
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/01_generate_sample_data.py,3,34,102,Python,"Validate resource widgets, patient/batch bounds and replay identity"
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/01_generate_sample_data.py,4,103,328,Python,"Define bed availability, event ordering and synthetic population builders"
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/01_generate_sample_data.py,5,329,828,Python,"Stage/hash immutable files, validate/recover manifests, publish append batches and task values"
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/03_create_views.py,1,1,357,Python,Validate projection contracts; create layer/consumer views; append complaint identities and occupancy/forecast evidence
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/04_train_triage_model.py,1,1,11,Markdown,Declare pinned environment and synthetic model scope
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/04_train_triage_model.py,2,12,38,Python,"Import MLflow, Spark and scikit-learn dependencies"
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/04_train_triage_model.py,3,39,122,Python,"Validate source digest, processing cutoff, replay identity and destination layout"
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/04_train_triage_model.py,4,123,201,Python,"Select canonical historical intake, bounded features and patient-group holdout; define baseline gates"
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/04_train_triage_model.py,5,202,1052,Python,"Train/recover/compare/register exact artifact, reconcile Champion, score bounded intake/vital history and create monitoring views"
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/05_create_policy_docs.py,1,1,6,Markdown,Declare fabricated document-preparation scope
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/05_create_policy_docs.py,2,7,32,Python,Validate configured policy target identifiers
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/05_create_policy_docs.py,3,33,126,Python,Chunk six policies; validate identity and apply stable Delta upsert/CDF
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/06_validate.py,1,1,6,Markdown,Declare read-only aggregate acceptance scope
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/06_validate.py,2,7,155,Python,Validate expected-run parameters and required assets/prediction keys
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/06_validate.py,3,156,286,Python,"Check patient/encounter grains, bed occupancy, freshness and prediction coverage"
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/06_validate.py,4,287,488,Python,"Read immutable manifest; reconcile each stream, generated cohort and ADT lifecycle"
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/06_validate.py,5,489,496,Python,Raise aggregated failures or report completed validation
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/07_ai_functions.py,1,1,9,Markdown,Explain default standard SQL and optional AI boundary
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/07_ai_functions.py,2,10,41,Python,Resolve validated catalog/schema and available layout
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/07_ai_functions.py,3,42,58,Python,Aggregate hourly ADT flow
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/07_ai_functions.py,4,59,92,Python,Compute coverage-qualified moving-average baseline
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/07_ai_functions.py,5,93,114,Python,Group complaint keywords
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/07_ai_functions.py,6,115,127,Python,Compute snapshot KPI examples
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/07_ai_functions.py,7,128,135,Markdown,Describe optional AI capabilities without executing them
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/08_upgrade_existing_daily_job.py,1,1,12,Markdown,"Explain legacy-only preview, source provenance and live-approval boundary"
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/08_upgrade_existing_daily_job.py,2,13,277,Python,"Define identity/schedule/source guards, seven-task plan and backup helpers"
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/08_upgrade_existing_daily_job.py,3,278,382,Python,Read existing legacy resources; preview; apply/verify only with explicit widgets and prior guards
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/09_compare_free_edition_models.py,1,1,11,Markdown,Declare bounded optional CPU experiment
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/09_compare_free_edition_models.py,2,12,54,Python,Validate sample limit and source/experiment identifiers
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/09_compare_free_edition_models.py,3,55,127,Python,Load projected sample and split whole patients into train/validation/test
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/09_compare_free_edition_models.py,4,128,217,Python,"Compare baseline and bounded candidate pipelines, select on validation and score final test"
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/09_compare_free_edition_models.py,5,218,239,Python,Explain interpretation and non-promotion boundary
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/10_maintenance.py,1,1,9,Markdown,Declare guarded optional retention behavior
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/10_maintenance.py,2,10,52,Python,Resolve allowlisted owned table/resource identifiers
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/10_maintenance.py,3,53,236,Python,Inspect flow/backlog/file metadata; compact conditionally; recheck gates before approved retention cleanup
+BASELINE,5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/11_classify_synthetic_complaints.py,1,1,33,Markdown,Validate destination and complaint identity; optionally classify at most 50 generated complaint strings and retain allowed labels
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,1,1,11,Markdown,Presentation section: CareFlow360 — Synthetic Hospital Operations Analytics
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,2,12,20,Markdown,Presentation section: What the project does
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,3,21,53,Markdown,Presentation section: Architecture and lineage
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,4,54,72,Markdown,Presentation section: Daily workflow
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,5,73,91,Markdown,Presentation section: Triage model and evaluation
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,6,92,104,Markdown,"Presentation section: Dashboard, Genie and optional application"
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,7,105,113,Markdown,Presentation section: Optional AI and policy scope
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,8,114,124,Markdown,"Presentation section: Setup, governance and deployment"
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,9,125,141,Markdown,Presentation section: Repository guide
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Complete Project Presentation.py,10,142,146,Markdown,Presentation section: License and intended use
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,1,1,7,Markdown,Presentation section: CareFlow360 — Every notebook explained
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,2,8,14,Markdown,Presentation section: Scheduled order
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,3,15,23,Markdown,Presentation section: Pipeline 01 — Bronze
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,4,24,34,Markdown,Presentation section: Pipeline 02 — Silver
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,5,35,43,Markdown,Presentation section: Pipeline 03 — Gold
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,6,44,50,Markdown,Presentation section: Notebook 00 — Read-only preflight
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,7,51,59,Markdown,Presentation section: Notebook 01 — Durable synthetic generation
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,8,60,68,Markdown,Presentation section: Notebook 03 — Presentation views and occupancy evidence
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,9,69,79,Markdown,Presentation section: Notebook 04 — Synthetic triage model lifecycle
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,10,80,86,Markdown,Presentation section: Notebook 05 — Policy document preparation
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,11,87,95,Markdown,Presentation section: Notebook 06 — Acceptance gates
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,12,96,102,Markdown,Presentation section: Notebook 07 — Standard SQL examples
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,13,103,111,Markdown,Presentation section: Notebook 08 — Legacy unbundled-job upgrade
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,14,112,118,Markdown,Presentation section: Notebook 09 — Optional model comparison
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,15,119,125,Markdown,Presentation section: Notebook 10 — Guarded Delta maintenance
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,16,126,132,Markdown,Presentation section: Notebook 11 — Optional complaint classification
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Every Notebook Explained.py,17,133,137,Markdown,Presentation section: Assets and verification limits
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Presentation Talk Track.py,1,1,5,Markdown,Presentation section: Interview talk track
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Presentation Talk Track.py,2,6,12,Markdown,Presentation section: 60-second explanation
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Presentation Talk Track.py,3,13,28,Markdown,Presentation section: Decisions worth explaining
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Presentation Talk Track.py,4,29,35,Markdown,Presentation section: Be precise about what was verified
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Presentation Talk Track.py,5,36,42,Markdown,Presentation section: Questions to expect
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,1,1,7,Markdown,Presentation section: CareFlow360 — Step-by-step learning summary
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,2,8,14,Markdown,Presentation section: Step 0 — Separate inspection from provisioning
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,3,15,21,Markdown,Presentation section: Step 1 — Make generated inputs durable
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,4,22,28,Markdown,Presentation section: Step 2 — State the Bronze contract accurately
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,5,29,37,Markdown,Presentation section: Step 3 — Give rejection evidence a consumer contract
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,6,38,46,Markdown,Presentation section: Step 4 — Choose each metric's grain
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,7,47,57,Markdown,Presentation section: Step 5 — Evaluate the implemented synthetic target
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,8,58,64,Markdown,Presentation section: Step 6 — Distinguish document preparation from RAG
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,9,65,71,Markdown,Presentation section: Step 7 — Keep optional work outside the daily job
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,10,72,78,Markdown,Presentation section: Step 8 — Reconcile before calling a run accepted
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,11,79,87,Markdown,Presentation section: Step 9 — Preserve recovery and governance
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,presentations/CareFlow360 — Summary Each Step.py,12,88,92,Markdown,Presentation section: Explain the evidence honestly
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/00_setup.sql,1,1,24,SQL,SQL notebook section: QUICKSTART ONLY — not used by the DAB job. This file bootstraps the
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/dashboard_queries.sql,1,1,8,SQL,SQL notebook section: CareFlow360 AI/BI dashboard query pack.
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/dashboard_queries.sql,2,9,21,SQL,SQL notebook section: KPI cards
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/dashboard_queries.sql,3,22,32,SQL,SQL notebook section: Patient flow over time
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/dashboard_queries.sql,4,33,43,SQL,SQL notebook section: Current department census
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/dashboard_queries.sql,5,44,55,SQL,"SQL notebook section: Synthetic operational alert activity: aggregate only, no patient identifiers."
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/dashboard_queries.sql,6,56,64,SQL,SQL notebook section: Triage mix
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/dashboard_queries.sql,7,65,71,SQL,SQL notebook section: Model prediction distribution
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/genie_benchmarks.sql,1,1,40,SQL,SQL notebook section: Queries you can use to benchmark Genie responses after configuring the agent.
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,sql/validation.sql,1,1,23,SQL,SQL notebook section: QUICKSTART ONLY — not used by the DAB job. The table names below refer
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/00_preflight.py,1,1,10,Markdown,Explain read-only capability scope
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/00_preflight.py,2,11,21,Python,Read current catalog without listing patient data
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/00_preflight.py,3,22,37,Python,Probe Lakeflow import availability in current runtime
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/00_preflight.py,4,38,41,Markdown,Direct operator to the bound deployment or isolated setup runbook
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/01_generate_sample_data.py,1,1,11,Markdown,Explain generated event batch scope
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/01_generate_sample_data.py,2,12,33,Python,Import deterministic generation and hashing dependencies
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/01_generate_sample_data.py,3,34,102,Python,"Validate resource widgets, patient/batch bounds and replay identity"
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/01_generate_sample_data.py,4,103,328,Python,"Define bed availability, event ordering and synthetic population builders"
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/01_generate_sample_data.py,5,329,828,Python,"Stage/hash immutable files, validate/recover manifests, publish append batches and task values"
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/03_create_views.py,1,1,357,Python,Validate projection contracts; create layer/consumer views; append complaint identities and occupancy/forecast evidence
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/04_train_triage_model.py,1,1,11,Markdown,Declare pinned environment and synthetic model scope
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/04_train_triage_model.py,2,12,38,Python,"Import MLflow, Spark and scikit-learn dependencies"
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/04_train_triage_model.py,3,39,122,Python,"Validate source digest, processing cutoff, replay identity and destination layout"
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/04_train_triage_model.py,4,123,201,Python,"Select canonical historical intake, bounded features and patient-group holdout; define baseline gates"
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/04_train_triage_model.py,5,202,1052,Python,"Train/recover/compare/register exact artifact, reconcile Champion, score bounded intake/vital history and create monitoring views"
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/05_create_policy_docs.py,1,1,6,Markdown,Declare fabricated document-preparation scope
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/05_create_policy_docs.py,2,7,32,Python,Validate configured policy target identifiers
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/05_create_policy_docs.py,3,33,126,Python,Chunk six policies; validate identity and apply stable Delta upsert/CDF
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/06_validate.py,1,1,6,Markdown,Declare read-only aggregate acceptance scope
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/06_validate.py,2,7,156,Python,Validate expected-run parameters and required assets/prediction keys
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/06_validate.py,3,157,287,Python,"Check patient/encounter grains, bed occupancy, freshness and prediction coverage"
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/06_validate.py,4,288,489,Python,"Read immutable manifest; reconcile each stream, generated cohort and ADT lifecycle"
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/06_validate.py,5,490,497,Python,Raise aggregated failures or report completed validation
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/07_ai_functions.py,1,1,9,Markdown,Explain default standard SQL and optional AI boundary
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/07_ai_functions.py,2,10,41,Python,Resolve validated catalog/schema and available layout
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/07_ai_functions.py,3,42,58,Python,Aggregate hourly ADT flow
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/07_ai_functions.py,4,59,92,Python,Compute coverage-qualified moving-average baseline
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/07_ai_functions.py,5,93,114,Python,Group complaint keywords
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/07_ai_functions.py,6,115,127,Python,Compute snapshot KPI examples
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/07_ai_functions.py,7,128,135,Markdown,Describe optional AI capabilities without executing them
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/08_upgrade_existing_daily_job.py,1,1,15,Markdown,"Explain legacy-only preview, source provenance and live-approval boundary"
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/08_upgrade_existing_daily_job.py,2,16,295,Python,"Define identity/schedule/source guards, seven-task plan and backup helpers"
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/08_upgrade_existing_daily_job.py,3,296,402,Python,Read existing legacy resources; preview; apply/verify only with explicit widgets and prior guards
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/09_compare_free_edition_models.py,1,1,11,Markdown,Declare bounded optional CPU experiment
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/09_compare_free_edition_models.py,2,12,54,Python,Validate sample limit and source/experiment identifiers
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/09_compare_free_edition_models.py,3,55,127,Python,Load projected sample and split whole patients into train/validation/test
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/09_compare_free_edition_models.py,4,128,217,Python,"Compare baseline and bounded candidate pipelines, select on validation and score final test"
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/09_compare_free_edition_models.py,5,218,239,Python,Explain interpretation and non-promotion boundary
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/10_maintenance.py,1,1,9,Markdown,Declare guarded optional retention behavior
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/10_maintenance.py,2,10,52,Python,Resolve allowlisted owned table/resource identifiers
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/10_maintenance.py,3,53,236,Python,Inspect flow/backlog/file metadata; compact conditionally; recheck gates before approved retention cleanup
+CORRECTED_WORKTREE,review branch content relative to 5f900465aec7085f9190d2de9eb5e2fb8b3dcc58,src/notebooks/11_classify_synthetic_complaints.py,1,1,33,Markdown,Validate destination and complaint identity; optionally classify at most 50 generated complaint strings and retain allowed labels

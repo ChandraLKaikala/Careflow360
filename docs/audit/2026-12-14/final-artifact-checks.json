@@ -1,0 +1,15 @@
+{
+  "command": "Python AST/Databricks cell parsing, JSON/YAML decoding, bash -n, local Markdown targets, git diff --check",
+  "scope": "All tracked plus intended added files; no native SQL/runtime/external-URL reachability claim",
+  "counts": {
+    "shell_files": 3,
+    "python_files": 95,
+    "yaml_files": 8,
+    "json_files": 16,
+    "final_accounted_files": 205
+  },
+  "errors": [],
+  "diff_check_exit": 0,
+  "exit_code": 0,
+  "staged_bytes_equal_working_tree": true
+}

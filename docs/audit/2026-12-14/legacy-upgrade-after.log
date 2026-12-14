@@ -1,0 +1,8 @@
+test_current_source_passes_markers_and_changed_bytes_fail_digest (test_legacy_upgrade_provenance.LegacyUpgradeProvenance.test_current_source_passes_markers_and_changed_bytes_fail_digest) ... ok
+test_invalid_revision_cannot_become_a_plan (test_legacy_upgrade_provenance.LegacyUpgradeProvenance.test_invalid_revision_cannot_become_a_plan) ... ok
+test_plan_carries_exact_source_job_and_replay_identity (test_legacy_upgrade_provenance.LegacyUpgradeProvenance.test_plan_carries_exact_source_job_and_replay_identity) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.038s
+
+OK

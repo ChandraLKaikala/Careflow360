@@ -1,0 +1,29 @@
+{
+  "reason": "git diff --check flagged trailing terminal progress/unittest whitespace; no failure/warning/message removed",
+  "logs": [
+    {
+      "file": "docs/audit/2026-12-14/regression-before.log",
+      "captured_sha256": "01a629463f142e82be4e694c1539887f5d345d3769eec5ddaf65f9e0edaf8243",
+      "normalized_sha256": "c3c635c66c461e689bf3787f26cde600f75c4e8748c2ad72541a80afdd933561",
+      "operation": "strip trailing spaces/tabs only; preserve output messages and newline bytes"
+    },
+    {
+      "file": "docs/audit/2026-12-14/legacy-upgrade-before.log",
+      "captured_sha256": "5b61805770ad6d42cb90019c07a081d15c70ba6bf09651878d89c3714fec02bb",
+      "normalized_sha256": "fa73e8d9806a12f28e1335364534f2b3f083994b6827a3dacd935b84c40b8bb5",
+      "operation": "strip trailing spaces/tabs only; preserve output messages and newline bytes"
+    },
+    {
+      "file": "docs/audit/2026-12-14/check_event_rejection_traceability.log",
+      "captured_sha256": "e926392ba1e0a208abc18e4be388bc7bf3231aede68aa162fc0bc889c0cdca0d",
+      "normalized_sha256": "95a11812c9f4ef0dd8f8a1ebd1e721e5059f81ea689b5e038bf3551bf83a92fc",
+      "operation": "strip trailing spaces/tabs only; preserve output messages and newline bytes"
+    },
+    {
+      "file": "docs/audit/2026-12-14/check_stream_checkpoint_compatibility.log",
+      "captured_sha256": "8f7826352c5c9faa6e55ae5078ceef687011c3428a2545e2fef9aa00290b1cda",
+      "normalized_sha256": "c32e04044baf094da08bda612855d7ddbd69ac02840fec37361bbed96eeddf3c",
+      "operation": "strip trailing spaces/tabs only; preserve output messages and newline bytes"
+    }
+  ]
+}

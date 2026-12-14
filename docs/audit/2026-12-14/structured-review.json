@@ -1,0 +1,55 @@
+{
+  "scope": "Full-file structural/contract review, not independent recertification of archived runtime assertions or every binary wheel",
+  "files": [
+    {
+      "path": "extensions/app/src/requirements.txt",
+      "lines": 1302,
+      "sha256": "233d4f57180979af1867b05a8db9bfeec1f0ff16450902bed13ebadcf8f00f40",
+      "package_pins": 51,
+      "hash_lines": 1251,
+      "valid_hash_lines": 1251,
+      "advisory_scan": "root-review-and-validation.json; actual workspace transitive environment unverified"
+    },
+    {
+      "path": ".github/delta_acceptance_requirements.txt",
+      "lines": 227,
+      "sha256": "c3ccb2a18abe9ca4b2e6e87d0053602914f32db2d213d0513ef85318b0994e35",
+      "package_pins": 6,
+      "hash_lines": 221,
+      "valid_hash_lines": 221,
+      "advisory_scan": "root-review-and-validation.json; actual workspace transitive environment unverified"
+    },
+    {
+      "path": "docs/remediation-file-inventory.tsv",
+      "lines": 351,
+      "sha256": "7df5ff474ad0efb9d68a1c4e48f019c68c2f04846e50f76391cf6b3f00a98858",
+      "rows": 350,
+      "columns": 11,
+      "malformed_rows": 0,
+      "repository_counts": {
+        "Careflow360": 155,
+        "JohnSnowDatabricks": 93,
+        "retail-ai-free-edition": 102
+      },
+      "external_runtime_assertions": "NOT_REVERIFIED",
+      "valid_git_blob_formats": 350
+    },
+    {
+      "path": "docs/remediation-ledger.tsv",
+      "lines": 262,
+      "sha256": "3666c0888f21d2300dfa6f90150207bdfc44e6c4eb4d1c26b9dea74d0f0b2d4f",
+      "rows": 261,
+      "columns": 17,
+      "malformed_rows": 0,
+      "repository_counts": {
+        "All three": 64,
+        "Careflow360": 68,
+        "JohnSnowDatabricks": 51,
+        "JohnSnowDatabricks; retail-ai-free-edition": 1,
+        "retail-ai-free-edition": 77
+      },
+      "external_runtime_assertions": "NOT_REVERIFIED",
+      "unique_task_ids": 261
+    }
+  ]
+}

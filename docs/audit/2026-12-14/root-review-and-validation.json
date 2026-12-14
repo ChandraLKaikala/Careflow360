@@ -1,0 +1,377 @@
+{
+  "ROOT_TEST_RESULTS.json": {
+    "source_sha256": "27d73dbbb37215e31c64dad3f5f8fb3cb48b1a483392355c5e405f077cb93125",
+    "results": [
+      {
+        "repository": "Careflow360",
+        "command": [
+          "/workspace/scratch/643f3d67d927/delta-audit-venv/bin/python",
+          ".github/test_delta_release_acceptance.py"
+        ],
+        "exit_code": 0,
+        "duration_seconds": 0.688,
+        "log": "/workspace/scratch/643f3d67d927/audit_evidence/Careflow360-test_delta_release_acceptance.py.log",
+        "summary": [
+          "Unsettled landing files by stream: {'adt': 0, 'triage': 0, 'vitals': 0, 'chief_complaints': 0}",
+          ".....",
+          "----------------------------------------------------------------------",
+          "Ran 5 tests in 0.458s",
+          "",
+          "OK"
+        ],
+        "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+        "tested_script_sha256": "485164be2271481619a6cec6231e4ea24af2f21fa838550bc99fd82454f0f41f",
+        "execution_type": "local generated-data Delta-RS",
+        "native_databricks": false
+      }
+    ]
+  },
+  "SECURITY_SCAN_RESULTS.json": {
+    "source_sha256": "737578873f26b5d047335625051cd0134ae1d06ab9d4a34f8cf659752603e411",
+    "scanner": "gitleaks 8.30.1",
+    "archive_sha256": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
+    "scope": "All reachable Git refs and current checkout; no deleted unreachable objects or external workspace secrets",
+    "results": [
+      {
+        "repository": "Careflow360",
+        "scope": "git",
+        "command": [
+          "/workspace/scratch/643f3d67d927/audit-tools/gitleaks",
+          "git",
+          "--log-opts=--all",
+          "--no-banner",
+          "--redact=100",
+          "--exit-code=42",
+          "--report-format=json",
+          "--report-path",
+          "/workspace/scratch/643f3d67d927/audit_evidence/Careflow360-gitleaks-git.json",
+          "."
+        ],
+        "started_at_utc": "2026-12-14T09:07:53.025656+00:00",
+        "exit_code": 0,
+        "finding_count": 0,
+        "findings": [],
+        "report_exists": true,
+        "log_tail": []
+      },
+      {
+        "repository": "Careflow360",
+        "scope": "dir",
+        "command": [
+          "/workspace/scratch/643f3d67d927/audit-tools/gitleaks",
+          "dir",
+          "--no-banner",
+          "--redact=100",
+          "--exit-code=42",
+          "--report-format=json",
+          "--report-path",
+          "/workspace/scratch/643f3d67d927/audit_evidence/Careflow360-gitleaks-dir.json",
+          "."
+        ],
+        "started_at_utc": "2026-12-14T09:07:54.268971+00:00",
+        "exit_code": 0,
+        "finding_count": 0,
+        "findings": [],
+        "report_exists": true,
+        "log_tail": []
+      }
+    ]
+  },
+  "DEPENDENCY_SCAN_RESULTS.json": {
+    "source_sha256": "d023a21b4f653ede6e808b520f41d2e3ee50e8af117cd21faafbbd98d462c48f",
+    "results": [
+      {
+        "manifest": "audit_evidence/TEST_ENVIRONMENT.txt",
+        "sha256": "b473f6ddf26dc95e2aea2356484bfa6b816ab57ea2f83962e2ce1f869907aa82",
+        "started_at_utc": "2026-12-14T09:10:06.238687+00:00",
+        "command": [
+          "/workspace/scratch/643f3d67d927/audit-venv/bin/pip-audit",
+          "--progress-spinner",
+          "off",
+          "--timeout",
+          "25",
+          "--cache-dir",
+          "/workspace/scratch/643f3d67d927/audit_evidence/pip-audit-cache",
+          "--disable-pip",
+          "--format",
+          "json",
+          "--output",
+          "/workspace/scratch/643f3d67d927/audit_evidence/audit_evidence_TEST_ENVIRONMENT.txt.audit.json",
+          "--requirement",
+          "/workspace/scratch/643f3d67d927/audit_evidence/TEST_ENVIRONMENT.txt",
+          "--no-deps"
+        ],
+        "exit_code": 0,
+        "stderr": "WARNING:pip_audit._cli:--no-deps is supported, but users are encouraged to fully hash their pinned dependencies\nWARNING:pip_audit._cli:Consider using a tool like `pip-compile`: https://pip-tools.readthedocs.io/en/latest/#using-hashes\nNo known vulnerabilities found",
+        "stdout": "",
+        "dependencies_checked": 45,
+        "vulnerabilities": [],
+        "skipped": []
+      },
+      {
+        "manifest": "JohnSnowDatabricks/.github/delta_acceptance_requirements.txt",
+        "sha256": "c3ccb2a18abe9ca4b2e6e87d0053602914f32db2d213d0513ef85318b0994e35",
+        "started_at_utc": "2026-12-14T09:10:06.240597+00:00",
+        "command": [
+          "/workspace/scratch/643f3d67d927/audit-venv/bin/pip-audit",
+          "--progress-spinner",
+          "off",
+          "--timeout",
+          "25",
+          "--cache-dir",
+          "/workspace/scratch/643f3d67d927/audit_evidence/pip-audit-cache",
+          "--disable-pip",
+          "--format",
+          "json",
+          "--output",
+          "/workspace/scratch/643f3d67d927/audit_evidence/JohnSnowDatabricks_.github_delta_acceptance_requirements.txt.audit.json",
+          "--requirement",
+          "/workspace/scratch/643f3d67d927/JohnSnowDatabricks/.github/delta_acceptance_requirements.txt",
+          "--require-hashes"
+        ],
+        "exit_code": 0,
+        "stderr": "No known vulnerabilities found",
+        "stdout": "",
+        "dependencies_checked": 6,
+        "vulnerabilities": [],
+        "skipped": []
+      },
+      {
+        "manifest": "Careflow360/extensions/app/src/requirements.txt",
+        "sha256": "233d4f57180979af1867b05a8db9bfeec1f0ff16450902bed13ebadcf8f00f40",
+        "started_at_utc": "2026-12-14T09:10:06.241705+00:00",
+        "command": [
+          "/workspace/scratch/643f3d67d927/audit-venv/bin/pip-audit",
+          "--progress-spinner",
+          "off",
+          "--timeout",
+          "25",
+          "--cache-dir",
+          "/workspace/scratch/643f3d67d927/audit_evidence/pip-audit-cache",
+          "--disable-pip",
+          "--format",
+          "json",
+          "--output",
+          "/workspace/scratch/643f3d67d927/audit_evidence/Careflow360_extensions_app_src_requirements.txt.audit.json",
+          "--requirement",
+          "/workspace/scratch/643f3d67d927/Careflow360/extensions/app/src/requirements.txt",
+          "--require-hashes"
+        ],
+        "exit_code": 0,
+        "stderr": "No known vulnerabilities found",
+        "stdout": "",
+        "dependencies_checked": 51,
+        "vulnerabilities": [],
+        "skipped": []
+      }
+    ]
+  },
+  "RUNTIME_DIRECT_DEPENDENCY_RESULTS.json": {
+    "source_sha256": "09051d106d392a8600494b0e741af5921a70779d0fc29f9248b6cc02a4c27651",
+    "results": [
+      {
+        "repository": "Careflow360",
+        "pins": [
+          "databricks-sdk==0.174.0",
+          "mlflow-skinny[databricks]==3.18.1",
+          "scikit-learn==1.7.2"
+        ],
+        "command": [
+          "/workspace/scratch/643f3d67d927/audit-venv/bin/pip-audit",
+          "--no-deps",
+          "--disable-pip",
+          "--progress-spinner",
+          "off",
+          "--timeout",
+          "25",
+          "--format",
+          "json",
+          "--requirement",
+          "/workspace/scratch/643f3d67d927/audit_evidence/Careflow360-runtime-direct-requirements.txt",
+          "--output",
+          "/workspace/scratch/643f3d67d927/audit_evidence/Careflow360-runtime-direct-audit.json"
+        ],
+        "exit_code": 0,
+        "stderr": "WARNING:pip_audit._cli:--no-deps is supported, but users are encouraged to fully hash their pinned dependencies\nWARNING:pip_audit._cli:Consider using a tool like `pip-compile`: https://pip-tools.readthedocs.io/en/latest/#using-hashes\nNo known vulnerabilities found",
+        "scope": "Direct explicit runtime pins only; actual managed transitive runtime unverified"
+      }
+    ]
+  },
+  "OFFLINE_BUNDLE_COMPOSED_SCHEMA_RESULTS.json": {
+    "source_sha256": "c8aa82cca1142d53dd5f5c86b00d9b877fb8dccb7045bd55ecc18ad2e11e8289",
+    "schema": "Unmodified Databricks CLI1.30.0 bundle JSON schema",
+    "schema_sha256": "e126e9fc7f934ba224ad34c050370c22b47901f99d4e304221c4998f5a0f4801",
+    "command": "PYTHONPATH=audit-tools/python python audit_evidence/verify_bundle_schema.py",
+    "method": "Parse YAML; merge resource includes; merge base resources into each target before schema validation; regex supports Unicode property escapes",
+    "initial_attempts": [
+      "stdlib re cannot interpret Unicode property escape\\p; switched regex engine without changing schema",
+      "raw target override validation required inherited fields; composing base/includes/target resolves this representational issue"
+    ],
+    "limits": "No workspace authentication, substitutions, bundle plan, deployment or resource binding readback. This is not CLI bundle validate.",
+    "results": [
+      {
+        "repository": "Careflow360",
+        "targets": [
+          "dev",
+          "free",
+          "ci"
+        ],
+        "passes": true,
+        "errors": [],
+        "input_sha256": {
+          "databricks.yml": "d3e5125bfee08261cd842e6939d2aeffc17dcd7915cae26fa0a27c74cb04f129",
+          "resources/01_uc.yml": "3f88976be712ddd2b3cc6f6a464738639b729f9a4b1cb89543c1f0dcbfbde111",
+          "resources/02_pipeline.yml": "186e8e36f284e37636b826eb4fe13773d0b0da53bb22a1a3d8a4be626e5a8b9c",
+          "resources/03_jobs.yml": "523e6f885f7142ca77eb9803c92d23affb825b0155c6b0966797657c1190802e"
+        }
+      }
+    ]
+  },
+  "PROTECTED_SOURCE_INVARIANTS.json": {
+    "source_sha256": "4a344549474337e1a390af76c4f8c858202d95d1189767e559adfd2ccb1ffb76",
+    "observed": "2026-12-14",
+    "scope": "Source invariants only; no current workspace state inferred",
+    "results": [
+      {
+        "repository": "Careflow360",
+        "path": "databricks.yml",
+        "baseline_sha": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+        "same_bytes": true,
+        "sha256": "d3e5125bfee08261cd842e6939d2aeffc17dcd7915cae26fa0a27c74cb04f129"
+      },
+      {
+        "repository": "Careflow360",
+        "path": "src/notebooks/04_train_triage_model.py",
+        "baseline_sha": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+        "same_bytes": true,
+        "sha256": "59051d324200d5c5cc83bc3a2b9014c3378d1af97612e67415eb3b92a0c0c7fe"
+      },
+      {
+        "repository": "Careflow360",
+        "path": "resources/03_jobs.yml",
+        "semantic_yaml_unchanged": true
+      },
+      {
+        "repository": "Careflow360",
+        "path": "resources/01_uc.yml",
+        "baseline_sha": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+        "same_bytes": true,
+        "sha256": "3f88976be712ddd2b3cc6f6a464738639b729f9a4b1cb89543c1f0dcbfbde111"
+      },
+      {
+        "repository": "Careflow360",
+        "path": "resources/02_pipeline.yml",
+        "baseline_sha": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+        "same_bytes": true,
+        "sha256": "186e8e36f284e37636b826eb4fe13773d0b0da53bb22a1a3d8a4be626e5a8b9c"
+      },
+      {
+        "repository": "Careflow360",
+        "path": "src/pipelines/01_bronze.py",
+        "baseline_sha": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+        "same_bytes": true,
+        "sha256": "10b8852f08a27804ec343eda39f7d07aea4d527760f4b9beeefb64b59a88139c"
+      },
+      {
+        "repository": "Careflow360",
+        "path": "src/pipelines/02_silver.py",
+        "baseline_sha": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+        "same_bytes": true,
+        "sha256": "91bfe1fc0cc3e1f0cb76b46e9dbb4b1e21dde2d1d48d46a9492a868077e48f4e"
+      }
+    ]
+  },
+  "ROOT_REVIEW_RECEIPT.json": {
+    "source_sha256": "4ea802ac9d0568512512452c6c810863b9df6a1834bcc17f95d69486aa674df2",
+    "results": [
+      {
+        "repository": "Careflow360",
+        "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+        "path": ".github/audit_test_dependencies.sh",
+        "lines": 16,
+        "reviewed_lines": "1-16",
+        "reviewer": "root",
+        "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+        "sha256": "dac016af3f4496593c4e6d7453f5c22df1d9b81f4f7f7929f721fa3595b187ce",
+        "findings": ""
+      },
+      {
+        "repository": "Careflow360",
+        "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+        "path": ".github/databricks_release_check.py",
+        "lines": 478,
+        "reviewed_lines": "1-478",
+        "reviewer": "root",
+        "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+        "sha256": "6ebc8a4e927624eee4000630060c683216a825b8d3fd1ed7766fe2c2cd18d7b4",
+        "findings": ""
+      },
+      {
+        "repository": "Careflow360",
+        "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+        "path": ".github/databricks_schedule_status.py",
+        "lines": 240,
+        "reviewed_lines": "1-240",
+        "reviewer": "root",
+        "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+        "sha256": "76633bd24767a16bb3b1c379330063c60fea14391b0c3a2884cec57dd43e61c8",
+        "findings": ""
+      },
+      {
+        "repository": "Careflow360",
+        "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+        "path": ".github/delta_acceptance_requirements.in",
+        "lines": 2,
+        "reviewed_lines": "1-2",
+        "reviewer": "root",
+        "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+        "sha256": "28fcf9c8b10842e96717e015ba18f87423d59ff346e844ec19f4c31610a8aa82",
+        "findings": ""
+      },
+      {
+        "repository": "Careflow360",
+        "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+        "path": ".github/delta_acceptance_requirements.txt",
+        "lines": 227,
+        "reviewed_lines": "1-227",
+        "reviewer": "root",
+        "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+        "sha256": "c3ccb2a18abe9ca4b2e6e87d0053602914f32db2d213d0513ef85318b0994e35",
+        "findings": ""
+      },
+      {
+        "repository": "Careflow360",
+        "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+        "path": ".github/install_databricks_cli.sh",
+        "lines": 19,
+        "reviewed_lines": "1-19",
+        "reviewer": "root",
+        "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+        "sha256": "9ccd8c2b3d74d3dad975c6536f3ec8028d5d44f426c947f46cd539eb96adb1b5",
+        "findings": ""
+      },
+      {
+        "repository": "Careflow360",
+        "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+        "path": ".github/scan_secrets.sh",
+        "lines": 27,
+        "reviewed_lines": "1-27",
+        "reviewer": "root",
+        "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+        "sha256": "cdc0b1aaad369984052ffbcdad82607c06edf2c0602a8012e7f077fe9273eac2",
+        "findings": ""
+      },
+      {
+        "repository": "Careflow360",
+        "baseline_commit": "5f900465aec7085f9190d2de9eb5e2fb8b3dcc58",
+        "path": ".github/workflows/careflow360-static-checks.yml",
+        "lines": 187,
+        "reviewed_lines": "1-187",
+        "reviewer": "root",
+        "review_type": "full source/config/test read; hash lock includes structural and dependency service validation",
+        "sha256": "3df58921432809a558cdb0c0aaf52af18c8d563e3332717c2dd8981ccd1c8db0",
+        "findings": ""
+      }
+    ]
+  }
+}

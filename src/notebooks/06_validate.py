@@ -111,7 +111,7 @@ if layout == "auto":
     layout = "split" if spark.catalog.tableExists(table(gold_schema, "patient_360")) else "unified"
 
 bronze = ["triage", "vitals", "adt", "chief_complaints"]
-silver = ["triage", "triage_quarantine", "vitals", "adt", "chief_complaints", "patient_location_history"]
+silver = ["triage", "triage_quarantine", "event_rejections", "vitals", "adt", "chief_complaints", "patient_location_history"]
 gold = [
     "patient_360", "hospital_command_center", "department_hourly", "live_alerts",
     "triage_training", "triage_predictions", "policy_chunks",
@@ -148,8 +148,9 @@ for name in required:
     # growing pipeline table; exact per-run counts are checked below.
     has_rows = spark.table(name).limit(1).count() > 0
     print(f"{name}: {'nonempty' if has_rows else 'empty'}")
-    # Quarantine and alerts can legitimately have zero rows.
-    if not has_rows and not name.endswith(("triage_quarantine", "live_alerts", "gold_live_alerts")):
+    # Rejection evidence and alerts can legitimately have zero rows. Their
+    # absence is still a broken release and must not pass asset validation.
+    if not has_rows and not name.endswith(("triage_quarantine", "event_rejections", "live_alerts", "gold_live_alerts")):
         errors.append(f"EMPTY REQUIRED TABLE: {name}")
 
 # COMMAND ----------

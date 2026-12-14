@@ -1,0 +1,36 @@
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/14 03:09:26 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+26/12/14 03:09:27 WARN MacAddressUtil: Failed to find a usable hardware address from the network interfaces; using random bytes: c1:f3:7f:a6:23:7f:c0:48
+test_empty_census_has_zero_counts_and_unknown_average (__main__.CommandCenterCounts.test_empty_census_has_zero_counts_and_unknown_average) ... [Stage 0:>                                                          (0 + 1) / 1][Stage 0:===========================================================(1 + 0) / 1]                                                                                /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/socket.py:791: ResourceWarning: unclosed <socket.socket fd=8, family=2, type=1, proto=6, laddr=('127.0.0.1', 46762), raddr=('127.0.0.1', 37309)>
+  self._sock = None
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+FAIL
+test_inactive_census_keeps_average_unknown (__main__.CommandCenterCounts.test_inactive_census_keeps_average_unknown) ... /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/socket.py:791: ResourceWarning: unclosed <socket.socket fd=8, family=2, type=1, proto=6, laddr=('127.0.0.1', 54768), raddr=('127.0.0.1', 42673)>
+  self._sock = None
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_nonempty_counts_include_only_eligible_patients (__main__.CommandCenterCounts.test_nonempty_counts_include_only_eligible_patients) ... /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/socket.py:791: ResourceWarning: unclosed <socket.socket fd=8, family=2, type=1, proto=6, laddr=('127.0.0.1', 34824), raddr=('127.0.0.1', 33633)>
+  self._sock = None
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+
+======================================================================
+FAIL: test_empty_census_has_zero_counts_and_unknown_average (__main__.CommandCenterCounts.test_empty_census_has_zero_counts_and_unknown_average)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/643f3d67d927/Careflow360/tests/integration/check_gold_count_semantics.py", line 42, in test_empty_census_has_zero_counts_and_unknown_average
+    self.assertEqual([result[key] for key in ("active_patients", "ed_patients", "icu_patients", "operational_alert_patients")], [0, 0, 0, 0])
+AssertionError: Lists differ: [None, None, None, None] != [0, 0, 0, 0]
+
+First differing element 0:
+None
+0
+
+- [None, None, None, None]
++ [0, 0, 0, 0]
+
+----------------------------------------------------------------------
+Ran 3 tests in 11.443s
+
+FAILED (failures=1)

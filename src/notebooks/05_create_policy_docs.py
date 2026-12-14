@@ -1,6 +1,6 @@
 # Databricks notebook source
 # MAGIC %md
-# MAGIC # Create synthetic hospital operations policy chunks for AI Search / RAG
+# MAGIC # Prepare synthetic hospital operations policy chunks
 # MAGIC These are fabricated training/demo documents, not actual clinical policies.
 
 # COMMAND ----------
