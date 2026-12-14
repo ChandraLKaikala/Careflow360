@@ -485,5 +485,109 @@
     ],
     "deployment_implications": "Tooling only; no production Spark config or pipeline source changed. Regenerate current-source receipts. Mismatched existing workspace settings need investigation and separately approved correction, not automatic rewriting.",
     "rollback_implications": "Retain exact source/failure evidence. Reverting the coordinated guards reopens unreviewed read-route submission; do not downgrade source manifests or alter live paths/checkpoints to force acceptance."
+  },
+  {
+    "id": "CF-014",
+    "repository": "ChandraLKaikala/Careflow360",
+    "severity": "P2",
+    "title": "Release guard compared task environment keys but omitted the environment specification",
+    "classification": "CONFIRMED_DEFECT",
+    "baseline_commit": "bd70a9b6a6be7c6326bf6613d512e185041adca3",
+    "local_equivalent_commit": "23eab12405d24e8f4d59a1b4ff7a2694de9c6e64",
+    "locations": [
+      {
+        "path": ".github/databricks_release_check.py",
+        "lines": "313-362,396",
+        "cell": null
+      }
+    ],
+    "existing_implementation": "Saved plan and readback accepted same-key environments after their dependencies/runtime declaration changed or disappeared.",
+    "evidence": [
+      "issue-reconciliation-validation.json: generated saved update, skip and readback reproductions from the root reviewer; Care guard suite 37 PASS.",
+      "Independent Care review: 13 additional generated probes and identical helper bodies across all three repositories."
+    ],
+    "root_cause": "Entrypoint comparison did not bind the environments specification referenced by the task.",
+    "technical_impact": "A future explicit job environment could drift from the reviewed target without failing this gate. The current Care job uses a notebook environment, so this is a guard contract gap rather than an observed installed-runtime change.",
+    "business_impact": "Release verification could overstate agreement with the reviewed dependency/runtime declaration.",
+    "correction": "Index complete environment specs and task references, reject ambiguity and changed fields; normalize only documented aliases, empty lists and pinned pip requirement order. Preserve Java classpath order.",
+    "regression_tests": [
+      ".github/test_databricks_release_check.py::ProtectedTaskEntryPointTests: three new named environment tests"
+    ],
+    "deployment_implications": "Repository-only guard change. No pins, bundle resources or schedules changed. Native installed packages/custom base file contents require separate evidence.",
+    "rollback_implications": "Revert source/tests/docs together only through review; doing so removes the new drift gate. No data or checkpoint rollback.",
+    "verification_status": "FIXED AND VERIFIED \u2014 generated saved-plan/readback scope; native blocked"
+  },
+  {
+    "id": "CF-015",
+    "repository": "ChandraLKaikala/Careflow360",
+    "severity": "P2",
+    "title": "Bounded-state lifecycle accepted stale or repaired run metadata and did not recheck active context at submission",
+    "classification": "CONFIRMED_DEFECT",
+    "baseline_commit": "bd70a9b6a6be7c6326bf6613d512e185041adca3",
+    "local_equivalent_commit": "23eab12405d24e8f4d59a1b4ff7a2694de9c6e64",
+    "locations": [
+      {
+        "path": "scripts/bounded_state_lifecycle.py",
+        "lines": "383-481,543-595",
+        "cell": null
+      }
+    ],
+    "baseline_function_locations": {
+      "verify_run_context": [
+        383,
+        446
+      ],
+      "refresh_candidate": [
+        508,
+        559
+      ]
+    },
+    "existing_implementation": "The optional lifecycle gate accepted a completed parent/presentation run, ignored attempts and repairs, fetched no repair history and checked only deprecated refresh result_state. Its final fence checked job settings rather than current run state.",
+    "evidence": [
+      "issue-reconciliation-validation.json: exact baseline verify_run_context accepted completed, repaired and retried fixtures; corrected code rejects each.",
+      "Current status-only valid control was rejected before the correction and accepted afterward; valid legacy active control remains accepted.",
+      "Seven new named behavioral regressions plus the existing lifecycle suite: 28 cases and 124 subtests PASS."
+    ],
+    "root_cause": "Run identity/settings were treated as sufficient current execution context; state, retry history and boundary freshness were omitted.",
+    "technical_impact": "An old or repaired run could satisfy the opt-in gate or a run could stop before submission/success without invalidating the receipt. This does not grant workspace permission and is not an atomic lock defect being claimed solved.",
+    "business_impact": "Operators could misread a lifecycle receipt as coming from a current original run, increasing ambiguity after an uncertain submission. No native incident was observed.",
+    "correction": "Require active parent and presentation states, explicit zero attempts and no repair; request repair history, accept current and agreeing legacy state formats, verify Bronze success and recheck immediately before submission and success evidence.",
+    "regression_tests": [
+      "tests/test_bounded_state_run_context.py: seven named tests covering modern/legacy status, completed/missing/contradictory states, retries/repairs, cancellation and boundary rechecks",
+      "tests/test_bounded_state_lifecycle.py: existing run fixtures retain all assertions with explicit valid active metadata"
+    ],
+    "deployment_implications": "Only the inactive optional lifecycle helper changed. A new helper digest invalidates old native/plan receipts; generate fresh exact-source acceptance. Native response shape must include verified attempt/status metadata. No default profile, resource ID, seven-task workflow or checkpoint change.",
+    "rollback_implications": "Source reversal must include helper, tests and runbook; it restores the old gap. Never retry/repair an uncertain candidate POST to make a test pass. Pause writers and reconcile retained update history before a separately approved original run or inverse.",
+    "verification_status": "FIXED AND VERIFIED \u2014 local generated run-context scope; native lifecycle remains blocked"
+  },
+  {
+    "id": "CF-016",
+    "repository": "ChandraLKaikala/Careflow360",
+    "severity": "P2",
+    "title": "Malformed enclosing schedule metadata crashes the operational status reporter",
+    "classification": "CONFIRMED_DEFECT",
+    "baseline_commit": "bd70a9b6a6be7c6326bf6613d512e185041adca3",
+    "locations": [
+      {
+        "path": ".github/databricks_schedule_status.py",
+        "lines": "19-24,104-107",
+        "cell": null
+      }
+    ],
+    "existing_implementation": "Both the tick calculator and summary dereferenced schedule.get before checking the enclosing object type.",
+    "evidence": [
+      "Six generated null/scalar/list schedule objects raised AttributeError against the prior source.",
+      "issue-schedule-tests.log: 15 main cases pass; independent schedule review: nine additional direct probes pass."
+    ],
+    "root_cause": "Schedule member values were validated, but the enclosing object was assumed to be a dictionary before get().",
+    "technical_impact": "The read-only report could abort instead of returning schedule metadata unavailable, losing the separately observed run-failure display.",
+    "business_impact": "Operators could lose useful status evidence when a schedule object is absent or malformed; no live schedule defect is asserted.",
+    "correction": "Return no inferred tick / SCHEDULE_NOT_EVALUATED for a nondictionary schedule while retaining independently valid history/failure evidence.",
+    "regression_tests": [
+      ".github/test_databricks_schedule_status.py::ScheduleStatusTests::test_malformed_schedule_object_retains_observed_failure"
+    ],
+    "deployment_implications": "Read-only reporting code only. No live schedule, job workload or data change. Current native status remains unverified.",
+    "rollback_implications": "Revert only the reporter commit if required; retain historical run evidence and investigate malformed metadata. No data, state or schedule rollback is involved.",
+    "verification_status": "FIXED AND VERIFIED \u2014 generated schedule-object and retained-history scope; native blocked"
   }
 ]
