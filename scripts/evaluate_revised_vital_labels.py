@@ -1,12 +1,21 @@
-"""Evaluate synthetic event labels against two predictions from the same model lineage."""
+"""Compare synthetic revised-vital labels without treating sensitivity as suitability."""
 import argparse
 from collections import defaultdict
 import csv
 from datetime import datetime
+import hashlib
+import io
 import json
+import math
+from pathlib import Path
+import re
 
 
 EVENT = ("patient_id", "encounter_id", "vital_event_id")
+CLASSES = (1, 2, 3, 4, 5)
+PROVENANCE_TIMES = ("intake_feature_snapshot_ts", "intake_feature_inputs_ingested_at",
+                    "intake_scored_at", "latest_vital_ts", "feature_snapshot_ts",
+                    "revision_feature_inputs_ingested_at", "revision_scored_at")
 
 
 def key(row):
@@ -29,8 +38,88 @@ def timestamp(value):
     return parsed
 
 
-def evaluate(pairs, labels):
+def classification_metrics(references, predictions):
+    """Fixed five-class macro-F1; balanced accuracy averages supported class recalls."""
+    by_class = []
+    for label in CLASSES:
+        support = sum(value == label for value in references)
+        predicted = sum(value == label for value in predictions)
+        correct = sum(actual == guess == label for actual, guess in zip(references, predictions))
+        by_class.append({"class": label, "support": support, "predicted": predicted,
+                         "correct": correct, "recall": correct/support if support else None,
+                         "f1": 2*correct/(support+predicted) if support+predicted else None})
+    recalls = [row["recall"] for row in by_class if row["support"]]
+    return {"accuracy": sum(a == b for a, b in zip(references, predictions))/len(references)
+                        if references else None,
+            "macro_f1_five_classes": sum(row["f1"] or 0 for row in by_class)/len(CLASSES)
+                                    if references else None,
+            "balanced_accuracy_supported_classes": sum(recalls)/len(recalls) if recalls else None,
+            "classes_with_reference_support": len(recalls), "by_class": by_class}
+
+
+def probability(value):
+    if value is None or value == "":
+        return None
+    value = float(value)
+    if not math.isfinite(value) or not 0 <= value <= 1:
+        raise ValueError("Raw model confidence must be finite and between zero and one")
+    return value
+
+
+def pair_provenance(row):
+    """Legacy missing metadata remains unknown; contradictory supplied metadata fails."""
+    times = {field: timestamp(row[field]) for field in PROVENANCE_TIMES if row.get(field)}
+    intake_id = (row.get("intake_event_id") or "").strip()
+    revision_id = (row.get("revision_intake_event_id") or "").strip()
+    if intake_id and revision_id and intake_id != revision_id:
+        raise ValueError("Prediction pair uses different intake feature events")
+    for feature, scoring in (("intake_feature_snapshot_ts", "intake_scored_at"),
+                             ("intake_feature_inputs_ingested_at", "intake_scored_at"),
+                             ("feature_snapshot_ts", "revision_scored_at"),
+                             ("revision_feature_inputs_ingested_at", "revision_scored_at")):
+        if feature in times and scoring in times and times[feature] > times[scoring]:
+            raise ValueError("Feature measurement or ingestion occurs after its prediction")
+    if all(field in times for field in ("intake_scored_at", "revision_scored_at")):
+        if times["intake_scored_at"] > times["revision_scored_at"]:
+            raise ValueError("Original intake prediction was scored after the vital revision")
+    if all(field in times for field in ("intake_feature_snapshot_ts", "latest_vital_ts", "feature_snapshot_ts")):
+        if times["feature_snapshot_ts"] != max(times["intake_feature_snapshot_ts"], times["latest_vital_ts"]):
+            raise ValueError("Revision feature timestamp does not match its contributing events")
+    if all(field in times for field in ("intake_feature_inputs_ingested_at", "revision_feature_inputs_ingested_at")):
+        if times["revision_feature_inputs_ingested_at"] < times["intake_feature_inputs_ingested_at"]:
+            raise ValueError("Revision input availability precedes its intake input")
+    return times, len(times) == len(PROVENANCE_TIMES) and bool(intake_id and revision_id)
+
+
+def training_populations(rows):
+    """Check supplied training IDs against the existing MLflow cohort digest contract."""
+    populations = {}
+    for row in rows:
+        lineage = row["model_version"].strip(), row["model_run_id"].strip()
+        patient = row["patient_id"].strip()
+        digest = row["train_cohort_sha256"].strip()
+        cutoff = timestamp(row["training_cutoff"])
+        if (not all(lineage) or not patient or "|" in patient
+                or re.fullmatch(r"[0-9a-f]{64}", digest) is None):
+            raise ValueError("Invalid training population identity or cohort digest")
+        current = populations.setdefault(lineage, {"patients": set(), "cutoff": cutoff, "digest": digest})
+        if current["cutoff"] != cutoff or current["digest"] != digest or patient in current["patients"]:
+            raise ValueError("Conflicting or duplicate training population evidence")
+        current["patients"].add(patient)
+    if not populations:
+        raise ValueError("Training population export must be nonempty")
+    for current in populations.values():
+        digest = hashlib.sha256("|".join(sorted(current["patients"])).encode()).hexdigest()
+        if digest != current["digest"]:
+            raise ValueError("Training population does not match the recorded cohort digest")
+    return populations
+
+
+def evaluate(pairs, labels, training_rows=None):
+    training = training_populations(training_rows) if training_rows is not None else None
     population = {}
+    groups = defaultdict(list)
+    all_groups = defaultdict(list)
     for row in pairs:
         identity = key(row)
         if identity in population:
@@ -39,10 +128,23 @@ def evaluate(pairs, labels):
         intake_lineage = row["intake_model_version"].strip(), row["intake_model_run_id"].strip()
         if not version or not run or intake_lineage != (version, run):
             raise ValueError("Missing or mismatched model lineage")
-        population[identity] = (version, run, timestamp(row["feature_snapshot_ts"]),
-                                acuity(row["intake_class"]), acuity(row["revision_class"]))
-    groups = defaultdict(list)
-    for version, run, *_ in population.values():
+        times, complete = pair_provenance(row)
+        if training is not None:
+            context = training.get((version, run))
+            if context is None or not complete:
+                raise ValueError("Held-out evaluation requires exact training lineage and complete feature provenance")
+            if identity[0] in context["patients"]:
+                raise ValueError("Evaluation patient overlaps the model training population")
+            if min(times[field] for field in ("intake_feature_snapshot_ts", "intake_feature_inputs_ingested_at",
+                                              "latest_vital_ts")) <= context["cutoff"]:
+                raise ValueError("Temporal holdout contains an event or intake ingestion at or before training cutoff")
+        population[identity] = {"version": version, "run": run,
+                                "event_time": timestamp(row["feature_snapshot_ts"]),
+                                "intake": acuity(row["intake_class"]), "revision": acuity(row["revision_class"]),
+                                "intake_confidence": probability(row.get("intake_raw_max_probability")),
+                                "revision_confidence": probability(row.get("revision_raw_max_probability")),
+                                "complete_provenance": complete}
+        all_groups[version, run].append(population[identity])
         groups[version, run]
     seen = set()
     for row in labels:
@@ -50,26 +152,52 @@ def evaluate(pairs, labels):
         if identity in seen or identity not in population:
             raise ValueError("Duplicate or unmatched adjudication")
         seen.add(identity)
-        version, run, event_time, intake, revised = population[identity]
+        pair = population[identity]
         if (row["label_origin"] != "independent_synthetic_review"
                 or not row["review_id"].strip()
-                or timestamp(row["reviewed_at"]) < event_time):
+                or timestamp(row["reviewed_at"]) < pair["event_time"]):
             raise ValueError("Expected a documented independent review after the event")
         reference = acuity(row["reference_acuity"])
-        groups[version, run].append((identity[:2], abs(intake-reference), abs(revised-reference)))
+        groups[pair["version"], pair["run"]].append((identity, reference, pair))
     results = []
     for (version, run), matched in sorted(groups.items()):
         n = len(matched)
-        intake_error = sum(item[1] for item in matched)
-        revision_error = sum(item[2] for item in matched)
+        intake_errors = [abs(pair["intake"]-reference) for _, reference, pair in matched]
+        revision_errors = [abs(pair["revision"]-reference) for _, reference, pair in matched]
+        model_pairs = all_groups[version, run]
+        confidences = [pair for pair in model_pairs if pair["intake_confidence"] is not None
+                       and pair["revision_confidence"] is not None]
+        reference = [ref for _, ref, _ in matched]
         results.append({"model_version": version, "model_run_id": run,
-                        "reviewed_events": n, "reviewed_encounters": len({x[0] for x in matched}),
-                        "intake_ordinal_mae": intake_error/n if n else None,
-                        "revision_ordinal_mae": revision_error/n if n else None,
-                        "revision_closer": sum(x[2] < x[1] for x in matched),
-                        "revision_further": sum(x[2] > x[1] for x in matched)})
+                        "prediction_pairs": len(model_pairs), "reviewed_events": n,
+                        "reviewed_patients": len({x[0][0] for x in matched}),
+                        "reviewed_encounters": len({x[0][:2] for x in matched}),
+                        "intake_ordinal_mae": sum(intake_errors)/n if n else None,
+                        "revision_ordinal_mae": sum(revision_errors)/n if n else None,
+                        "revision_closer": sum(r < i for i, r in zip(intake_errors, revision_errors)),
+                        "revision_further": sum(r > i for i, r in zip(intake_errors, revision_errors)),
+                        "intake_classification": classification_metrics(reference, [p["intake"] for _, _, p in matched]),
+                        "revision_classification": classification_metrics(reference, [p["revision"] for _, _, p in matched]),
+                        "confidence_pairs": len(confidences),
+                        "mean_intake_raw_confidence": sum(p["intake_confidence"] for p in confidences)/len(confidences)
+                                                      if confidences else None,
+                        "mean_revision_raw_confidence": sum(p["revision_confidence"] for p in confidences)/len(confidences)
+                                                        if confidences else None,
+                        "mean_raw_confidence_change": sum(p["revision_confidence"]-p["intake_confidence"]
+                                                          for p in confidences)/len(confidences) if confidences else None,
+                        "pairs_with_complete_feature_provenance": sum(p["complete_provenance"] for p in model_pairs),
+                        "patient_and_temporal_holdout": "CHECKED_AGAINST_SUPPLIED_TRAINING_EVIDENCE"
+                                                        if training is not None else "NOT_VERIFIED",
+                        "training_cohort_sha256": training[version, run]["digest"] if training is not None else None,
+                        "training_cutoff": training[version, run]["cutoff"].isoformat() if training is not None else None})
     return {"prediction_pairs": len(population), "reviewed_events": len(seen),
-            "unreviewed_events": len(population)-len(seen), "by_model": results}
+            "unreviewed_events": len(population)-len(seen), "by_model": results,
+            "scope": "Synthetic paired metrics only; no suitability, promotion or clinical acceptance decision",
+            "metric_contract": {"macro_f1": "Fixed classes 1-5; absent-class F1 contributes zero when any reviewed event exists",
+                                "balanced_accuracy": "Mean recall over classes with reference support; inspect class counts",
+                                "confidence": "Uncalibrated paired changes across all prediction pairs, independently of labels",
+                                "independence": "Review independence and authoritative training export require external verification",
+                                "correlation": "Multiple events within a patient or encounter are not independent samples"}}
 
 
 def csv_rows(stream, required):
@@ -84,10 +212,22 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("synthetic_pairs")
     parser.add_argument("independent_reviews")
+    parser.add_argument("--training-population", help="Optional complete patient CSV with exact MLflow lineage, cutoff and cohort digest")
     args = parser.parse_args()
-    with open(args.synthetic_pairs, newline="") as pairs, open(args.independent_reviews, newline="") as labels:
-        scores = csv_rows(pairs, (*EVENT, "feature_snapshot_ts", "intake_class", "revision_class",
-                                 "intake_model_version", "intake_model_run_id",
-                                 "revision_model_version", "revision_model_run_id"))
-        reviews = csv_rows(labels, (*EVENT, "label_origin", "review_id", "reviewed_at", "reference_acuity"))
-        print(json.dumps(evaluate(scores, reviews), indent=2, allow_nan=False))
+    paths = {"prediction_pairs": args.synthetic_pairs, "independent_reviews": args.independent_reviews,
+             "evaluator_source": __file__}
+    if args.training_population:
+        paths["training_population"] = args.training_population
+    # Evaluate and hash the same byte snapshots; do not reread mutable input paths after evaluation.
+    content = {name: Path(path).read_bytes() for name, path in paths.items()}
+    scores = csv_rows(io.StringIO(content["prediction_pairs"].decode("utf-8")),
+                      (*EVENT, "feature_snapshot_ts", "intake_class", "revision_class",
+                       "intake_model_version", "intake_model_run_id", "revision_model_version", "revision_model_run_id"))
+    reviews = csv_rows(io.StringIO(content["independent_reviews"].decode("utf-8")),
+                       (*EVENT, "label_origin", "review_id", "reviewed_at", "reference_acuity"))
+    training = csv_rows(io.StringIO(content["training_population"].decode("utf-8")),
+                        ("patient_id", "model_version", "model_run_id", "training_cutoff", "train_cohort_sha256")) \
+               if args.training_population else None
+    result = evaluate(scores, reviews, training)
+    result["input_sha256"] = {name: hashlib.sha256(data).hexdigest() for name, data in content.items()}
+    print(json.dumps(result, indent=2, allow_nan=False))

@@ -10,7 +10,9 @@
   "mapped_requirements": 61,
   "classification_counts": {
     "IMPLEMENTED — NATIVE VERIFICATION REQUIRED": 51,
-    "BLOCKED": 7,
+    "BLOCKED — UNSUPPORTED PLATFORM CAPABILITY": 1,
+    "BLOCKED — FUTURE OBSERVATION": 4,
+    "BLOCKED — ACCESS": 2,
     "FIXED AND VERIFIED": 3
   },
   "scope": "All 61 C-prefixed rows, including tracker rows moved to verified/history sections. No row is counted as a newly confirmed defect. Full historical repository audit is not repeated. CF-014, CF-015 and CF-016 are the newly confirmed Care findings in this focused pass; historical requirement labels are not new defect IDs.",
@@ -26,6 +28,14 @@
       {
         "url": "https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/production",
         "claim": "File and byte rate options apply per microbatch; AvailableNow can execute multiple microbatches."
+      },
+      {
+        "url": "https://docs.databricks.com/api/pipelines/v2/pipeline",
+        "claim": "Reviewed start-update request has no total-input cap. Stop cancels the active update by pipeline ID, without an expected-update-ID condition."
+      },
+      {
+        "url": "https://docs.databricks.com/aws/en/ldp/updates",
+        "claim": "Normal incremental refresh preserves state semantics; full refresh clears streaming state/checkpoints and is not a backlog batching control."
       }
     ]
   },
@@ -104,10 +114,10 @@
     },
     "docs/DASHBOARD_GENIE.md": {
       "path": "docs/DASHBOARD_GENIE.md",
-      "sha256": "9e97ee9b6765251c9c572c0a929eccbc29fd40a7589de5b147be21133199bbf9",
+      "sha256": "397f6c5e5f96db811571b2bb9c4724695fef7314c7063fb507c817cfbd745311",
       "lines": [
         1,
-        58
+        65
       ]
     },
     "docs/DATABRICKS_CI_CD.md": {
@@ -128,18 +138,18 @@
     },
     "docs/MODEL_OPERATIONS.md": {
       "path": "docs/MODEL_OPERATIONS.md",
-      "sha256": "79621711d86027f7127e89e654e56d735815258509f6593d1da1a80095602918",
+      "sha256": "15a285c0c0ced9e10668b9212230f74b3779c6e4dc0ec4aacf33399796435fe7",
       "lines": [
         1,
-        183
+        196
       ]
     },
     "docs/REPLAY_RECOVERY.md": {
       "path": "docs/REPLAY_RECOVERY.md",
-      "sha256": "3f9c816c8288ad1a1f95a518038484ffd5659c6c559bfde21dfd7dcf775b45af",
+      "sha256": "e858dae30c0161e2e7b6cae902620c24ef4f0752456ffc8de3802345b9b2a986",
       "lines": [
         1,
-        249
+        266
       ]
     },
     "extensions/app/src/app.py": {
@@ -200,10 +210,10 @@
     },
     "scripts/evaluate_revised_vital_labels.py": {
       "path": "scripts/evaluate_revised_vital_labels.py",
-      "sha256": "9d3d35b8f4c7ab699cafdf8643c28bcdd7d6178bc7fd98e90c57b7afcc7d9187",
+      "sha256": "3047e74898c0140079a32360b3898a5a7701b02915423a7c4977d0dc167bfcfe",
       "lines": [
         1,
-        93
+        233
       ]
     },
     "scripts/evaluate_synthetic_triage.py": {
@@ -296,10 +306,10 @@
     },
     "sql/export_synthetic_revision_pairs.sql": {
       "path": "sql/export_synthetic_revision_pairs.sql",
-      "sha256": "018224c765c4d87668e68f3d6089cefa579b50af47b8aa1c1831b5f5ae4447c2",
+      "sha256": "d55b35ce01a021811659e6e3ef014d253d24d7945bb157149a01cddd85c2791a",
       "lines": [
         1,
-        10
+        22
       ]
     },
     "sql/genie_benchmarks.sql": {
@@ -1212,6 +1222,33 @@
         "test_keyed_history_checks_leave_legacy_null_ids_alone",
         "test_delta_commit_count_comes_from_its_merge_result"
       ]
+    },
+    "tests/test_revised_vital_acceptance_metrics.py": {
+      "path": "tests/test_revised_vital_acceptance_metrics.py",
+      "sha256": "677e528b2fc10f81b76787cb1680fc27c64cdaa1d36e4216f2239cd85f94b111",
+      "lines": [
+        1,
+        205
+      ],
+      "named_test_functions": [
+        "test_five_class_metrics_use_the_same_reviewed_events",
+        "test_missing_labels_preserve_null_performance",
+        "test_absent_classes_have_explicit_support",
+        "test_repeated_patient_events_are_not_reported_as_independent_patients",
+        "test_missing_paired_confidence_is_unknown",
+        "test_invalid_confidence_does_not_create_evidence",
+        "test_feature_availability_cannot_follow_prediction",
+        "test_feature_identity_and_composite_snapshot_must_agree",
+        "test_original_intake_prediction_cannot_be_a_later_recomputation",
+        "test_supplied_training_cohort_checks_patient_and_time_separation",
+        "test_training_patient_overlap_is_rejected_across_encounters",
+        "test_temporal_holdout_rejects_boundary_and_backdated_events",
+        "test_holdout_requires_complete_matching_provenance",
+        "test_training_population_digest_duplicates_and_conflicts_fail",
+        "test_model_lineages_remain_separate",
+        "test_cli_binds_exact_csv_inputs_without_exposing_patient_rows",
+        "test_source_export_feeds_provenance_and_metrics"
+      ]
     }
   },
   "requirements": [
@@ -1235,7 +1272,7 @@
         "tests/test_bounded_state_run_context.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Native AUTO CDC and identical-time history parity are required before a fresh-candidate cutover.",
       "related_actual_findings": [
         "CF-008",
@@ -1252,7 +1289,9 @@
         "live_at_tracker": "Disposable drift simulation; live migration pending",
         "evidence_at_tracker": "[CareFlow #136](https://github.com/ChandraLKaikala/Careflow360/pull/136) rereads dependency identity, grants, schema and captured query definitions before writing rollback evidence. An in-flight downstream change aborts. Existing timestamp-only producer remains active pending managed migration."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C04",
@@ -1275,7 +1314,7 @@
         "tests/integration/check_bounded_lifecycle_reconciliation.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Read native retained Bronze and run isolated conflict/replay acceptance after authorization.",
       "related_actual_findings": [
         "CF-009",
@@ -1287,7 +1326,9 @@
         "live_at_tracker": "Prior managed replay and validator verified",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/src/notebooks/06_validate.py) · Scheduled multiset identity comparison, key uniqueness, deterministic ADT resolution, and duplicate fixture."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C05",
@@ -1310,7 +1351,7 @@
         "tests/integration/check_event_rejection_traceability.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Read current rejection and event-log counts; landing and expectation evidence is needed for rows Bronze rejected before retention.",
       "related_actual_findings": [
         "CF-002"
@@ -1321,7 +1362,9 @@
         "live_at_tracker": "Prior live SQL verified",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/sql/inspect_stream_quality.sql) · Bronze diagnostics expose repeated IDs, late arrivals and expectation telemetry; Silver triage quarantine reports reasons."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C06",
@@ -1329,9 +1372,9 @@
       "requirement": "Add bounded recovery of accumulated unprocessed events; PR 40 bounds inference, not every Lakeflow backlog.",
       "tracker_line": 73,
       "tracker_section": "Active audit",
-      "classification": "BLOCKED",
+      "classification": "BLOCKED — UNSUPPORTED PLATFORM CAPABILITY",
       "classification_scope": "Current source and existing local/generated evidence; no new live verification. A requirement is not automatically a defect.",
-      "current_implementation": "Scheduled generation rejects pending plus planned landing inventories over its limit. Auto Loader maxFilesPerTrigger bounds a microbatch, not the total drain of a separately invoked update.",
+      "current_implementation": "Existing admission and microbatch controls are preserved. The recovery runbook now defines a supervised, separately approved incremental attempt, pipeline-wide stop fencing, partial-state reconciliation and explicit absence of a hard total-input/time/DBU bound.",
       "source_paths": [
         "src/notebooks/01_generate_sample_data.py",
         "src/pipelines/01_bronze.py",
@@ -1342,8 +1385,8 @@
         "tests/test_replay_evidence_validation.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
-      "blocker_and_next_action": "A direct manual total-update cap is an outstanding platform/design requirement, not a reproduced defect in the existing scheduled preflight. Documented triggered flows use AvailableNow and consume available-at-start input; maxFilesPerTrigger bounds only a microbatch. Obtain native backlog/duration evidence and approve a checkpoint-safe bounded-recovery design. Do not filter away discovered records, move source files, reset/repoint checkpoints or mistake a duplicate offline count wrapper for enforcement of a direct UI/API start.",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
+      "blocker_and_next_action": "The reviewed triggered-pipeline/Auto Loader/start-update interface exposes no total-operation input cap. Restore approved read access, inventory current backlog/checkpoints/quota, obtain exclusive writer control and approval for one monitored incremental attempt. If a hard total-operation guarantee is required, retain the unsupported-capability blocker rather than simulating it through filtering or checkpoint changes.",
       "related_actual_findings": [
         "CF-008"
       ],
@@ -1353,7 +1396,9 @@
         "live_at_tracker": "Local Spark regression verified",
         "evidence_at_tracker": "[Full nested landing path identity](https://github.com/ChandraLKaikala/Careflow360/pull/125) preserves distinct pending files and rejects foreign-volume receipts. Deployed generator matches GitHub byte-for-byte. The existing daily job and incremental pipeline were retained. Direct Lakeflow still has no total-drain cap. [Core deploy](https://github.com/ChandraLKaikala/Careflow360/actions/runs/48661004558)."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C07",
@@ -1375,7 +1420,7 @@
         "tests/test_bounded_state_verifier_snapshot.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Native schema-evolution, restart and historical seeding on an approved isolated profile remain required.",
       "related_actual_findings": [
         "CF-008",
@@ -1387,7 +1432,9 @@
         "live_at_tracker": "Local Spark verified; managed evolution not attempted",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/tests/integration/check_stream_checkpoint_compatibility.py) · Disposable checkpoints resumed after additive payload evolution. Clone refused incompatible operator; original resumed."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C11",
@@ -1407,7 +1454,7 @@
         "tests/test_encounter_join_and_model_comparison.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Verify managed scoring and downstream counts for multiple encounters under approved generated inputs.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -1416,7 +1463,9 @@
         "live_at_tracker": "Two-encounter offline drain verified; managed fixture pending",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/tests/test_release_sequence_and_lifecycle.py) · Returning patient and two encounters exercise backlog and older-history retention."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C18",
@@ -1434,7 +1483,7 @@
         "tests/test_release_sequence_and_lifecycle.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Verify actual MLflow run lookup and exact retry behavior with isolated native model resources.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -1443,7 +1492,9 @@
         "live_at_tracker": "Isolated alias retry and displacement verified",
         "evidence_at_tracker": "[Alias retry guard](https://github.com/ChandraLKaikala/Careflow360/pull/115). Registry has no conditional alias write; single production writer remains necessary."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C19",
@@ -1462,7 +1513,7 @@
         "tests/test_release_sequence_and_lifecycle.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Existing retry, bounded polling and completed-run/version reuse controls are implemented. No current stuck registration was observed. Verify native READY/pending/lost-ack behavior when approved access returns; if a server-side registration is then demonstrably stuck, preserve its identity and obtain service support rather than forcing READY, using private APIs or creating a duplicate version.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -1471,7 +1522,9 @@
         "live_at_tracker": "Real isolated MLflow tracking store verified",
         "evidence_at_tracker": "[CareFlow #139](https://github.com/ChandraLKaikala/Careflow360/pull/139) recovers a single earlier durable training run behind failed and killed attempts and rejects contradictory records. The protected bundle deployed the code; genuinely stuck UC registrations still depend on the artifact path."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C20",
@@ -1489,7 +1542,7 @@
         "tests/test_release_sequence_and_lifecycle.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Native alias readback and registration acknowledgement recovery remain unexecuted for this revision.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -1498,7 +1551,9 @@
         "live_at_tracker": "Real isolated alias lookups and ambiguous-error fixtures verified",
         "evidence_at_tracker": "[PR #131](https://github.com/ChandraLKaikala/Careflow360/pull/131) only treats an explicit missing alias for the exact name as bootstrap; ambiguous and access errors fail closed. Production Champion remained v19 READY."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C23",
@@ -1516,7 +1571,7 @@
         "tests/test_release_sequence_and_lifecycle.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "A current native Champion comparison and released-artifact readback are required; synthetic performance is not clinical evidence.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -1525,7 +1580,9 @@
         "live_at_tracker": "Prior isolated guard verified; exact future promotion pending",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/docs/MODEL_OPERATIONS.md) · Promotion requires at least +0.005 on macro-F1 or balanced accuracy without regression on the other, minimum class support and recall guard."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C29",
@@ -1545,7 +1602,7 @@
         "tests/test_comparison_cohort_integrity.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Run optional native experiments only after explicit authorization and available quota; retain the production model unless controlled evidence supports a change.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -1554,7 +1611,9 @@
         "live_at_tracker": "Offline paired benchmark verified; exact deployed notebook pending",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/src/notebooks/09_compare_free_edition_models.py) · Compares bounded CPU candidates on same encounter-keyed holdout; rejects ambiguous cohort/labels."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C30",
@@ -1562,7 +1621,7 @@
       "requirement": "Add controlled drift-triggered retraining after sufficient live observations.",
       "tracker_line": 81,
       "tracker_section": "Active audit",
-      "classification": "BLOCKED",
+      "classification": "BLOCKED — FUTURE OBSERVATION",
       "classification_scope": "Current source and existing local/generated evidence; no new live verification. A requirement is not automatically a defect.",
       "current_implementation": "Numeric and categorical monitors require sufficient recent/reference observations and prompt review. Automatic drift-triggered retraining is intentionally not implemented.",
       "source_paths": [
@@ -1575,8 +1634,8 @@
         "tests/test_monitoring_observation_contract.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
-      "blocker_and_next_action": "Representative same-lineage observations and an approved trigger/promotion policy are missing; collect them before adding automation. Current workspace access is disabled.",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
+      "blocker_and_next_action": "Representative same-lineage observed windows, independent performance labels and an approved retraining trigger/promotion policy are missing. Numeric/categorical input drift and prediction drift prompt review, not automatic fit. Inspect actual observations after approved access returns; do not invent representative values or force weekly training.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
         "merged_at_tracker": "Deferred",
@@ -1584,7 +1643,9 @@
         "live_at_tracker": "Deferred: insufficient representative live reference",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/docs/MODEL_OPERATIONS.md) · Monitoring has explicit minimum recent/reference support and only suggests review. Automatic retraining remains deferred."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C31",
@@ -1603,7 +1664,7 @@
         "tests/test_incremental_insert_contract.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Native multiple-batch scoring completeness and managed-resource cost remain unverified.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -1612,7 +1673,9 @@
         "live_at_tracker": "Prior bounded managed run verified",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/src/notebooks/04_train_triage_model.py#L682) · Bounded scoring continues on later invocations; a prior scoring-only run drained 6,497 remaining eligible revisions. · [Scoring-only run](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/runs/782239317982543)"
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C32",
@@ -1631,7 +1694,7 @@
         "tests/test_incremental_insert_contract.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Verify native anti-join backlog counts over retained history and a bounded multi-run drain.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -1640,7 +1703,9 @@
         "live_at_tracker": "Two-encounter offline fixture verified; managed fixture pending",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/src/notebooks/04_train_triage_model.py#L604) · Backlog derives from all eligible encounter keys, with historical and current coverage separate."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C33",
@@ -1659,7 +1724,7 @@
         "tests/test_model_source_revision.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Read managed table schemas and generated prediction rows after an approved native run.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -1668,7 +1733,9 @@
         "live_at_tracker": "Exact generated Spark and nullable readback fixture verified",
         "evidence_at_tracker": "[CareFlow #135](https://github.com/ChandraLKaikala/Careflow360/pull/135) records contributing intake event identity and combines source timestamps. Existing model digest and Champion v19 read back. New scoring output still awaits successful runtime."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C34",
@@ -1689,7 +1756,7 @@
         "tests/test_release_sequence_and_lifecycle.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Native historical and revised-vital reconciliation is required, including preserved older encounters.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -1698,7 +1765,9 @@
         "live_at_tracker": "Prior managed covered ten outputs; current revision pending",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/docs/END_TO_END_VERIFICATION.md) · Scheduled cohort counts and exact Bronze/Silver event identity plus historical/vital backlog evidence."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C35",
@@ -1717,7 +1786,7 @@
         "tests/test_release_sequence_and_lifecycle.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Read actual managed count/task-value evidence after a bounded revision drain.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -1726,7 +1795,9 @@
         "live_at_tracker": "Prior scoring drain verified; exact latest task-value readback pending",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/src/notebooks/04_train_triage_model.py#L806) · Persists exact remaining-eligible vital count in task values after bounded scoring."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C37",
@@ -1734,9 +1805,9 @@
       "requirement": "Independently evaluate model suitability for revised-vital inputs.",
       "tracker_line": 87,
       "tracker_section": "Active audit",
-      "classification": "BLOCKED",
+      "classification": "BLOCKED — FUTURE OBSERVATION",
       "classification_scope": "Current source and existing local/generated evidence; no new live verification. A requirement is not automatically a defect.",
-      "current_implementation": "Pair/export and evaluation tooling separates sensitivity from suitability; it requires independent post-vital outcome labels rather than reusing intake labels.",
+      "current_implementation": "Existing pair evaluator/export now adds exact same-lineage class support/recall, five-class macro-F1, supported-class balanced accuracy, ordinal errors, raw-confidence changes and complete timestamp/intake-event provenance checks. Optional complete training-patient evidence is checked against the existing MLflow cohort digest, zero patient overlap and post-cutoff inputs. Original intake score time cannot follow revision score time. No label or suitability evidence is fabricated.",
       "source_paths": [
         "scripts/evaluate_revised_vital_labels.py",
         "sql/export_synthetic_revision_pairs.sql",
@@ -1744,11 +1815,12 @@
       ],
       "regression_test_paths": [
         "tests/test_revised_vital_labels.py",
-        "tests/test_vital_pair_uniqueness.py"
+        "tests/test_vital_pair_uniqueness.py",
+        "tests/test_revised_vital_acceptance_metrics.py"
       ],
-      "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
-      "blocker_and_next_action": "Independent post-vital outcomes are absent. Acquire appropriate approved labels and predefine an evaluation before claiming revised-vital accuracy or clinical suitability.",
+      "test_execution_scope": "Final local full suite: 337 case executions / 328 distinct IDs, zero failures/errors/skips. Focused 39 cases / 36 subtests include 21 revised-label/evaluator cases and are a subset, not added. Sources are bound by completion_followup hashes in issue-reconciliation-validation.json; final exact-head CI is a separate publication receipt.",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
+      "blocker_and_next_action": "Obtain independently reviewed synthetic post-vital labels, a preregistered evaluation cohort and accepted criteria, plus authoritative exact-run training population/cutoff evidence. Missing labels emit NULL performance; missing training evidence remains NOT_VERIFIED. Actual revised-input suitability and native provenance are unverified.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
         "merged_at_tracker": "Yes",
@@ -1756,7 +1828,9 @@
         "live_at_tracker": "Fixture verified; independent post-vital labels pending",
         "evidence_at_tracker": "[Pairs exact synthetic revised-vital events and model lineage](https://github.com/ChandraLKaikala/Careflow360/pull/124). No accuracy metric is emitted without independent labels. Full local Spark export and 222 tests passed."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C38",
@@ -1777,7 +1851,7 @@
         "tests/test_shadow_probability_evidence.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Independent prospective calibration and native artifact verification are required; raw maximum probability must remain labeled as model confidence.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -1786,7 +1860,9 @@
         "live_at_tracker": "Read-only synthetic artifact replay verified",
         "evidence_at_tracker": "[Fixed-threshold confidence coverage](https://github.com/ChandraLKaikala/Careflow360/pull/122). Correct 455/600 overall and 177/181 at raw confidence ≥0.75 on newly generated held-out patients; clinical calibration is outside this evidence."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C40",
@@ -1806,7 +1882,7 @@
         "tests/test_vital_pair_uniqueness.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Verify native historical schema compatibility, late eligibility and retry-safe insert-only behavior before applying a writer migration.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -1815,7 +1891,9 @@
         "live_at_tracker": "Prior managed revision drain and lineage verified",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/src/notebooks/04_train_triage_model.py#L746) · Revision merge grain includes vital event ID, valid late Bronze eligible and bounded incremental processing."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C42",
@@ -1835,7 +1913,7 @@
         "tests/integration/check_model_monitoring.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Run current warehouse monitor queries with adequate same-lineage windows and verify output definitions.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -1844,7 +1922,9 @@
         "live_at_tracker": "Local Spark verified; live warehouse stopped",
         "evidence_at_tracker": "[Lineage-scoped categorical inputs](https://github.com/ChandraLKaikala/Careflow360/pull/118) adds arrival mode, arrival weekday and sex to existing numeric monitoring."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C43",
@@ -1864,7 +1944,7 @@
         "tests/integration/check_model_monitoring.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Current native prediction distribution and dashboard bindings require readback.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -1873,7 +1953,9 @@
         "live_at_tracker": "Prior Gold surfaces verified; exact current view pending",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/src/notebooks/04_train_triage_model.py#L858) · View tracks scored class distribution by date, version, arrival mode and sex."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C44",
@@ -1893,7 +1975,7 @@
         "tests/test_categorical_model_monitor.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Native same-version cohorts and current query results remain unverified.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -1902,7 +1984,9 @@
         "live_at_tracker": "Local Spark verified; live warehouse stopped",
         "evidence_at_tracker": "[Windowed category report](https://github.com/ChandraLKaikala/Careflow360/pull/118) separates model and training-run lineages."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C45",
@@ -1922,7 +2006,7 @@
         "tests/test_monitoring_observation_contract.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Read managed inputs and current population windows before asserting observed drift or quality rates.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -1931,7 +2015,9 @@
         "live_at_tracker": "Local Spark verified; live warehouse stopped",
         "evidence_at_tracker": "[Missing and population categories](https://github.com/ChandraLKaikala/Careflow360/pull/118); 101 observations exercised three inputs."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C46",
@@ -1951,7 +2037,7 @@
         "tests/test_release_sequence_and_lifecycle.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Verify retained MLflow metrics and native query grain; legacy unknown provenance cannot be reconstructed.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -1960,7 +2046,9 @@
         "live_at_tracker": "Historical v19 evaluation readback verified",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/docs/MODEL_OPERATIONS.md) · Version/run-keyed stored recall and retained MLflow patient-held-out evaluation evidence."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C48",
@@ -1978,7 +2066,7 @@
         "tests/test_release_sequence_and_lifecycle.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Native registry failure/fallback behavior and current health evidence require authorized access.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -1987,7 +2075,9 @@
         "live_at_tracker": "Local fixtures plus actual isolated UC lookup",
         "evidence_at_tracker": "[PR #131](https://github.com/ChandraLKaikala/Careflow360/pull/131) avoids contradictory bootstrap on an ambiguous Champion error. Production weekly execution stays under LIVE09."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C49",
@@ -1995,7 +2085,7 @@
       "requirement": "Compare persistence forecast against moving-average and weekday baselines; inspect latest SQL and validate alternatives on an untouched period.",
       "tracker_line": 96,
       "tracker_section": "Active audit",
-      "classification": "BLOCKED",
+      "classification": "BLOCKED — FUTURE OBSERVATION",
       "classification_scope": "Current source and existing local/generated evidence; no new live verification. A requirement is not automatically a defect.",
       "current_implementation": "Persistence, trailing mean and weekday methods compare identical origin/target/department pairs; the prospective window is fixed at 2026-12-14 inclusive to 2027-01-11 exclusive.",
       "source_paths": [
@@ -2009,7 +2099,7 @@
         "tests/integration/check_historical_census_backtest.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "The prospective window has not completed on 2026-12-14. Preserve preregistered dates and collect retained forecasts/actuals; evaluate after 2027-01-11 without selecting favorable dates.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2018,7 +2108,9 @@
         "live_at_tracker": "Exact SQL native Spark verified; future holdout outcomes pending",
         "evidence_at_tracker": "[Forecast issue guards #127](https://github.com/ChandraLKaikala/Careflow360/pull/127) and [holdout registration #129](https://github.com/ChandraLKaikala/Careflow360/pull/129). Six synthetic departments, December 14, 2026 to January 10, 2027 inclusive. Both alternatives are compared against persistence."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C50",
@@ -2038,7 +2130,7 @@
         "tests/test_forecast_arithmetic.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Verify native forecast/actual tables, origin identity, historical row retention and query results.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2047,7 +2139,9 @@
         "live_at_tracker": "Prior tables verified; more prospective targets pending",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/src/notebooks/03_create_views.py) · Stores per-department forecast errors, capacity and high-occupancy flag on exact target observations."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C51",
@@ -2066,7 +2160,7 @@
         "tests/test_occupancy_availability_contract.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Verify managed snapshot identity, repeat-write behavior and daily observation completeness.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2075,7 +2169,9 @@
         "live_at_tracker": "Prior snapshot readback and exact local Spark verified; exact job run blocked",
         "evidence_at_tracker": "[PR #127](https://github.com/ChandraLKaikala/Careflow360/pull/127) pins occupancy day to UTC, excludes duplicate input days and rejects issuance after the target day starts."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C52",
@@ -2083,7 +2179,7 @@
       "requirement": "Analyze forecast performance on high-occupancy days.",
       "tracker_line": 99,
       "tracker_section": "Active audit",
-      "classification": "BLOCKED",
+      "classification": "BLOCKED — FUTURE OBSERVATION",
       "classification_scope": "Current source and existing local/generated evidence; no new live verification. A requirement is not automatically a defect.",
       "current_implementation": "The preregistered report stratifies paired department errors at the existing 80 percent high-occupancy threshold.",
       "source_paths": [
@@ -2094,7 +2190,7 @@
         "tests/test_prospective_pair_integrity.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "The fixed prospective window and enough high-occupancy pairs are unavailable; report sparse/absent support after the completed window, without inventing performance.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2103,7 +2199,9 @@
         "live_at_tracker": "Support rules tested; prospective high-occupancy outcomes pending",
         "evidence_at_tracker": "[Preregistered holdout](https://github.com/ChandraLKaikala/Careflow360/pull/129) sets the 80% threshold before observing outcomes. Insufficient high-occupancy support remains visible."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C53",
@@ -2123,7 +2221,7 @@
         "tests/test_release_sequence_and_lifecycle.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Run generated multi-encounter and equal-time cases through native CDC/SCD2 before candidate acceptance.",
       "related_actual_findings": [
         "CF-008"
@@ -2134,7 +2232,9 @@
         "live_at_tracker": "Exact native Spark synthetic generator test",
         "evidence_at_tracker": "[CareFlow #141](https://github.com/ChandraLKaikala/Careflow360/pull/141) rejects wrong-order or mismatched-department transitions. Two clean cohorts (300 encounters, 661 events) passed, and one injected inconsistency was rejected. Exact managed run awaits quota."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C54",
@@ -2153,7 +2253,7 @@
         "tests/test_release_sequence_and_lifecycle.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Read native current-location and history outputs and reconcile simultaneous occupancy conflicts.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2162,7 +2262,9 @@
         "live_at_tracker": "Prior managed gate and offline SQL cases verified",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/src/notebooks/06_validate.py) · Bounded aggregate warns for legacy-only conflicts; any new-era patient sharing a bed fails."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C55",
@@ -2180,7 +2282,7 @@
         "tests/test_hospital_flow_boundaries.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Execute current query on retained generated history and report observation support; do not imply clinical LOS.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2189,7 +2291,9 @@
         "live_at_tracker": "Native Spark fixture and live warehouse query passed",
         "evidence_at_tracker": "Live bounded 14-day query returned 876 admissions and 493 valid completed stays. SQL statement 01f1f535-4f0c-15de-ad25-8ee585a500cb. The query excludes reversed durations and computes median and p90 over completed stays."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C56",
@@ -2207,7 +2311,7 @@
         "tests/test_hospital_flow_boundaries.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Validate current warehouse results and consumer labels; the synthetic source does not establish real patient waiting outcomes.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2216,7 +2320,9 @@
         "live_at_tracker": "Native Spark fixture and live warehouse query passed",
         "evidence_at_tracker": "Live bounded 14-day query measured admit-to-triage timing for 876 encounters. Exact query joins the original admission and bounds triage by admission/discharge. The current cohort produced one department bucket; cross-department correction is covered by the recorded fixtures."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C57",
@@ -2235,7 +2341,7 @@
         "tests/test_occupancy_horizons.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Run supported horizon evaluation with enough retained observations; do not label retrospective queries as deployed future multi-horizon forecasts.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2244,7 +2350,9 @@
         "live_at_tracker": "Local Spark and SQLite verified; live workspace pending",
         "evidence_at_tracker": "[PR #114](https://github.com/ChandraLKaikala/Careflow360/pull/114) · [Exact SQL](https://github.com/ChandraLKaikala/Careflow360/blob/dde806b/sql/evaluate_occupancy_horizons.sql) · Bounded 90-day read-only snapshot estimates at 1/3/7 days. Exact-department/date pairing preserves measured zero and leaves unavailable actuals/errors null. Scheduled writer remains next-day."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C59",
@@ -2252,21 +2360,22 @@
       "requirement": "Test policy-source citations and unsupported-question handling.",
       "tracker_line": 105,
       "tracker_section": "Active audit",
-      "classification": "BLOCKED",
+      "classification": "BLOCKED — ACCESS",
       "classification_scope": "Current source and existing local/generated evidence; no new live verification. A requirement is not automatically a defect.",
-      "current_implementation": "Genie source instructions and benchmark SQL require citations/grounding and unsupported-question handling; document chunking alone is not RAG.",
+      "current_implementation": "Hosted Genie instructions, policy identity and SQL citation fixtures exist. The existing runbook now specifies eight unexecuted supported/unsupported/ambiguous/conflicting/citation/injection/empty/unauthorized acceptance cases. No local answer-generation service exists to certify hosted behavior.",
       "source_paths": [
         "extensions/genie/careflow_space.json",
         "sql/genie_benchmarks.sql",
-        "src/notebooks/05_create_policy_docs.py"
+        "src/notebooks/05_create_policy_docs.py",
+        "docs/DASHBOARD_GENIE.md"
       ],
       "regression_test_paths": [
         "tests/test_genie_policy_grounding.py",
         "tests/test_policy_identity.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
-      "blocker_and_next_action": "The current live Genie answer/citation/abstention behavior is not accessible. Use authorized benchmark runs and retain actual answers before claiming runtime acceptance.",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
+      "blocker_and_next_action": "Restore the administrator-approved connection and approve bounded hosted Genie workload execution; retain actual responses, source/query identities and citation/claim comparisons for all eight cases. Contradictory-table fixtures require isolated-resource approval; do not change active policies to create evidence.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
         "merged_at_tracker": "[Policy grounding](https://github.com/ChandraLKaikala/Careflow360/blob/main/extensions/genie/careflow_space.json)",
@@ -2274,7 +2383,9 @@
         "live_at_tracker": "Two bounded live conversations completed; unsupported-question behavior pending",
         "evidence_at_tracker": "ICU census conversation 01f1f53671281141b7759b9a9f05002e returned 10 through its query attachment, matching independent warehouse SQL. Synthetic policy conversation 01f1f53677821e319ce62ec3c1eac1af used the intended policy source and identified the response as synthetic. Unsupported questions require independent evidence."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C61",
@@ -2282,7 +2393,7 @@
       "requirement": "Verify dashboard and App credential sharing, cache isolation and least-privilege access.",
       "tracker_line": 106,
       "tracker_section": "Active audit",
-      "classification": "BLOCKED",
+      "classification": "BLOCKED — ACCESS",
       "classification_scope": "Current source and existing local/generated evidence; no new live verification. A requirement is not automatically a defect.",
       "current_implementation": "Optional app validates resources before credentials, binds cache to configured identity and bounds aggregate SQL; dashboard source tests do not establish effective ACLs.",
       "source_paths": [
@@ -2297,7 +2408,7 @@
         "tests/test_app_result_integrity_batch2.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Read effective UC/dashboard/App permissions, embedded credentials and sharing through the approved connection when restored. Do not modify permissions or provision the optional app without approval.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2306,7 +2417,9 @@
         "live_at_tracker": "App mocked, live least-privilege proof pending",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/extensions/app/README.md) · Host validated before OAuth, consistent bounded Gold bindings and service-principal cache. Dashboard published; optional CareFlow App not provisioned for live grants audit."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C63",
@@ -2325,7 +2438,7 @@
         "tests/test_maintenance_contract.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Read actual table inventory/Delta metadata before approved maintenance; no maintenance ran here.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2334,7 +2447,9 @@
         "live_at_tracker": "Prior maintenance task succeeded; exact retention acceptance pending",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/src/notebooks/10_maintenance.py) · Includes 13 owned Delta tables including vital revision history; optional forecast histories separate."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C64",
@@ -2353,7 +2468,7 @@
         "tests/test_maintenance_landing_identity.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Native flow continuity/backlog/consumer retention evidence and explicit destructive-maintenance approval are still required.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2362,7 +2477,9 @@
         "live_at_tracker": "Exact native Spark fixture verified; exact job run blocked",
         "evidence_at_tracker": "[PR #128](https://github.com/ChandraLKaikala/Careflow360/pull/128) distinguishes nested landing files, ignores foreign paths and reblocks ambiguous or uncommitted receipts. Fixture checks verified 1→0→1 unsettled. [Bundle apply](https://github.com/ChandraLKaikala/Careflow360/actions/runs/48664138544)."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C67",
@@ -2384,7 +2501,7 @@
         "tests/test_audit_consumption_contracts.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Run approved native supported-layout acceptance and verify effective catalog/schema configuration; do not infer layout from top-level pipeline fields.",
       "related_actual_findings": [
         "CF-002",
@@ -2396,7 +2513,9 @@
         "live_at_tracker": "Split managed run verified; unified live pending",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/tests/test_end_to_end_contracts.py) · Split/unified table-name handling tested offline and deployed split layout verified."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C68",
@@ -2420,7 +2539,7 @@
         "tests/test_bounded_state_run_context.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Approved native candidate creation, state eviction/restart/late recovery, all-history parity, consumer rollback and quota evidence are required before cutover. No in-place checkpoint replacement is allowed.",
       "related_actual_findings": [
         "CF-008",
@@ -2437,7 +2556,9 @@
         "live_at_tracker": "Disposable replacement/ACL/SQL drift simulations passed; live migration pending",
         "evidence_at_tracker": "[CareFlow #136](https://github.com/ChandraLKaikala/Careflow360/pull/136) checks all 12 downstream dependencies again before persisting migration evidence. No checkpoints reset and no existing live bindings cut over. [PR #143](https://github.com/ChandraLKaikala/Careflow360/pull/143) was closed after its documentation correction merged in [#144](https://github.com/ChandraLKaikala/Careflow360/pull/144). The proposed watermark and clustering changes lacked checkpoint migration and valid table-specific keys."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C69",
@@ -2456,7 +2577,7 @@
         "tests/test_incremental_insert_contract.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Verify native retained-history drains across multiple runs with both encounters present.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2465,7 +2586,9 @@
         "live_at_tracker": "Two-encounter managed proof pending",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/tests/test_release_sequence_and_lifecycle.py) · Deferred past encounter survives newer encounter; separate coverage, two bounded drains verified offline."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C02",
@@ -2486,7 +2609,7 @@
         "tests/integration/check_bounded_lifecycle_reconciliation.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Native AUTO CDC/SCD2 and beyond-watermark recovery remain unexecuted against this revision.",
       "related_actual_findings": [
         "CF-008"
@@ -2497,7 +2620,9 @@
         "live_at_tracker": "Isolated managed replay verified",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/docs/REPLAY_RECOVERY.md) · Late and equal-time ADT replay preserved gap-free SCD2 transitions and excluded the future fixture."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C22",
@@ -2518,7 +2643,7 @@
         "tests/test_feature_source_provenance.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Read actual deployed notebook bytes and MLflow tags to verify native provenance for the selected release.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2527,7 +2652,9 @@
         "live_at_tracker": "Isolated cutoff/cohort verified",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/docs/MODEL_OPERATIONS.md) · Pre-fit release key, digest, time cutoff, feature order, code content digest and held-out cohort evidence."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C24",
@@ -2548,7 +2675,7 @@
         "tests/test_release_sequence_and_lifecycle.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Native released-artifact evaluation on the documented independent cohort is required for current model claims.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2557,7 +2684,9 @@
         "live_at_tracker": "Pinned v19 independent cohort verified",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/docs/MODEL_OPERATIONS.md) · Class recall/support, ordinal error and severe errors are recorded; stored agreement has separate report."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C25",
@@ -2577,7 +2706,7 @@
         "tests/test_shadow_probability_evidence.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Current pinned Champion and independently generated cohort evaluation require authorized readback; synthetic labels cannot establish clinical validity.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2586,7 +2715,9 @@
         "live_at_tracker": "Independent synthetic benchmark verified",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/docs/MODEL_OPERATIONS.md) · Independent v19 cases identify class-4 confusion among neighboring 3/5; reported 104/177 class 4 in first fixed-time cohort."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C26",
@@ -2606,7 +2737,7 @@
         "tests/test_temporal_confidence_coverage.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "No independent clinical calibration is available; current native artifact probabilities remain unverified.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2615,7 +2746,9 @@
         "live_at_tracker": "Independent probability shape and calibration diagnostics verified",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/docs/MODEL_OPERATIONS.md) · Multiclass Brier, raw maximum probability and confidence-bin agreement are reported with support."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C27",
@@ -2636,7 +2769,7 @@
         "tests/test_shadow_probability_evidence.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "NOT APPLICABLE TO LOCAL-ONLY CONTRACT",
+      "current_native_status": "NOT APPLICABLE — local/document contract only",
       "blocker_and_next_action": "No additional runtime is required for the local reproducibility contract; native Champion comparison and clinical generalization are separate unverified claims.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2645,7 +2778,9 @@
         "live_at_tracker": "Independent synthetic cohorts verified",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/scripts/evaluate_synthetic_triage.py) · Fixed-clock independently seeded multi-cohort generation with patient and encounter keys."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C39",
@@ -2666,7 +2801,7 @@
         "tests/test_feature_quality_by_version.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Verify managed schema evolution and legacy-null preservation before a writer migration.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2675,7 +2810,9 @@
         "live_at_tracker": "Prior additive migration and live readback verified",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/src/notebooks/04_train_triage_model.py) · Nullable added lineage fields preserve unknown historical versions/run IDs; monitor labels unknown legacy explicitly."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C70",
@@ -2697,7 +2834,7 @@
         "tests/integration/check_stream_checkpoint_compatibility.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Native managed-state execution and replay evidence remain required; do not reset the existing watermark checkpoint.",
       "related_actual_findings": [
         "CF-008"
@@ -2708,7 +2845,9 @@
         "live_at_tracker": "Prior isolated managed and local Spark verified",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/docs/REPLAY_RECOVERY.md) · Future-event check precedes watermark, rejects into diagnosis; Gold operational cutoff uses current time; late fixture retains valid events."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C12",
@@ -2727,7 +2866,7 @@
         "tests/test_hospital_flow_boundaries.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "NOT APPLICABLE TO LOCAL-ONLY CONTRACT",
+      "current_native_status": "NOT APPLICABLE — local/document contract only",
       "blocker_and_next_action": "Local fixture scope is separate from real clinical capacity or native performance evidence.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2736,7 +2875,9 @@
         "live_at_tracker": "Exact local seasonal and stress cases verified",
         "evidence_at_tracker": "[Summer/winter and constrained ED fixtures](https://github.com/ChandraLKaikala/Careflow360/pull/121) exercise the existing allocator with 434 summer and 1,134 winter encounters, 378 boarded under winter pressure and no unsafe bed borrowing. No production generator changes."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C09",
@@ -2756,7 +2897,7 @@
         "tests/test_maintenance_landing_identity.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Owner retention approval and native consumer/checkpoint evidence remain prerequisites to any deletion.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2765,7 +2906,9 @@
         "live_at_tracker": "Policy documented",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/docs/REPLAY_RECOVERY.md) · Retain landing, immutable manifests and history together for the active replay lifecycle. Only verified own staging is automatically cleaned."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C13",
@@ -2784,7 +2927,7 @@
         "tests/test_free_edition_ml_contracts.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Verify the installed supported native stack and artifact upload/reload in an approved isolated model namespace; no connection bypass is allowed.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2793,7 +2936,9 @@
         "live_at_tracker": "Isolated READY and alias verified",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/docs/MODEL_OPERATIONS.md) · Verified supported UC SDK route and exact artifact reload in an isolated registered model. · [Shadow run](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/runs/981167450168193)"
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C16",
@@ -2811,7 +2956,7 @@
         "tests/test_release_sequence_and_lifecycle.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Native incumbent artifact availability and failure recovery remain unverified.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2820,7 +2965,9 @@
         "live_at_tracker": "Isolated mismatch/fallback verified",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/docs/MODEL_OPERATIONS.md) · Fallback exact version and run ID, feature order and valid prediction/probability checks precede using incumbent. · [Training replay](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/runs/326634709232845)"
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C17",
@@ -2841,7 +2988,7 @@
         ".github/test_databricks_release_check.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Native installed/transitive dependency compatibility is not certified by source pins or the release guard; verify the actual managed environment.",
       "related_actual_findings": [
         "CF-014"
@@ -2852,7 +2999,9 @@
         "live_at_tracker": "Prior serverless training/scoring verified",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/resources/03_jobs.yml) · Pinned MLflow-skinny, SDK and scikit-learn matching exact registered artifact."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C21",
@@ -2872,7 +3021,7 @@
         "tests/test_shadow_probability_evidence.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Verify actual native serialization, registry artifact identity and reloaded probabilities.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2881,7 +3030,9 @@
         "live_at_tracker": "Isolated mismatch and exact reload verified",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/tests/test_release_sequence_and_lifecycle.py) · Exact artifact compares shape, class order/matrix, predicted labels, finite normalized probabilities."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C28",
@@ -2897,7 +3048,7 @@
       ],
       "regression_test_paths": [],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "NOT APPLICABLE TO LOCAL-ONLY CONTRACT",
+      "current_native_status": "NOT APPLICABLE — local/document contract only",
       "blocker_and_next_action": "Any future deletion requires owner approval and current consumer/rollback analysis; no native deletion was attempted.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2906,7 +3057,9 @@
         "live_at_tracker": "Policy documented",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/docs/MODEL_OPERATIONS.md) · Retain aliased/referenced artifacts; review abandoned runs after 90 days. No automatic model deletion."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C36",
@@ -2927,7 +3080,7 @@
         "tests/test_vital_alignment.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Verify current live labels and tables through read-only access; independent post-vital outcome evaluation remains absent.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2936,7 +3089,9 @@
         "live_at_tracker": "Prior live both histories verified",
         "evidence_at_tracker": "[Evidence](https://github.com/ChandraLKaikala/Careflow360/blob/fb891d7/docs/MODEL_OPERATIONS.md) · Separate intake and revised-vital history with explicit exploratory meaning and exact model provenance."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C47",
@@ -2957,7 +3112,7 @@
         "tests/test_app_count_labels.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Current published dashboard/rendered labels are not read back; update of the existing asset requires separate approval.",
       "related_actual_findings": [
         "CF-003"
@@ -2968,7 +3123,9 @@
         "live_at_tracker": "Draft exact with GitHub and published endpoint confirmed",
         "evidence_at_tracker": "Published dashboard separates synthetic agreement that includes training encounters from Champion v19 independent recall on 600 held-out synthetic encounters. [Dashboard](https://dbc-11dcf304-ed66.cloud.databricks.com/dashboardsv3/01f1d736e970117691b85864cd342c10/published). Live current Gold value reconciliation is tracked under LIVE13."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C15",
@@ -2986,7 +3143,7 @@
         "tests/test_free_edition_ml_contracts.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "Read current native registry identity and exact source before a model run; no source inference is treated as native proof.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -2995,7 +3152,9 @@
         "live_at_tracker": "Production and isolated read-only registry access verified",
         "evidence_at_tracker": "Existing and revised triage notebooks both use databricks-uc. [Exact updated registry setup](https://github.com/ChandraLKaikala/Careflow360/pull/131). The same resolver distinguished a genuinely missing isolated alias from a READY one. This URI configuration criterion is complete; new weekly promotion remains under LIVE09."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     },
     {
       "id": "C08",
@@ -3013,7 +3172,7 @@
         "tests/test_replay_evidence_validation.py"
       ],
       "test_execution_scope": "Existing tests are mapped to current files, not individually claimed as freshly executed by this mapping. Exact new executions are in issue-reconciliation-validation.json; retained prior runs keep their original source scope.",
-      "current_native_status": "BLOCKED — approved Databricks connector DISABLED_BY_ADMIN / NOT_AVAILABLE",
+      "current_native_status": "BLOCKED — ACCESS: approved connection directory remains DISABLED_BY_ADMIN / NOT_AVAILABLE; no native workload executed.",
       "blocker_and_next_action": "No existing workspace staging cleanup was executed. Verify real generated run receipts before any independently approved cleanup.",
       "related_actual_findings": [],
       "historical_tracker_evidence": {
@@ -3022,7 +3181,9 @@
         "live_at_tracker": "Isolated interrupted-run and real-filesystem replay verified",
         "evidence_at_tracker": "[PR #134](https://github.com/ChandraLKaikala/Careflow360/pull/134) validates finalized manifests and byte digests before cleanup. Both cleanup attempts preserved all 76 published events and the commit receipt in a disposable 150-patient rehearsal. No production cleanup invoked. Historical interrupted cleanup and exact deployed guard both verified; optional operational production cleanup not required for this capability check."
       },
-      "historical_claims_recertified": false
+      "historical_claims_recertified": false,
+      "latest_reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+      "deployment_status": "Current deployed bytes/resource state unverified; no deployment or resource changes in this follow-up."
     }
   ],
   "historical_annex": {
@@ -3071,7 +3232,8 @@
     "scope": "All 80 Care annotations are independently classified. They do not provide the complete original 80 requirement descriptions. Specific annotations are tied to source/tests within their stated scope; opaque annotations remain blocked. No historical runtime claim is upgraded. This namespace is distinct from current CF audit finding IDs.",
     "classification_counts": {
       "IMPLEMENTED — NATIVE VERIFICATION REQUIRED": 41,
-      "BLOCKED": 39
+      "BLOCKED — MISSING REQUIREMENT EVIDENCE": 34,
+      "BLOCKED — ACCESS": 5
     },
     "rows": [
       {
@@ -3103,7 +3265,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3114,7 +3276,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3147,7 +3309,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3158,7 +3320,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3169,7 +3331,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3180,7 +3342,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3191,7 +3353,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3312,7 +3474,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3323,7 +3485,7 @@
         "historical_classification": "Preservation",
         "historical_status": "ALREADY_RESOLVED",
         "historical_evidence_annotation": "Latest source and relevant maintenance/model regression guards retained. Synthetic evaluation scope preserved.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3334,7 +3496,7 @@
         "historical_classification": "Preservation",
         "historical_status": "ALREADY_RESOLVED",
         "historical_evidence_annotation": "Latest source and relevant maintenance/model regression guards retained. Synthetic evaluation scope preserved.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3356,7 +3518,7 @@
         "historical_classification": "Runtime verification",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "Needs separately observed UC candidate artifact/promotion/rollback or target-date occupancy evidence.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — ACCESS",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D07"
       },
@@ -3378,7 +3540,7 @@
         "historical_classification": "Runtime verification",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "Needs separately observed UC candidate artifact/promotion/rollback or target-date occupancy evidence.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — ACCESS",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D07"
       },
@@ -3389,7 +3551,7 @@
         "historical_classification": "Preservation",
         "historical_status": "ALREADY_RESOLVED",
         "historical_evidence_annotation": "Latest source and relevant maintenance/model regression guards retained. Synthetic evaluation scope preserved.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3400,7 +3562,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3455,7 +3617,7 @@
         "historical_classification": "Conditional risk",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "One production writer job and isolated manual path supported; no claim of protection against uncontrolled independent writers.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — ACCESS",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D10"
       },
@@ -3488,7 +3650,7 @@
         "historical_classification": "Preservation",
         "historical_status": "ALREADY_RESOLVED",
         "historical_evidence_annotation": "Latest source and relevant maintenance/model regression guards retained. Synthetic evaluation scope preserved.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3499,7 +3661,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3510,7 +3672,7 @@
         "historical_classification": "Preservation",
         "historical_status": "ALREADY_RESOLVED",
         "historical_evidence_annotation": "Latest source and relevant maintenance/model regression guards retained. Synthetic evaluation scope preserved.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3565,7 +3727,7 @@
         "historical_classification": "Preservation",
         "historical_status": "ALREADY_RESOLVED",
         "historical_evidence_annotation": "Latest source and relevant maintenance/model regression guards retained. Synthetic evaluation scope preserved.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3609,7 +3771,7 @@
         "historical_classification": "Preservation",
         "historical_status": "ALREADY_RESOLVED",
         "historical_evidence_annotation": "Latest source and relevant maintenance/model regression guards retained. Synthetic evaluation scope preserved.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3653,7 +3815,7 @@
         "historical_classification": "Preservation",
         "historical_status": "ALREADY_RESOLVED",
         "historical_evidence_annotation": "Latest source and relevant maintenance/model regression guards retained. Synthetic evaluation scope preserved.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3675,7 +3837,7 @@
         "historical_classification": "Runtime verification",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "Needs separately observed UC candidate artifact/promotion/rollback or target-date occupancy evidence.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — ACCESS",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D07"
       },
@@ -3697,7 +3859,7 @@
         "historical_classification": "Preservation",
         "historical_status": "ALREADY_RESOLVED",
         "historical_evidence_annotation": "Latest source and relevant maintenance/model regression guards retained. Synthetic evaluation scope preserved.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3730,7 +3892,7 @@
         "historical_classification": "Preservation",
         "historical_status": "ALREADY_RESOLVED",
         "historical_evidence_annotation": "Latest source and relevant maintenance/model regression guards retained. Synthetic evaluation scope preserved.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3741,7 +3903,7 @@
         "historical_classification": "Preservation",
         "historical_status": "ALREADY_RESOLVED",
         "historical_evidence_annotation": "Latest source and relevant maintenance/model regression guards retained. Synthetic evaluation scope preserved.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3752,7 +3914,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3763,7 +3925,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3774,7 +3936,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3785,7 +3947,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3796,7 +3958,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3807,7 +3969,7 @@
         "historical_classification": "Preservation",
         "historical_status": "ALREADY_RESOLVED",
         "historical_evidence_annotation": "Latest source and relevant maintenance/model regression guards retained. Synthetic evaluation scope preserved.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3818,7 +3980,7 @@
         "historical_classification": "Preservation",
         "historical_status": "ALREADY_RESOLVED",
         "historical_evidence_annotation": "Latest source and relevant maintenance/model regression guards retained. Synthetic evaluation scope preserved.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3862,7 +4024,7 @@
         "historical_classification": "Runtime verification",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "Care #171 read back installed auto-optimization contract and first attempt periodic success; native auto-retry failure recovery still unobserved.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — ACCESS",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D16"
       },
@@ -3895,7 +4057,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3906,7 +4068,7 @@
         "historical_classification": "Preservation",
         "historical_status": "ALREADY_RESOLVED",
         "historical_evidence_annotation": "Latest source and relevant maintenance/model regression guards retained. Synthetic evaluation scope preserved.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3917,7 +4079,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3928,7 +4090,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3939,7 +4101,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       },
@@ -3950,7 +4112,7 @@
         "historical_classification": "Open review",
         "historical_status": "PENDING",
         "historical_evidence_annotation": "No standalone evidence or final disposition recorded in this batch.",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — MISSING REQUIREMENT EVIDENCE",
         "historical_live_claim_recertified": false,
         "disposition_ref": "D02"
       }
@@ -4240,8 +4402,10 @@
     ],
     "classification_counts": {
       "IMPLEMENTED — NATIVE VERIFICATION REQUIRED": 55,
-      "BLOCKED": 10,
-      "FIXED AND VERIFIED": 3
+      "BLOCKED — UNSUPPORTED PLATFORM CAPABILITY": 1,
+      "FIXED AND VERIFIED": 3,
+      "BLOCKED — FUTURE OBSERVATION": 5,
+      "BLOCKED — ACCESS": 4
     },
     "rows": [
       {
@@ -4290,7 +4454,7 @@
         "ledger_line": 70,
         "historical_status": "PENDING",
         "mapped_requirement_id": "C06",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — UNSUPPORTED PLATFORM CAPABILITY",
         "historical_live_claim_recertified": false,
         "current_evidence_ref": "requirements:C06"
       },
@@ -4510,7 +4674,7 @@
         "ledger_line": 92,
         "historical_status": "PENDING",
         "mapped_requirement_id": "C30",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — FUTURE OBSERVATION",
         "historical_live_claim_recertified": false,
         "current_evidence_ref": "requirements:C30"
       },
@@ -4580,7 +4744,7 @@
         "ledger_line": 99,
         "historical_status": "PENDING",
         "mapped_requirement_id": "C37",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — FUTURE OBSERVATION",
         "historical_live_claim_recertified": false,
         "current_evidence_ref": "requirements:C37"
       },
@@ -4690,7 +4854,7 @@
         "ledger_line": 110,
         "historical_status": "PENDING",
         "mapped_requirement_id": "C49",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — FUTURE OBSERVATION",
         "historical_live_claim_recertified": false,
         "current_evidence_ref": "requirements:C49"
       },
@@ -4720,7 +4884,7 @@
         "ledger_line": 113,
         "historical_status": "PENDING",
         "mapped_requirement_id": "C52",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — FUTURE OBSERVATION",
         "historical_live_claim_recertified": false,
         "current_evidence_ref": "requirements:C52"
       },
@@ -4780,7 +4944,7 @@
         "ledger_line": 119,
         "historical_status": "MERGED",
         "mapped_requirement_id": "C59",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — ACCESS",
         "historical_live_claim_recertified": false,
         "current_evidence_ref": "requirements:C59"
       },
@@ -4790,7 +4954,7 @@
         "ledger_line": 120,
         "historical_status": "PENDING",
         "mapped_requirement_id": "C61",
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — ACCESS",
         "historical_live_claim_recertified": false,
         "current_evidence_ref": "requirements:C61"
       },
@@ -4937,7 +5101,7 @@
         "historical_status": "RUNTIME_VERIFIED",
         "requirement": "CareFlow end-to-end run on the current deployed revision",
         "mapped_requirement_id": null,
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — ACCESS",
         "source_paths": [
           "resources/03_jobs.yml"
         ],
@@ -4955,7 +5119,7 @@
         "historical_status": "RUNTIME_VERIFIED",
         "requirement": "Refresh CareFlow Workspace Git folder",
         "mapped_requirement_id": null,
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — ACCESS",
         "source_paths": [
           "docs/DATABRICKS_WORKSPACE_SYNC.md"
         ],
@@ -4971,7 +5135,7 @@
         "historical_status": "PENDING",
         "requirement": "Verify weekly CareFlow Champion promotion",
         "mapped_requirement_id": null,
-        "classification": "BLOCKED",
+        "classification": "BLOCKED — FUTURE OBSERVATION",
         "source_paths": [
           "src/notebooks/04_train_triage_model.py",
           "docs/MODEL_OPERATIONS.md"
@@ -4985,5 +5149,40 @@
       }
     ]
   },
-  "counting_rule": "61 current C rows, 80 historical_annex labels and 68 legacy_ledger Care records overlap and use different namespaces. Do not add them together or count each test/label as a confirmed defect."
+  "counting_rule": "61 current C rows, 80 historical_annex labels and 68 legacy_ledger Care records overlap and use different namespaces. Do not add them together or count each test/label as a confirmed defect.",
+  "completion_followup": {
+    "reviewed_main_commit": "5d0a5e8eba50b5b07dd99f0f52d9397d69993df2",
+    "branch": "completion/careflow-defined-acceptance",
+    "new_confirmed_findings": 0,
+    "finding_inventory": "16 confirmed / 15 direct corrections / CF-008 native migration outstanding; inventories overlap and are not additive defect counts",
+    "implementation_scope": [
+      "C06 operator recovery procedure and supported-capability limit",
+      "C37 existing evaluator/export completeness",
+      "C59 explicit unexecuted hosted-Genie acceptance matrix"
+    ],
+    "local_test_scope": "337 executions / 328 distinct test IDs; zero failed/error/skipped. Separate focused subset 39 cases / 36 subtests, not added.",
+    "source_binding": "Updated file_catalog hashes and completion_followup in issue-reconciliation-validation.json; exact published feature-head CI is recorded externally after publication.",
+    "native_calls": 0,
+    "historical_requirement_search": {
+      "issue_and_pr_bodies": 179,
+      "top_level_comments": 14,
+      "missing_original_descriptions": 34,
+      "source_urls": [
+        "https://api.github.com/repos/ChandraLKaikala/Careflow360/issues?state=all&per_page=50&page=1",
+        "https://api.github.com/repos/ChandraLKaikala/Careflow360/issues?state=all&per_page=50&page=2",
+        "https://api.github.com/repos/ChandraLKaikala/Careflow360/issues?state=all&per_page=50&page=3",
+        "https://api.github.com/repos/ChandraLKaikala/Careflow360/issues?state=all&per_page=50&page=4",
+        "https://api.github.com/repos/ChandraLKaikala/Careflow360/issues/comments?per_page=100&page=1"
+      ],
+      "artifact_sha256": {
+        "careflow-issues-1.json": "37c467520d2109c95b6b0f9b3aaf68e999bdca6ed72dd6953a3ceda1c979cbd2",
+        "careflow-issues-2.json": "cc84ef936367c4ae43d2dbe92f4b0e3494380d75ddc5ba36dc357f589ee7e326",
+        "careflow-issues-3.json": "bf9195cbe6787921963f94aed807fc1b5b7f8e6ffff8a7a93a0aa531984d7f83",
+        "careflow-issues-4.json": "d0e5605a150cd210175030b02ae7ed6f50974646a5402db720869fe8442b5f11",
+        "careflow-all-comments.json": "e8a36169a49278d638689c0d7bd9e47d7d7f2a20cdc2ec569a8028bf1942fb7c"
+      },
+      "result": "No standalone original definitions recovered. Group-range PR descriptions are insufficient to assign individual opaque IDs. The original annex is retained unchanged.",
+      "git_history_scope": "Commit metadata/current tracked source and available historical diffs were inspected. Full all-history content scan was not completed: sparse-clone promisor fetch required the environment CA and a broader traversal was stopped after yielding only the known reconciliation commit. No claim of exhaustive historical-content review."
+    }
+  }
 }
