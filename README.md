@@ -58,6 +58,8 @@ The seven tasks remain:
 
 The job allows one concurrent run. Scheduled generation chooses **50–150 patients**, records the resolved count, and reuses the original files and population on repair. Manual generation supports 50–2,000 patients and at most 50 batches. A committed replay is not regenerated under the same run ID. The [recovery guide](docs/REPLAY_RECOVERY.md) explains staging, lost acknowledgements and repair.
 
+A direct managed-pipeline update can drain multiple Auto Loader microbatches. Its file-per-microbatch setting does not impose a hard total recovery bound. The [accumulated-backlog procedure](docs/REPLAY_RECOVERY.md#accumulated-managed-pipeline-backlog-c06) requires a separately approved, supervised incremental attempt with checkpoint preservation and explicit reconciliation.
+
 Nine checkpoint-owned streaming tables prohibit full refresh. The legacy deduplication state can grow: a one-day event-time watermark with event-ID-only `dropDuplicates` does not prove bounded state. A separate bounded-state candidate requires an approved isolated migration; existing checkpoints must remain intact.
 
 The [state recovery runbook](docs/REPLAY_RECOVERY.md#opt-in-native-acceptance-and-persistent-lifecycle) includes receipt/consumer-route safeguards, generated eviction/replay/downstream fixtures, an opt-in existing-resource native acceptance runner, and a concrete persistent seven-task lifecycle with exact job/view inverses. The inactive proposal retains original Bronze ingestion, refreshes the isolated candidate through the existing presentation task, preserves consumer routes and original Bronze-vital model history, and disables the retained maintenance task so compaction cannot advance frozen legacy versions. Local checks pass; the active profile is unchanged. Native execution and cutover still require approved access, quota capacity, exact deployed-source evidence and consumer/rollback acceptance.
@@ -73,6 +75,8 @@ MLflow records the notebook source SHA-256 and pinned environment. Registration 
 Daily inference pins the approved numeric model version. Intake predictions are insert-only at `(patient_id, encounter_id)` grain and include eligible historical encounters no longer current in Patient 360. Vital-revision history is keyed by patient, encounter and vital event ID; conflicting event payloads stop that writer. The default task drains at most two batches of 4,000 rows for each scoring path, reports deferred work and prioritizes the current replay.
 
 The [model runbook](docs/MODEL_OPERATIONS.md) explains lineage, release recovery, numeric/categorical drift, prediction distributions, revised-vital sensitivity and prospective occupancy errors. Dashboard model agreement can include training observations; it differs from held-out MLflow evaluation.
+
+The existing paired revised-vital evaluator reports class support/recall, macro-F1, balanced accuracy, ordinal errors and raw-confidence changes only within their stated evidence scope. Optional training-population evidence checks patient/time separation against the exact recorded cohort digest. Independent later-vital labels and native provenance are still required; fixture metrics do not establish model suitability.
 
 ### Optional model comparison
 
