@@ -1,10 +1,32 @@
 # CareFlow360 final acceptance report
 
-**Current preflight follow-up:** canonical source `f28fe84a9344d54d930be2172602230e907b6d5e` and locally tested `6bc07de05d2a99005d94d6e96d60b3d81b61f627` share tree `74ee17e76c7d47b839b02cfe832ac236f477337e`. Branch `audit/2026-12-14-careflow-consumer-preflight` starts from reviewed artifact `c372fe524d5586b1c250b6b362699d9737542684` (remote equivalent `84217dd188cd6da2e0caee73a18e93daaa29abb2`). This narrow pass corrects **CF-012 (P2)**, stale consumer/inverse preparation, and **CF-013 (P1)**, effective pipeline read-path validation. [Current evidence](docs/audit/2026-12-14/preflight-validation.json) and [independent review](docs/audit/2026-12-14/independent-preflight-review.json) bind the exact changed source. **50 local cases and 198 subtests pass**; native calls are **0**. Current totals are **13 findings / 12 repository corrections / CF-008 active migration blocked**, with **P0 0 / P1 6 / P2 6 / P3 1**. Active resources, pipeline/model code, checkpoints and default legacy routing are unchanged. Prior lifecycle, Spark, model and CI evidence below retain their original source scope; final exact-tree CI is a separate publication receipt.
+**Current issue-reconciliation follow-up:** reviewed canonical `main` `bd70a9b6a6be7c6326bf6613d512e185041adca3` (local artifact `23eab12405d24e8f4d59a1b4ff7a2694de9c6e64`, identical tree `c984c6554da457c0b14bd0161a2d3cf2693f0e9c`) on `audit/2026-12-14-careflow-issue-reconciliation`. Corrected canonical source `d36aaf00bc9f3c939ed010a69cbaeca4c32e1fb7` and local source `dea388549396a1d79c4f054e6b1f0eb5debdd6be` share tree `dcf416f7b1352be118860ada6329b86a4fbc5f4e`. **CF-014, CF-015 and CF-016 (all P2) are corrected and verified within generated local scope.** The [current validation receipt](docs/audit/2026-12-14/issue-reconciliation-validation.json) binds source digests, before/after behavior and exact commands. Totals: **16 confirmed findings / 15 repository corrections / CF-008 active migration blocked; P0 0 / P1 6 / P2 9 / P3 1**. Current native calls: **0**. The [61 Care tracker requirements](docs/audit/2026-12-14/issue-requirements-reconciliation.json) are mapped individually and are not 61 new defects. Their current dispositions are 51 implemented with native verification required, seven explicitly blocked and three verified local/document contracts.
 
-Current artifact inventory: **235 tracked files, 37,097 physical lines, 19 source notebooks and 96 cells**. The ledger accounts for every current Git path and content hash (the CSV self-hash is bound externally), giving **100% file accounting**. Baseline review and subsequent source/document review remain distinct from structured evidence checks; this is not a claim of native execution or recertified historical assertions.
+The targeted runs pass **108 main case executions** (28 lifecycle, 37 release guard, 15 schedule report and 28 historical-requirement follow-up cases), with **124 recorded lifecycle subtests**; the independent seven-case rerun and 22 additional metadata probes are recorded separately. Exact resulting-head GitHub Actions remains a publication gate. The approved Databricks connector is disabled by the administrator; no alternate access was attempted. All schedules, active profile, core notebooks/model, pipelines, resource IDs, data and checkpoints remain unchanged. Earlier test/runtime numbers below retain their historical revision scope.
 
-## Current acceptance-gap disposition
+Current artifact inventory: **245 tracked files, 43,291 physical lines, 19 source notebooks and 96 cells**. The ledger accounts for every current Git path and content hash (the CSV self-hash is bound externally), giving **100% file accounting**. Baseline review and subsequent source/document review remain distinct from structured evidence checks; this is not a claim of native execution or recertified historical assertions.
+
+
+## Current acceptance classification
+
+| Item | Classification | Evidence and next action |
+| --- | --- | --- |
+| CF-014 complete job environment comparison | FIXED AND VERIFIED | 37 generated guard cases plus 13 independent probes; actual installed environment still needs native verification |
+| CF-015 original active lifecycle run and boundary freshness | FIXED AND VERIFIED | Exact baseline/current probes; 28 lifecycle cases and 124 subtests; native API response shape remains required |
+| CF-016 malformed schedule-object reporting | FIXED AND VERIFIED | 15 helper cases and nine independent probes; observed failures remain visible without inferring a schedule |
+| CF-008 bounded-state migration | IMPLEMENTED — NATIVE VERIFICATION REQUIRED | Legacy remains active; obtain approved isolated native parity, late recovery/restart, state/resource and consumer inverse evidence |
+| 61 tracker C requirements | Individually classified | 51 implemented/native-required, seven blocked and three local/document-only verified; see the exact row ledger |
+| Exact resulting-head complete CI | BLOCKED pending publication/check | Run required static-validation on the new PR revision and retain its exact SHA; no historical pass is substituted |
+| Current workspace and permission checks | BLOCKED | Approved connector is DISABLED_BY_ADMIN / NOT_AVAILABLE; restore the approved route through its administrator |
+| Live deployment, migration, consumer cutover | BLOCKED | Require current acceptance and explicit owner approval; no live apply was attempted |
+
+## Historical tracker reconciliation
+
+The same evidence file also accounts for all **80 Care annotations** in historical comment `7661225101` and all **68 Care-owned rows** of `docs/remediation-ledger.tsv`. The legacy ledger has 61 exact-ID overlaps with the current C requirements and seven separately traced rows. These sets are not additive. Historical `CF-xxx` labels use a separate `historical_annex` namespace and must not be confused with the current audit finding IDs.
+
+Of the 80 annotations, 41 map to implemented source with native acceptance outstanding. Thirty-four provide only an open-review or generic preservation note, without their original requirement description, location or reproduction in the available comment snapshots; they remain blocked on recovering that evidence. Five further annotations require native artifact/forecast/retry or conditional-writer evidence. Prior MERGED/RUNTIME_VERIFIED labels are preserved as historical assertions, not accepted as current proof. The 28-case focused follow-up found no additional reproducible source defect. Supply the original per-ID descriptions for the opaque entries so those exact requirements can be tested rather than guessed.
+
+## Prior preflight acceptance-gap disposition
 
 | Remaining acceptance item | Status | Evidence and next required action |
 | --- | --- | --- |
@@ -21,7 +43,7 @@ Current artifact inventory: **235 tracked files, 37,097 physical lines, 19 sourc
 | Native sharing, embedded credentials, Apps/Genie permissions and quotas | BLOCKED | Read-only workspace evidence is unavailable; no permission or credential change authorized |
 | Default schedule, seven tasks, source/model/checkpoint preservation | PASS | Twelve protected files are byte-identical to the reviewed parent; no native calls or resource mutation |
 
-This narrow review found and corrected two further reproducible repository defects; it therefore supersedes any earlier implication that this tooling had no remaining offline gaps. No additional reproducible defect was found in the corrected scope. The available offline guard work identified in this pass is complete, but exhaustive correctness, native migration and deployment acceptance are **not** established. **13 findings remain recorded: 12 corrected in repository source and CF-008 active migration blocked; P0 0 / P1 6 / P2 6 / P3 1.** Test reruns and historical phases are not added into a misleading current full-suite total.
+The preceding preflight pass corrected CF-012 and CF-013 and recorded **13 findings: 12 repository corrections and CF-008 active migration blocked; P0 0 / P1 6 / P2 6 / P3 1**. Its then-complete local scope did not establish native acceptance or absence of later-discovered defects. The issue-reconciliation findings and current totals above supersede that count. Test reruns and historical phases are not added into a current full-suite total.
 
 ## Prior core acceptance at c308ae94 (retained evidence)
 
@@ -45,7 +67,7 @@ This narrow review found and corrected two further reproducible repository defec
 | Current GitHub auto-deploy variables/environment policy | BLOCKED | Owner merges are recorded, but unobserved variables/effective environment and actual workspace effects are not inferred |
 | Prior native pilot counts | NOT APPLICABLE | Retained historical evidence, not current-source acceptance |
 
-At the preceding lifecycle source, the recorded totals were **11: 10 repository corrections and CF-008 active migration blocked**, with **P0 0 / P1 5 / P2 5 / P3 1**. That phase implemented the lifecycle route and closed the local model-replay gap; the current preflight findings and totals above supersede its acceptance-gap conclusion. Agent-introduced draft lifecycle guard issues were reproduced/fixed before final source commit and are recorded separately, not inflated into baseline counts. Earlier 276/341-execution and checkpoint/downstream results remain historical. Current native executions are **0**. Deployment readiness, migration readiness and complete native acceptance remain **BLOCKED**.
+At the preceding lifecycle source, the recorded totals were **11: 10 repository corrections and CF-008 active migration blocked**, with **P0 0 / P1 5 / P2 5 / P3 1**. That phase implemented the lifecycle route and closed the local model-replay gap; the current issue-reconciliation findings and totals above supersede its acceptance-gap conclusion. Agent-introduced draft lifecycle guard issues were reproduced/fixed before final source commit and are recorded separately, not inflated into baseline counts. Earlier 276/341-execution and checkpoint/downstream results remain historical. Current native executions are **0**. Deployment readiness, migration readiness and complete native acceptance remain **BLOCKED**.
 
 At prior source `990cc444`, a separate reviewer read all six changed source/test files (1,713 current lines), reran 14 focused cases plus 57 subtests, and checked five additional negative cases. All passed; all reviewed hashes match the source commit. [Independent receipt](docs/audit/2026-12-14/independent-bounded-state-review.json). Native execution was outside that review.
 

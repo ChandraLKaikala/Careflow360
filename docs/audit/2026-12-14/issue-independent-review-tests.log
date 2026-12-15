@@ -1,0 +1,12 @@
+test_active_original_context_accepts_current_and_legacy_api_status (test_bounded_state_run_context.BoundedRunContextTests.test_active_original_context_accepts_current_and_legacy_api_status) ... ok
+test_cancel_flag_on_running_metadata_cannot_authorize_refresh (test_bounded_state_run_context.BoundedRunContextTests.test_cancel_flag_on_running_metadata_cannot_authorize_refresh) ... ok
+test_closed_pending_missing_or_contradictory_states_reject_before_pipeline_reads (test_bounded_state_run_context.BoundedRunContextTests.test_closed_pending_missing_or_contradictory_states_reject_before_pipeline_reads) ... ok
+test_consistent_current_and_deprecated_statuses_are_accepted (test_bounded_state_run_context.BoundedRunContextTests.test_consistent_current_and_deprecated_statuses_are_accepted) ... ok
+test_contradictory_current_and_deprecated_statuses_fail_closed (test_bounded_state_run_context.BoundedRunContextTests.test_contradictory_current_and_deprecated_statuses_fail_closed) ... ok
+test_retries_repairs_and_unknown_attempt_evidence_are_rejected (test_bounded_state_run_context.BoundedRunContextTests.test_retries_repairs_and_unknown_attempt_evidence_are_rejected) ... ok
+test_run_context_is_rechecked_before_submission_and_success_evidence (test_bounded_state_run_context.BoundedRunContextTests.test_run_context_is_rechecked_before_submission_and_success_evidence) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 2.768s
+
+OK

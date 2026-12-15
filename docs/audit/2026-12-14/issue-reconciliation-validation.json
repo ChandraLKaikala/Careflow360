@@ -1,0 +1,504 @@
+{
+  "repository": "ChandraLKaikala/Careflow360",
+  "review_date": "2026-12-14",
+  "canonical_main_commit": "bd70a9b6a6be7c6326bf6613d512e185041adca3",
+  "local_base_commit": "23eab12405d24e8f4d59a1b4ff7a2694de9c6e64",
+  "equivalent_base_tree": "c984c6554da457c0b14bd0161a2d3cf2693f0e9c",
+  "branch": "audit/2026-12-14-careflow-issue-reconciliation",
+  "source_identity": {
+    ".github/databricks_release_check.py": {
+      "path": ".github/databricks_release_check.py",
+      "sha256": "dd0531d2bf2a871fea95f7aa88aaeda4dc7b9081f7d042495ef02394abbe98be",
+      "lines": 529
+    },
+    ".github/test_databricks_release_check.py": {
+      "path": ".github/test_databricks_release_check.py",
+      "sha256": "85cae84e9238a79f6fda1afd0b0edefeec24d398305daaff83ef790d802d3146",
+      "lines": 625
+    },
+    "scripts/bounded_state_lifecycle.py": {
+      "path": "scripts/bounded_state_lifecycle.py",
+      "sha256": "7c124a46a60c1e4ff2bfbb2dfe990ceadc68aea2ca447a0cdeb54d9069e19864",
+      "lines": 766
+    },
+    "tests/test_bounded_state_lifecycle.py": {
+      "path": "tests/test_bounded_state_lifecycle.py",
+      "sha256": "bd3038b795b7ea896c41f2b58eb41b3f6b7e5ed7aff82483089b9fae68b7d676",
+      "lines": 478
+    },
+    "tests/test_bounded_state_run_context.py": {
+      "path": "tests/test_bounded_state_run_context.py",
+      "sha256": "9bc9a505d760fa6b157e4cc913029f6f390c1959c9bee07eeb623219ce931ac9",
+      "lines": 196
+    },
+    "docs/DATABRICKS_CI_CD.md": {
+      "path": "docs/DATABRICKS_CI_CD.md",
+      "sha256": "9ee546dc1eeeccaf68b16b84e825cdfd50e7a60569cd18427d19da84d3bfb46a",
+      "lines": 266
+    },
+    "docs/REPLAY_RECOVERY.md": {
+      "path": "docs/REPLAY_RECOVERY.md",
+      "sha256": "3f9c816c8288ad1a1f95a518038484ffd5659c6c559bfde21dfd7dcf775b45af",
+      "lines": 249
+    },
+    ".github/databricks_schedule_status.py": {
+      "path": ".github/databricks_schedule_status.py",
+      "sha256": "c945cdc908876c8139ed0a4efb24f35c4bf765c1fea37adb9403396c278fa3aa",
+      "lines": 244
+    },
+    ".github/test_databricks_schedule_status.py": {
+      "path": ".github/test_databricks_schedule_status.py",
+      "sha256": "2ffb0de107cba0b18dc73c129df3b15b15588a9cf61198791681f8bc478a745e",
+      "lines": 189
+    }
+  },
+  "model_notebook_sha256": "59051d324200d5c5cc83bc3a2b9014c3378d1af97612e67415eb3b92a0c0c7fe",
+  "environment": {
+    "python": "3.12.16",
+    "implementation": "CPython",
+    "pytest": "9.0.3",
+    "execution": "Local generated metadata / offline static validation; no Spark or native execution in this narrow pass."
+  },
+  "new_findings": [
+    "CF-014",
+    "CF-015",
+    "CF-016"
+  ],
+  "new_named_test_methods": 11,
+  "notebook_cells_modified": 0,
+  "commands": [
+    {
+      "command": "../audit-venv/bin/python -m pytest -q tests/test_bounded_state_run_context.py --junitxml=../audit_evidence/care-run-context-before.xml > ../audit_evidence/care-run-context-before.log 2>&1",
+      "exit_code": 1,
+      "scope": "Expected baseline reproduction before implementation change",
+      "main_test_methods": 7,
+      "pytest_failure_records_including_subtests": 74,
+      "pytest_reported_pass_records": 4,
+      "note": "Seven testcase nodes contain failing assertions. These are repeated test/subtest failures, not 74 confirmed defects.",
+      "log_sha256": "12d7147f096df8a2629e4a378392ede4b08ac893eaf6243792b0d21fe8233944"
+    },
+    {
+      "command": "../audit-venv/bin/python -m pytest -q tests/test_bounded_state_run_context.py tests/test_bounded_state_lifecycle.py --junitxml=../audit_evidence/care-run-context-after.xml > ../audit_evidence/care-run-context-after.log 2>&1",
+      "exit_code": 0,
+      "passed_main_cases": 28,
+      "passed_subtests": 124,
+      "failed": 0,
+      "skipped": 0,
+      "log": "issue-run-context-tests.log",
+      "junit": "issue-run-context-tests.xml"
+    },
+    {
+      "command": "PYTHONPATH=.github /workspace/scratch/643f3d67d927/audit-venv/bin/python -m unittest discover -s .github -p test_databricks_release_check.py -v",
+      "cwd": "/workspace/scratch/643f3d67d927/Careflow360",
+      "exit_code": 0,
+      "passed": 37,
+      "failed": 0,
+      "skipped": 0,
+      "log": "/workspace/scratch/643f3d67d927/audit_evidence/ISSUE_ENVIRONMENT_GUARD_TESTS_Careflow360.log",
+      "log_sha256": "d2e2088f8c75698105dc3862645a55fae83030e1e88f1d4c2267df658d98e112"
+    },
+    {
+      "command": "../audit-venv/bin/python tests/static_validate.py > ../audit_evidence/ISSUE_CARE_STATIC_VALIDATION.log 2>&1",
+      "exit_code": 0,
+      "scope": "Python AST, notebook cells, YAML and replay source contracts",
+      "log": "issue-static-validation.log"
+    },
+    {
+      "command": "PYTHONPATH=.github /workspace/scratch/643f3d67d927/audit-venv/bin/python -m unittest discover -s .github -p test_databricks_schedule_status.py -v",
+      "cwd": "/workspace/scratch/643f3d67d927/Careflow360",
+      "exit_code": 0,
+      "passed": 15,
+      "failed": 0,
+      "skipped": 0,
+      "log": "ISSUE_SCHEDULE_TESTS_Careflow360.log",
+      "sha256": "13c6677e29bdbab4ea5ac39d13ea1a9076d4b061ba20fe5760510291fce998d4",
+      "repository_log": "issue-schedule-tests.log"
+    },
+    {
+      "command": "PYTHONPATH=tests ../audit-venv/bin/python -m unittest test_hospital_flow_boundaries test_release_sequence_and_lifecycle.WeeklyReleaseManifestTests test_release_sequence_and_lifecycle.ChampionLookupTests test_monitoring_observation_contract test_maintenance_contract -v > ../audit_evidence/ISSUE_CARE_ANNEX_LEGACY_TESTS.log 2>&1",
+      "exit_code": 0,
+      "cases": 28,
+      "passed": 28,
+      "failed": 0,
+      "skipped": 0,
+      "log": "issue-annex-legacy-tests.log",
+      "scope": "Targeted additional historical-annex/legacy-ledger requirements: actual SQLite hospital-flow query plus generated registry/alias/monitor/maintenance fixtures; no native execution or model fitting."
+    }
+  ],
+  "before_after_run_context": {
+    "baseline_local_commit": "23eab12405d24e8f4d59a1b4ff7a2694de9c6e64",
+    "baseline_canonical_main": "bd70a9b6a6be7c6326bf6613d512e185041adca3",
+    "baseline_module_sha256": "2f4c7d2a8e7993416fd793d6555358c6eb409837112b2d6d13791c4fd9b6b71d",
+    "current_module_sha256": "7c124a46a60c1e4ff2bfbb2dfe990ceadc68aea2ca447a0cdeb54d9069e19864",
+    "scope": "Exact baseline verify_run_context function executed with the same generated valid lifecycle settings/contract as current code; dependencies remain real and generated CLI snapshots make zero network requests. Other source/parity gates are unchanged.",
+    "probes": [
+      {
+        "scenario": "completed_run",
+        "before": "ACCEPTED",
+        "before_requested_history": false,
+        "after": "REJECTED",
+        "after_reason": "Unexpected or contradictory lifecycle run state",
+        "after_requested_history": true
+      },
+      {
+        "scenario": "repaired_run",
+        "before": "ACCEPTED",
+        "before_requested_history": false,
+        "after": "REJECTED",
+        "after_reason": "Only a verified original attempt may refresh the candidate; reconcile retries or repairs first",
+        "after_requested_history": true
+      },
+      {
+        "scenario": "retried_task",
+        "before": "ACCEPTED",
+        "before_requested_history": false,
+        "after": "REJECTED",
+        "after_reason": "Only a verified original attempt may refresh the candidate; reconcile retries or repairs first",
+        "after_requested_history": true
+      },
+      {
+        "scenario": "current_status_only_control",
+        "before": "REJECTED",
+        "before_reason": "This run did not complete the approved Bronze-only task",
+        "before_requested_history": false,
+        "after": "ACCEPTED",
+        "after_requested_history": true
+      },
+      {
+        "scenario": "legacy_active_control",
+        "before": "ACCEPTED",
+        "before_requested_history": false,
+        "after": "ACCEPTED",
+        "after_requested_history": true
+      }
+    ],
+    "native_calls": 0
+  },
+  "environment_guard": {
+    "finding_id": "CF-014",
+    "severity": "P2",
+    "root_cause": "Release entrypoint comparison checked the task environment key but omitted its declared specification.",
+    "before": "Generated changed dependency/runtime and missing/duplicate environment declarations passed all tested saved-plan/skip/readback paths.",
+    "after": "Complete environment specs and references must match; changed or ambiguous metadata denies verification.",
+    "current_configuration_scope": "Retail has an explicit active ML job environment; the other maintained guard copies have the same confirmed API defect, but their current jobs use notebook environments.",
+    "files": {
+      ".github/databricks_release_check.py": {
+        "sha256": "dd0531d2bf2a871fea95f7aa88aaeda4dc7b9081f7d042495ef02394abbe98be",
+        "lines": 529
+      },
+      ".github/test_databricks_release_check.py": {
+        "sha256": "85cae84e9238a79f6fda1afd0b0edefeec24d398305daaff83ef790d802d3146",
+        "lines": 625
+      },
+      "docs/DATABRICKS_CI_CD.md": {
+        "sha256": "6b823d3fc5b409f7a7fbf15808752e16483870ccd87965de79e974d79c07058f",
+        "lines": 264
+      }
+    },
+    "line_range": [
+      313,
+      362
+    ],
+    "regression_test_methods_added": 3,
+    "targeted_tests": {
+      "command": "PYTHONPATH=.github /workspace/scratch/643f3d67d927/audit-venv/bin/python -m unittest discover -s .github -p test_databricks_release_check.py -v",
+      "cwd": "/workspace/scratch/643f3d67d927/Careflow360",
+      "exit_code": 0,
+      "passed": 37,
+      "failed": 0,
+      "skipped": 0,
+      "log": "/workspace/scratch/643f3d67d927/audit_evidence/ISSUE_ENVIRONMENT_GUARD_TESTS_Careflow360.log",
+      "log_sha256": "d2e2088f8c75698105dc3862645a55fae83030e1e88f1d4c2267df658d98e112",
+      "repository_log": "issue-environment-guard-tests.log"
+    },
+    "native_status": "BLOCKED_DISABLED_BY_ADMIN",
+    "runtime_or_schedule_changes": false,
+    "recording_source_revision": "fc211dde3d0a95ba09e8a10f025196d377bf44fd",
+    "subsequent_change": "Guard/test bytes are unchanged; the shared CI guide later adds the CF-016 schedule-report paragraph. Final file hashes are in source_identity."
+  },
+  "independent_environment_review": {
+    "reviewer": "careflow_issue_reconciliation",
+    "independent_of_author": true,
+    "scope": "CF-014 helper and named regression diff; equivalent helper bytes verified in all three repositories",
+    "status": "PASS_WITH_NATIVE_SCOPE_EXCLUDED",
+    "probes": [
+      {
+        "probe": "dependency order",
+        "expected": "accept",
+        "result": "PASS"
+      },
+      {
+        "probe": "Java classpath order",
+        "expected": "deny",
+        "result": "PASS"
+      },
+      {
+        "probe": "unknown spec field change",
+        "expected": "deny",
+        "result": "PASS"
+      },
+      {
+        "probe": "legacy client alias",
+        "expected": "accept",
+        "result": "PASS"
+      },
+      {
+        "probe": "agreeing aliases",
+        "expected": "accept",
+        "result": "PASS"
+      },
+      {
+        "probe": "contradictory aliases",
+        "expected": "deny",
+        "result": "PASS"
+      },
+      {
+        "probe": "duplicate key",
+        "expected": "deny",
+        "result": "PASS"
+      },
+      {
+        "probe": "missing spec",
+        "expected": "deny",
+        "result": "PASS"
+      },
+      {
+        "probe": "unknown task reference",
+        "expected": "deny",
+        "result": "PASS"
+      },
+      {
+        "probe": "null declarations",
+        "expected": "deny",
+        "result": "PASS"
+      },
+      {
+        "probe": "invalid dependency shape",
+        "expected": "deny",
+        "result": "PASS"
+      },
+      {
+        "probe": "no job environment remains compatible",
+        "result": "PASS"
+      },
+      {
+        "probe": "omitted and empty dependencies",
+        "result": "PASS"
+      }
+    ],
+    "probe_count": 13,
+    "helper_identity": {
+      "Careflow360": {
+        "sha256": "be52a5ef695aca88fb5869bca68b1c45deb1f03f52e4d4002a95d72a991fa039",
+        "lines": [
+          313,
+          360
+        ]
+      },
+      "JohnSnowDatabricks": {
+        "sha256": "be52a5ef695aca88fb5869bca68b1c45deb1f03f52e4d4002a95d72a991fa039",
+        "lines": [
+          240,
+          287
+        ]
+      },
+      "retail-ai-free-edition": {
+        "sha256": "be52a5ef695aca88fb5869bca68b1c45deb1f03f52e4d4002a95d72a991fa039",
+        "lines": [
+          240,
+          287
+        ]
+      }
+    },
+    "source_sha256": "dd0531d2bf2a871fea95f7aa88aaeda4dc7b9081f7d042495ef02394abbe98be",
+    "test_sha256": "85cae84e9238a79f6fda1afd0b0edefeec24d398305daaff83ef790d802d3146",
+    "findings": [],
+    "limits": [
+      "Generated metadata checks do not attest installed runtime or base-environment file contents.",
+      "Dependency order equivalence is for the supported pinned pip requirement set; Java classpath order is preserved.",
+      "No workspace or connector calls were made."
+    ]
+  },
+  "logs_sha256": {
+    "issue-run-context-tests.log": "d831d50c1a7393c55d34310b099924f983733a21a0aaa4143f97d8c18b129a82",
+    "issue-run-context-tests.xml": "9cc1f3d224cb39ac7c7396ec632dc10bff5220403ed821d6418beffa3d537046",
+    "issue-environment-guard-tests.log": "d2e2088f8c75698105dc3862645a55fae83030e1e88f1d4c2267df658d98e112",
+    "issue-static-validation.log": "f0d85d8aed1233372f317b7381bf1f597d08e11bd1c885490a085b4217f1c6d0",
+    "issue-independent-review-tests.log": "ec46767b7a213ce1343046c7e36dacc0bd2fff26efbec0210ec8db25709e7885",
+    "issue-schedule-tests.log": "13c6677e29bdbab4ea5ac39d13ea1a9076d4b061ba20fe5760510291fce998d4",
+    "issue-annex-legacy-tests.log": "8b78b560e6280b353aa528e3ad7b966630062ae6b84530f3ac8279e45be4f8d0"
+  },
+  "requirements_reconciled": 61,
+  "full_regression_status": "NOT RUN AGAIN LOCALLY \u2014 exact resulting PR head CI must execute the required complete suite; avoid substituting older CI or duplicating expensive unchanged tests.",
+  "native_status": "BLOCKED \u2014 approved Databricks connection DISABLED_BY_ADMIN / NOT_AVAILABLE; no alternate authentication or connector used.",
+  "native_calls": 0,
+  "safety": {
+    "live_settings_changed": false,
+    "checkpoints_changed": false,
+    "data_deleted": false,
+    "model_source_changed": false,
+    "core_pipeline_changed": false,
+    "schedules_changed": false,
+    "job_task_count_changed": false
+  },
+  "limitations": [
+    "Jobs metadata snapshots are not a submission lock and cannot prevent an independently authorized operator manually invoking or repairing another task.",
+    "Explicit original attempt/status fields must be confirmed against native response shape; unknown or missing metadata fails closed.",
+    "The active legacy profile remains unchanged and CF-008 native parity/cutover is not completed.",
+    "Historical runtime and model reports retain their original source and dates."
+  ],
+  "corrected_canonical_source_commit": "d36aaf00bc9f3c939ed010a69cbaeca4c32e1fb7",
+  "corrected_local_source_commit": "dea388549396a1d79c4f054e6b1f0eb5debdd6be",
+  "corrected_source_tree": "dcf416f7b1352be118860ada6329b86a4fbc5f4e",
+  "independent_run_context_review": {
+    "reviewer": "root",
+    "independent_of_implementation_author": true,
+    "observed_at_utc": "2026-12-14T21:43:38.449040+00:00",
+    "repository": "Careflow360",
+    "scope": [
+      "CF-015 original active run and presentation task; current/legacy status agreement; attempts/repairs; immediately-before-submit and before-success rechecks"
+    ],
+    "status": "PASS_SCOPED_SOURCE_AND_GENERATED_REVIEW",
+    "source_sha256": {
+      "scripts/bounded_state_lifecycle.py": "7c124a46a60c1e4ff2bfbb2dfe990ceadc68aea2ca447a0cdeb54d9069e19864",
+      "tests/test_bounded_state_lifecycle.py": "bd3038b795b7ea896c41f2b58eb41b3f6b7e5ed7aff82483089b9fae68b7d676",
+      "tests/test_bounded_state_run_context.py": "9bc9a505d760fa6b157e4cc913029f6f390c1959c9bee07eeb623219ce931ac9"
+    },
+    "test": {
+      "command": "PYTHONPATH=scripts:tests /workspace/scratch/643f3d67d927/audit-venv/bin/python -m unittest test_bounded_state_run_context -v",
+      "exit_code": 0,
+      "cases": 7,
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0,
+      "log": "ISSUE_ROOT_CARE_RUN_CONTEXT_REVIEW.log",
+      "log_sha256": "ec46767b7a213ce1343046c7e36dacc0bd2fff26efbec0210ec8db25709e7885",
+      "repository_log": "issue-independent-review-tests.log"
+    },
+    "findings": [],
+    "native_calls": 0,
+    "limits": [
+      "No native Databricks execution, permission or live resource state verified.",
+      "Metadata guards do not provide a workspace-wide lock or certify an independently authorized operator action.",
+      "Exact resulting review commit still requires full PR CI."
+    ]
+  },
+  "requirement_classifications": {
+    "IMPLEMENTED \u2014 NATIVE VERIFICATION REQUIRED": 51,
+    "BLOCKED": 7,
+    "FIXED AND VERIFIED": 3
+  },
+  "previous_source_commit": "fc211dde3d0a95ba09e8a10f025196d377bf44fd",
+  "independent_schedule_review": {
+    "reviewer": "careflow_issue_reconciliation",
+    "independent_of_implementation_author": true,
+    "scope": "Four-line dictionary guard and new regression method inspected; direct independent generated probes only",
+    "status": "PASS",
+    "probes": [
+      {
+        "case": "null",
+        "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+      },
+      {
+        "case": "false",
+        "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+      },
+      {
+        "case": "zero",
+        "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+      },
+      {
+        "case": "string",
+        "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+      },
+      {
+        "case": "empty_list",
+        "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+      },
+      {
+        "case": "list",
+        "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+      },
+      {
+        "case": "tuple",
+        "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+      },
+      {
+        "case": "valid_failure_control",
+        "result": "PASS"
+      },
+      {
+        "case": "valid_pause_control",
+        "result": "PASS"
+      }
+    ],
+    "probe_count": 9,
+    "files": {
+      ".github/databricks_schedule_status.py": "c945cdc908876c8139ed0a4efb24f35c4bf765c1fea37adb9403396c278fa3aa",
+      ".github/test_databricks_schedule_status.py": "2ffb0de107cba0b18dc73c129df3b15b15588a9cf61198791681f8bc478a745e",
+      "docs/DATABRICKS_CI_CD.md": "9ee546dc1eeeccaf68b16b84e825cdfd50e7a60569cd18427d19da84d3bfb46a"
+    },
+    "native_calls": 0,
+    "limits": "No actual schedule or runtime success is attested; historical run evidence is preserved independently of unknown schedule metadata."
+  },
+  "schedule_guard": {
+    "id": "CF-016",
+    "severity": "P2",
+    "status": "FIXED AND VERIFIED",
+    "root_cause": "Schedule member values were validated, but the enclosing object was assumed to be a dictionary before get().",
+    "before": "Six generated null/scalar/list schedule payloads abort the operational report with AttributeError.",
+    "after": "Unknown enclosing shapes return SCHEDULE_NOT_EVALUATED; separately observed prior failures remain visible.",
+    "scope": "Read-only reporter metadata handling; no schedule or workload is modified.",
+    "test": {
+      "command": "PYTHONPATH=.github /workspace/scratch/643f3d67d927/audit-venv/bin/python -m unittest discover -s .github -p test_databricks_schedule_status.py -v",
+      "cwd": "/workspace/scratch/643f3d67d927/Careflow360",
+      "exit_code": 0,
+      "passed": 15,
+      "failed": 0,
+      "skipped": 0,
+      "log": "ISSUE_SCHEDULE_TESTS_Careflow360.log",
+      "sha256": "13c6677e29bdbab4ea5ac39d13ea1a9076d4b061ba20fe5760510291fce998d4",
+      "repository_log": "issue-schedule-tests.log"
+    },
+    "regressions_added": 1,
+    "files": {
+      ".github/databricks_schedule_status.py": {
+        "sha256": "c945cdc908876c8139ed0a4efb24f35c4bf765c1fea37adb9403396c278fa3aa",
+        "lines": 244
+      },
+      ".github/test_databricks_schedule_status.py": {
+        "sha256": "2ffb0de107cba0b18dc73c129df3b15b15588a9cf61198791681f8bc478a745e",
+        "lines": 189
+      },
+      "docs/DATABRICKS_CI_CD.md": {
+        "sha256": "9ee546dc1eeeccaf68b16b84e825cdfd50e7a60569cd18427d19da84d3bfb46a",
+        "lines": 266
+      }
+    },
+    "source_line_ranges": [
+      [
+        19,
+        24
+      ],
+      [
+        104,
+        107
+      ]
+    ],
+    "rollback": "Revert only the reporter commit if required; retain historical run evidence and investigate malformed metadata. No data, state or schedule rollback is involved.",
+    "native_verification": "Blocked: approved Databricks connection is administrator-disabled."
+  },
+  "targeted_case_executions": 108,
+  "additional_independent_rerun_cases": 7,
+  "independent_direct_metadata_probes": 22,
+  "historical_requirement_accounting": {
+    "current_C_rows": 61,
+    "annex_Care_annotations": 80,
+    "annex_missing_original_descriptions": 34,
+    "legacy_Care_owned_rows": 68,
+    "legacy_overlap_with_current_rows": 61,
+    "new_defects_from_historical_mapping": 0,
+    "counts_are_additive": false
+  },
+  "static_validation_source_commit": "d36aaf00bc9f3c939ed010a69cbaeca4c32e1fb7"
+}
