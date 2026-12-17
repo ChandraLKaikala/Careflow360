@@ -16,6 +16,8 @@ Versioned the live hospital operations Genie configuration, aligned its joins wi
 
 ## [Unreleased]
 
+- Validate Champion identity and all intake and vital prediction rows before batch publication. Reject malformed class or probability outputs without altering previous predictions.
+
 - Withhold disputed department census charts and distinguish pre-existing vital history, scored revisions and confirmed inserts.
 
 - Reject Bronze/Silver payload and provenance substitutions even when generated event IDs and counts still agree.
