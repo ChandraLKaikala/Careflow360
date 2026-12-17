@@ -16,6 +16,8 @@ Versioned the live hospital operations Genie configuration, aligned its joins wi
 
 ## [Unreleased]
 
+- Withhold disputed department census charts and distinguish pre-existing vital history, scored revisions and confirmed inserts.
+
 - Reject Bronze/Silver payload and provenance substitutions even when generated event IDs and counts still agree.
 
 - Guard optional synthetic complaint updates against duplicate keys appearing during inference and report confirmed updates separately from outstanding work.

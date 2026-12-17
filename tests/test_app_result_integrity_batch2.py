@@ -69,3 +69,36 @@ class AppIntegrityBatchTwo(TestCase):
             frame = pd.DataFrame({"event_hour": [pd.Timestamp("2026-01-01")],
                                   "source": [label], "count": [1]})
             self.assertIsNone(fn(frame, "source", "count"))
+
+    def test_admitted_patient_grain_must_hold_across_departments(self):
+        import sqlite3
+        settings = AppSettings.from_env(self.settings())
+        query = build_queries(settings).census.replace(settings.patient_360_table, "census")
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE census(patient_id, current_department, is_currently_admitted)")
+            db.executemany("INSERT INTO census VALUES (?, ?, ?)", [("p", "ICU", 1), ("q", "ICU", 1)])
+            self.assertEqual(db.execute(query).fetchall(), [("ICU", 2)])
+            for key, department, admitted in (("p", "ICU", 1), ("p", "Emergency", 1),
+                                              ("p", "ICU", 0), (" ", "ICU", 1), (None, "ICU", 1)):
+                with self.subTest(key=key, department=department, admitted=admitted):
+                    db.execute("INSERT INTO census VALUES (?, ?, ?)", (key, department, admitted))
+                    self.assertTrue(any(row[1] is None for row in db.execute(query)))
+                    db.execute("DELETE FROM census WHERE rowid > 2")
+
+    def test_cached_census_needs_verified_and_matching_kpis(self):
+        verify = extract("verified_census", pd=pd, valid_chart_counts=extract("valid_chart_counts", pd=pd))
+        latest = {"active_patients": 3, "ed_patients": 1, "icu_patients": 2}
+        data = pd.DataFrame({"department": ["Emergency", "ICU"], "patients": [1, 2]})
+        self.assertEqual(verify(data, latest).patients.tolist(), [1, 2])
+        self.assertEqual(verify(data.astype(str), {k: str(v) for k, v in latest.items()}).patients.tolist(), [1, 2])
+        empty = data.iloc[:0]
+        self.assertTrue(verify(empty, dict.fromkeys(latest, 0)).empty)
+        for frame, snapshot in ((empty, latest), (data, None), (data, {**latest, "icu_patients": 1}),
+                                (data, {**latest, "active_patients": True}),
+                                (data, {**latest, "icu_patients": "2.5"}),
+                                (data, {**latest, "icu_patients": "invalid"}),
+                                (data.assign(patients=[None, 2]), latest),
+                                (data.assign(department=["ICU", "ICU"]), latest),
+                                (data.assign(patients=[2, 1]), latest)):
+            with self.subTest(snapshot=snapshot):
+                self.assertIsNone(verify(frame, snapshot))

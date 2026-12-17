@@ -41,6 +41,8 @@ presentation or unified `gold_` table names.
 
 ## Dashboard behavior
 
+- The department chart checks each admitted patient against the full Patient 360 grain, including conflicting discharged rows. It withholds ambiguous counts or totals that disagree with the latest available active, ED or ICU snapshot. An empty chart is reported as zero only when all three corresponding KPI counts are zero. Refresh on a mismatch. Matching aggregate counts cannot prove a shared database snapshot across independently cached queries.
+
 - SQL results are aggregate-only and explicitly limited. Missing or invalid KPI
   counts display **Unavailable**. A measured zero displays **0**.
 - Charts are withheld when returned counts or timestamps are invalid; unknown counts are not converted to observed zeros.
