@@ -65,8 +65,11 @@ class FreeEditionAuditTests(unittest.TestCase):
             script.index("mlflow.register_model("),
             script.index("client.set_registered_model_alias("),
         )
-        self.assertIn(
-            'pipeline.predict(pdf[features]).astype(int)', script
+        # Converting raw labels first would silently turn a fractional class into a valid one.
+        self.assertNotIn("pipeline.predict(pdf[features]).astype(int)", script)
+        self.assertLess(
+            script.index("batch_outputs=(approved_pipeline.predict(pdf[features])"),
+            script.index('pdf["predicted_triage_acuity"] = predictions.astype(int)'),
         )
         self.assertNotIn("mlflow.pyfunc.load_model(", script)
         self.assertIn('*encounter_keys, "triage_acuity", *features)', script)

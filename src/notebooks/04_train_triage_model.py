@@ -611,18 +611,21 @@ def register_verified_candidate(run_id, X_test, pred, release_context=None, prob
         raise RuntimeError("Champion alias readback does not match verified candidate")
     return exact
 
-def verify_incumbent_inference(incumbent, cohort):
-    """Fail closed on an unreadable or incompatible model used for daily scoring."""
+def verify_incumbent_inference(incumbent, cohort, *, batch_outputs=None):
+    """Check the fallback probe or every output of an already scored batch."""
     import numpy as np
     if list(incumbent.feature_names_in_) != list(cohort.columns):
         raise RuntimeError("Incumbent model input schema differs from candidate cohort")
-    probe = cohort.head(16)
+    probe = cohort.head(16) if batch_outputs is None else cohort
     if probe.empty:
         raise RuntimeError("No rows available to verify incumbent inference")
     labels = np.asarray(incumbent.classes_)
-    probabilities = np.asarray(incumbent.predict_proba(probe), dtype=float)
-    predictions = np.asarray(incumbent.predict(probe))
-    if (labels.ndim != 1 or len(set(labels)) < 2 or len(set(labels)) != len(labels)
+    if batch_outputs is None:
+        batch_outputs = incumbent.predict(probe), incumbent.predict_proba(probe)
+    predictions = np.asarray(batch_outputs[0])
+    probabilities = np.asarray(batch_outputs[1], dtype=float)
+    if (labels.ndim != 1 or labels.dtype.kind not in "iuf" or predictions.dtype.kind not in "iuf"
+            or len(set(labels)) < 2 or len(set(labels)) != len(labels)
             or not set(labels).issubset({1, 2, 3, 4, 5})
             or probabilities.shape != (len(probe), len(labels))
             or predictions.shape != (len(probe),)
@@ -631,6 +634,7 @@ def verify_incumbent_inference(incumbent, cohort):
             or not np.allclose(probabilities.sum(axis=1), 1.0, rtol=0.0, atol=1e-8)
             or not np.array_equal(labels[probabilities.argmax(axis=1)], predictions)):
         raise RuntimeError("Incumbent model has incompatible classes or probability outputs")
+    return predictions, probabilities
 
 
 def release_candidate_or_keep_incumbent(champion_version, run_id, X_test, predictions, release_context=None, probabilities=None, classes=None):
@@ -657,6 +661,20 @@ def release_candidate_or_keep_incumbent(champion_version, run_id, X_test, predic
         return observed
 
 
+def load_approved_pipeline(champion):
+    """Pin scoring to a READY numbered version and its recorded source run."""
+    approved_version = str(champion.version)
+    approved_run_id = champion.run_id
+    if (champion.status != "READY" or not re.fullmatch(r"[1-9][0-9]*", approved_version)
+            or not isinstance(approved_run_id, str) or not approved_run_id.strip()
+            or approved_run_id != approved_run_id.strip()):
+        raise RuntimeError("Expected a READY Champion with a numeric version and originating MLflow run ID")
+    approved_pipeline = mlflow.sklearn.load_model(f"models:/{full_model_name}/{approved_version}")
+    if list(approved_pipeline.feature_names_in_) != features:
+        raise RuntimeError("Approved artifact does not match the daily inference feature contract")
+    return approved_pipeline, approved_version, approved_run_id
+
+
 client = MlflowClient()
 champion_version = find_champion_version(client, full_model_name)
 mode = widget("training_mode", "weekly")
@@ -666,13 +684,7 @@ if champion_version is None and mode == "inference":
     raise RuntimeError("Inference requires an existing Champion")
 if champion_version is None or mode == "force" or (mode == "weekly" and attempt_time.weekday() == 6):
     champion_version = train_candidate(champion_version)
-approved_version = str(champion_version.version)
-approved_run_id = champion_version.run_id
-if not approved_run_id:
-    raise RuntimeError("Champion is missing its originating MLflow run ID")
-approved_pipeline = mlflow.sklearn.load_model(f"models:/{full_model_name}/{approved_version}")
-if list(approved_pipeline.feature_names_in_) != features:
-    raise RuntimeError("Approved artifact does not match the daily inference feature contract")
+approved_pipeline, approved_version, approved_run_id = load_approved_pipeline(champion_version)
 
 # Batch scoring stores one prediction per *current encounter* — keyed by
 # (patient_id, encounter_id) — while the full append-only history is kept:
@@ -725,8 +737,12 @@ def remaining_intake_keys():
 
 def lineage_predictions(pdf, feature_schema):
     # Raw forest probabilities have not been calibrated on real clinical data.
-    pdf["raw_max_probability"] = approved_pipeline.predict_proba(pdf[features]).max(axis=1)
-    pdf["predicted_triage_acuity"] = approved_pipeline.predict(pdf[features]).astype(int)
+    predictions, probabilities = verify_incumbent_inference(
+        approved_pipeline, pdf[features],
+        batch_outputs=(approved_pipeline.predict(pdf[features]), approved_pipeline.predict_proba(pdf[features])),
+    )
+    pdf["raw_max_probability"] = probabilities.max(axis=1)
+    pdf["predicted_triage_acuity"] = predictions.astype(int)
     return (
         spark.createDataFrame(pdf, schema=feature_schema.add("raw_max_probability", "double")
                               .add("predicted_triage_acuity", "long"))

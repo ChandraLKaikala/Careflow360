@@ -678,3 +678,58 @@ class ClassReleaseGuardTests(unittest.TestCase):
         self.assertLess(candidate.index("class_support_ready(metrics)"), candidate.index("mlflow.sklearn.log_model"))
         self.assertLess(candidate.index("class_recall_nonregression(candidate_metrics, champion_metrics)"),
                         candidate.index("mlflow.sklearn.log_model"))
+
+
+class DailyInferenceBatchTests(unittest.TestCase):
+    def test_intake_and_vital_batches_check_every_row_before_spark_conversion(self):
+        from unittest.mock import Mock
+        import numpy as np
+
+        spark, model = Mock(), Mock()
+        model.feature_names_in_ = ["f"]
+        model.classes_ = np.array([3, 1, 2, 4, 5])
+        score = nodes_from_source(ML_PATH, {"verify_incumbent_inference", "lineage_predictions"}, {
+            "approved_pipeline": model, "features": ["f"], "spark": spark, "F": Mock(),
+            "approved_version": "19", "approved_run_id": "run", "scoring_job_run_id": "job",
+        })["lineage_predictions"]
+        frame = pd.DataFrame({"f": range(17)})
+        # A healthy 16-row probe cannot certify the last row in either scoring path.
+        for invalid, prediction in [
+            ([.2, .2, .2, .2, .3], 5), ([.9, .1, 0., 0., 0.], 1),
+            ([np.nan, .1, 0., 0., 0.], 3), ([1.1, -.1, 0., 0., 0.], 3),
+            ([.9, .1, 0., 0., 0.], 3.1), ([.9, .1, 0., 0., 0.], 6),
+        ]:
+            model.predict_proba.return_value = np.array([[.9, .1, 0., 0., 0.]] * 16 + [invalid])
+            model.predict.return_value = np.array([3] * 16 + [prediction])
+            with self.subTest(last=invalid, label=prediction), self.assertRaisesRegex(RuntimeError, "probability"):
+                score(frame.copy(), Mock())
+        spark.createDataFrame.assert_not_called()
+        model.reset_mock()
+        model.predict.return_value = np.array([3] * 17)
+        model.predict_proba.return_value = np.array([[.9, .1, 0., 0., 0.]] * 17)
+        score(frame, Mock())
+        model.predict.assert_called_once()
+        model.predict_proba.assert_called_once()
+        published = spark.createDataFrame.call_args.args[0]
+        self.assertEqual(published["raw_max_probability"].tolist(), [.9] * 17)
+        self.assertEqual(published["predicted_triage_acuity"].tolist(), [3] * 17)
+
+    def test_daily_inference_requires_ready_numeric_champion_before_artifact_load(self):
+        from unittest.mock import Mock
+        registry = Mock()
+        load = nodes_from_source(ML_PATH, {"load_approved_pipeline"}, {
+            "mlflow": registry, "full_model_name": "workspace.gold.model", "features": ["f"], "re": re,
+        })["load_approved_pipeline"]
+        ready = dict(version="19", run_id="training-run", status="READY")
+        for change in (dict(version="latest"), dict(version="0"), dict(status="PENDING_REGISTRATION"),
+                       dict(run_id=None), dict(run_id=" "), dict(run_id=" training-run")):
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                load(types.SimpleNamespace(**{**ready, **change}))
+        registry.sklearn.load_model.assert_not_called()
+        pipeline = registry.sklearn.load_model.return_value
+        pipeline.feature_names_in_ = ["f"]
+        self.assertEqual(load(types.SimpleNamespace(**ready)), (pipeline, "19", "training-run"))
+        registry.sklearn.load_model.assert_called_once_with("models:/workspace.gold.model/19")
+        pipeline.feature_names_in_ = ["other"]
+        with self.assertRaisesRegex(RuntimeError, "feature contract"):
+            load(types.SimpleNamespace(**ready))
