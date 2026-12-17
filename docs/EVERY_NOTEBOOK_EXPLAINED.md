@@ -56,7 +56,7 @@ Prepares six fabricated documents in stable two-sentence chunks. Identity checks
 
 ## Notebook 06 — Acceptance gates
 
-Checks required tables/views, valid grains, freshness, current encounter predictions and source-to-target run reconciliation. Both expected run ID and actual manifest patient count are required for scheduled acceptance. Quarantine, `event_rejections` and alerts must exist but may be empty. Event-ID and ADT lifecycle checks detect duplicate/conflicting identities and invalid ordering. New-era occupied-bed collisions fail; retained legacy-only conflicts are reported separately.
+Checks required tables/views, valid grains, freshness, current encounter predictions and source-to-target run reconciliation. Both expected run ID and actual manifest patient count are required for scheduled acceptance. Quarantine, `event_rejections` and alerts must exist but may be empty. Event-ID and ADT lifecycle checks detect duplicate identities and invalid ordering. Both layouts compare the original payload, source file and ingestion time in both directions between Bronze and Silver for each generated stream. Derived Silver columns are excluded. New-era occupied-bed collisions fail; retained legacy-only conflicts are reported separately.
 
 The notebook aggregates failures and raises an error. It does not repair data or certify the entire workspace security posture. Explicit backlog mode is for a known bounded historical drain, not a substitute for current-run coverage.
 

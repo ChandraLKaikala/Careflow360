@@ -378,12 +378,27 @@ def verify_stream_event_identity(bronze_table, silver_table, run_id):
             raise ValueError("Expected a three-part event table identifier")
         if not spark.catalog.tableExists(name):
             return [f"Event reconciliation cannot read {name}"]
+    # Both schema layouts expose these unmodified input columns. Compare them
+    # in the existing set differences, excluding Silver-only derived columns.
+    payload = {
+        "triage": ("arrival_mode, arrival_hour, arrival_day, age, sex, systolic_bp, diastolic_bp, "
+                   "heart_rate, respiratory_rate, temperature_c, spo2, gcs_total, pain_score, "
+                   "num_prior_visits, triage_acuity"),
+        "vitals": ("heart_rate, spo2, systolic_bp, diastolic_bp, temperature_c, respiratory_rate, "
+                   "fall_detected"),
+        "adt": "event_type, department, bed_id, operation",
+        "chief_complaints": "chief_complaint_raw",
+    }
+    stream = bronze_table.rsplit(".", 1)[1].removeprefix("bronze_")
+    if stream not in payload or silver_table.rsplit(".", 1)[1].removeprefix("silver_") != stream:
+        raise ValueError("Expected matching Bronze and Silver event streams")
+    columns = f"event_id, patient_id, encounter_id, event_ts, {payload[stream]}, source, _ingest_ts, _source_file"
     counts = spark.sql(f"""
         WITH b AS (
-            SELECT event_id, patient_id, encounter_id, event_ts
+            SELECT {columns}
             FROM {bronze_table} WHERE startswith(patient_id, :prefix)
         ), s AS (
-            SELECT event_id, patient_id, encounter_id, event_ts
+            SELECT {columns}
             FROM {silver_table} WHERE startswith(patient_id, :prefix)
         )
         SELECT
