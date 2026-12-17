@@ -80,7 +80,9 @@ Inspect 13 allowlisted owned tables on the configured weekly day. Validate physi
 
 ## Notebook 11 — Optional complaint classification
 
-Manually enrich up to 50 unclassified synthetic complaints using the supported `ai_classify` function. Resource identifiers and maximum work are bounded, and table existence prevents unrelated creation. Existing categories remain usable when this optional action is unavailable. It is not a clinical classifier and is not in the seven-task job.
+Manually enrich up to 50 unclassified synthetic complaints using the supported `ai_classify` function. Run once at a time outside notebook 03. The preflight rejects ambiguous complaint keys. A bounded result is collected once, and only approved labels enter a parameterized Delta merge. The merge source rechecks uniqueness after inference and the target condition preserves other writers' classifications. This is not an exclusive lock.
+
+The summary counts submitted rows that returned from inference (including invalid or null labels), confirmed updates from the Delta receipt, selected rows still unclassified at readback, and all remaining eligible unclassified rows. Blank complaints are ineligible. A competing update can reduce unresolved rows without increasing this invocation's update count. Missing receipts or inconsistent target evidence stop the run. Inspect the target before retrying because an update could have committed. Only counts are printed. Existing categories remain usable when this optional action is unavailable. It is not a clinical classifier and is not in the seven-task job.
 
 ## Assets and verification limits
 
