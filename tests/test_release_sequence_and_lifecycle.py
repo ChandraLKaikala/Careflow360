@@ -164,7 +164,7 @@ class ApprovedModelScoringTests(unittest.TestCase):
         registry.get_model_version.return_value = candidate
         registry.get_model_version_by_alias.return_value = candidate
         verified = mlflow.sklearn.load_model.return_value
-        fn = nodes_from_source(ML_PATH, {"register_verified_candidate"}, {
+        fn = nodes_from_source(ML_PATH, {"register_verified_candidate", "verify_incumbent_inference"}, {
             "client": registry, "mlflow": mlflow, "full_model_name": "cat.gold.demo",
         })["register_verified_candidate"]
         verified.predict.return_value = [2, 3]
@@ -172,7 +172,12 @@ class ApprovedModelScoringTests(unittest.TestCase):
             fn("abc", [0, 1], [1, 3])
         registry.set_registered_model_alias.assert_not_called()
         verified.predict.return_value = [1, 3]
-        self.assertIs(fn("abc", [0, 1], [1, 3]), candidate)
+        frame = pd.DataFrame({"f": [0, 1]})
+        verified.feature_names_in_ = ["f"]
+        verified.classes_ = [1, 2, 3, 4, 5]
+        probs = [[1., 0., 0., 0., 0.], [0., 0., 1., 0., 0.]]
+        verified.predict_proba.return_value = probs
+        self.assertIs(fn("abc", frame, [1, 3], probabilities=probs, classes=verified.classes_), candidate)
         registry.set_registered_model_alias.assert_called_once_with("cat.gold.demo", "Champion", "12")
         mlflow.sklearn.load_model.assert_called_with("models:/cat.gold.demo/12")
 
@@ -291,14 +296,89 @@ class WeeklyReleaseManifestTests(unittest.TestCase):
         tracking.artifacts.load_dict.assert_not_called()
         release.assert_not_called()
         last.data.tags["careflow_model_code_revision"] = "ab" * 32
+        last.data.tags["careflow_feature_schema"] = "f"
+        last.data.metrics = {"test_rows": 1.0}
         tracking.artifacts.load_dict.return_value={"rows":[{"f":2}],"predictions":[1],
-                                                   "probabilities":[[.8,.2]],"classes":[1,2]}
+                                                   "probabilities":[[.8,.2,0,0,0]],"classes":[1,2,3,4,5]}
         self.assertIs(resume(champion,latest),release.return_value)
         args=release.call_args.args
         self.assertEqual(args[1],"original")
         self.assertEqual(args[2].to_dict("records"),[{"f":2}])
         self.assertEqual(args[4]["careflow_training_manifest"],"prior")
         tracking.start_run.assert_called_once_with(run_id="original")
+
+    def test_registry_replay_rejects_incomplete_holdout_before_reopening_run(self):
+        from unittest.mock import MagicMock
+
+        registry, tracking, release = MagicMock(), MagicMock(), MagicMock()
+        context = {"careflow_release_key": "weekly-2026-12-13", "careflow_registered_model": "cat.gold.demo",
+                   "careflow_training_manifest": "ab" * 32, "careflow_model_code_revision": "cd" * 32,
+                   "careflow_feature_schema": "f"}
+        last = types.SimpleNamespace(info=types.SimpleNamespace(run_id="original", status="FINISHED"),
+            data=types.SimpleNamespace(tags={**context, "verification_artifact": "complete"},
+                                       metrics={"test_rows": 2.0}))
+        registry.search_runs.return_value = [last]
+        helpers = nodes_from_source(ML_PATH, {"resume_training_decision", "require_model_source_revision",
+                                             "verification_digest"}, {
+            "client": registry, "experiment": types.SimpleNamespace(experiment_id="1"),
+            "full_model_name": "cat.gold.demo", "mlflow": tracking, "features": ["f"], "pd": pd,
+            "release_candidate_or_keep_incumbent": release, "re": re,
+        })
+        resume = helpers["resume_training_decision"]
+        proof = {"rows": [{"f": 2}, {"f": 3}], "predictions": [1, 2],
+                 "probabilities": [[.8, .2, 0, 0, 0], [.2, .8, 0, 0, 0]], "classes": [1, 2, 3, 4, 5]}
+        truncated = {k: v[:1] for k, v in proof.items() if k != "classes"}
+        for change in ({"probabilities": None}, {"rows": [{"f": 2}, {"wrong": 3}]}, truncated,
+                       {"predictions": [1]}, {"classes": None}, {"probabilities": [[.8, .2], [.2, .8]]}):
+            tracking.artifacts.load_dict.return_value = {**proof, **change}
+            with self.subTest(change=change), self.assertRaisesRegex(RuntimeError, "holdout"):
+                resume(None, context)
+        tracking.start_run.assert_not_called()
+        release.assert_not_called()
+
+        # Newer receipts also bind values, even when the replay shape still agrees.
+        last.data.tags["verification_artifact"] = "complete-v2"
+        tracking.artifacts.load_dict.return_value = proof
+        with self.assertRaisesRegex(RuntimeError, "digest"):
+            resume(None, context)
+        digest = helpers["verification_digest"]
+        last.data.tags["verification_sha256"] = digest("original", context, proof)
+        tracking.artifacts.load_dict.return_value = {**proof, "rows": [{"f": 2}, {"f": 4}]}
+        with self.assertRaisesRegex(RuntimeError, "digest"):
+            resume(None, context)
+        tracking.artifacts.load_dict.return_value = proof
+        last.data.tags["careflow_model_code_revision"] = "ef" * 32
+        with self.assertRaisesRegex(RuntimeError, "digest"):
+            resume(None, context)
+        tracking.start_run.assert_not_called()
+        release.assert_not_called()
+        last.data.tags.update(context)
+        self.assertIs(resume(None, context), release.return_value)
+        tracking.start_run.assert_called_once_with(run_id="original")
+
+    def test_matching_but_invalid_model_outputs_cannot_move_alias(self):
+        from unittest.mock import Mock
+
+        registry, tracking = Mock(), Mock()
+        ready = types.SimpleNamespace(version="21", status="READY", run_id="candidate")
+        registry.get_model_version.return_value = tracking.register_model.return_value = ready
+        registry.get_model_version_by_alias.return_value = ready
+        model = tracking.sklearn.load_model.return_value
+        register = nodes_from_source(ML_PATH, {"register_verified_candidate", "verify_incumbent_inference"},
+            {"client": registry, "mlflow": tracking, "full_model_name": "cat.gold.demo"})["register_verified_candidate"]
+        frame = pd.DataFrame({"f": [2]})
+        labels = [1, 2, 3, 4, 5]
+        valid = [[.8, .2, 0, 0, 0]]
+        for columns, classes, values in ((["f"], labels, None), (["f"], labels, [[.8, .6, 0, 0, 0]]),
+                                          (["f"], labels, [[.2, .8, 0, 0, 0]]), (["wrong"], labels, valid),
+                                          (["f"], [1, 2], [[.8, .2]])):
+            model.feature_names_in_ = columns
+            model.classes_ = classes
+            model.predict.return_value = [1]
+            model.predict_proba.return_value = values
+            with self.subTest(columns=columns, values=values), self.assertRaises(RuntimeError):
+                register("candidate", frame, [1], probabilities=values, classes=classes)
+        registry.set_registered_model_alias.assert_not_called()
 
     def test_ambiguous_and_active_release_histories_never_refit(self):
         from unittest.mock import Mock
@@ -330,8 +410,15 @@ class WeeklyReleaseManifestTests(unittest.TestCase):
         registry.search_model_versions.return_value = [trained]
         registry.get_model_version.return_value = trained
         registry.get_model_version_by_alias.return_value = trained
-        tracking.sklearn.load_model.return_value.predict.return_value = [2]
-        methods = nodes_from_source(ML_PATH, {"find_registered_release", "register_verified_candidate"}, {
+        model = tracking.sklearn.load_model.return_value
+        model.feature_names_in_ = ["f"]
+        model.predict.return_value = [2]
+        model.classes_ = [1, 2, 3, 4, 5]
+        probs = [[0., 1., 0., 0., 0.]]
+        model.predict_proba.return_value = probs
+        frame = pd.DataFrame({"f": [0]})
+        methods = nodes_from_source(ML_PATH, {"find_registered_release", "register_verified_candidate",
+                                             "verify_incumbent_inference"}, {
             "client": registry, "mlflow": tracking, "full_model_name": "cat.gold.demo",
             "MlflowException": FakeMlflowException, "find_champion_version": lambda *_: registry.get_model_version_by_alias(),
         })
@@ -339,13 +426,13 @@ class WeeklyReleaseManifestTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "different originating training run"):
             release("unrelated", [0], [2], trained.tags.copy())
         registry.set_registered_model_alias.assert_not_called()
-        self.assertIs(release("original", [0], [2], trained.tags.copy()), trained)
+        self.assertIs(release("original", frame, [2], trained.tags.copy(), probs, model.classes_), trained)
         tracking.register_model.assert_not_called()
         registry.set_registered_model_alias.assert_not_called()
         registry.get_model_version_by_alias.return_value = types.SimpleNamespace(version="14", run_id="newer", status="READY")
         for stored in ({"careflow_evaluated_champion": "10:older"}, {}):
             with self.assertRaisesRegex(RuntimeError, "differs from the incumbent"):
-                release("original", [0], [2], {**trained.tags, **stored})
+                release("original", frame, [2], {**trained.tags, **stored}, probs, model.classes_)
         registry.set_registered_model_alias.assert_not_called()
 
         context = {**trained.tags, "careflow_training_manifest": "different"}
@@ -360,15 +447,15 @@ class WeeklyReleaseManifestTests(unittest.TestCase):
         registry.get_model_version.return_value=tracking.register_model.return_value=exact
         loaded=tracking.sklearn.load_model.return_value
         loaded.predict.return_value=[1]
-        loaded.classes_=[1,2]
-        loaded.predict_proba.return_value=[[0.6,0.4]]
+        loaded.classes_=[1,2,3,4,5]
+        loaded.predict_proba.return_value=[[0.6,0.4,0,0,0]]
         fn=nodes_from_source(ML_PATH, {"register_verified_candidate"},
             {"mlflow":tracking,"client":registry,"full_model_name":"cat.g.m"})["register_verified_candidate"]
         with self.assertRaisesRegex(RuntimeError,"probability"):
-            fn("r",[0],[1],probabilities=[[0.99,0.01]],classes=[1,2])
-        loaded.predict_proba.return_value = [0.99, 0.01]
+            fn("r",[0],[1],probabilities=[[0.99,0.01,0,0,0]],classes=loaded.classes_)
+        loaded.predict_proba.return_value = [0.99, 0.01, 0, 0, 0]
         with self.assertRaisesRegex(RuntimeError, "probability"):
-            fn("r", [0], [1], probabilities=[[0.99, 0.01]], classes=[1, 2])
+            fn("r", [0], [1], probabilities=[[0.99, 0.01, 0, 0, 0]], classes=loaded.classes_)
         registry.set_registered_model_alias.assert_not_called()
 
     def test_pending_candidate_cannot_move_alias_or_create_another_version(self):

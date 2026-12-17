@@ -57,7 +57,7 @@ def production_contract(model_source=None):
     model = {"numeric_pipe", "categorical_pipe", "preprocessor", "model", "pipeline"}
     helpers = {"beats_majority_baseline", "candidate_wins_same_holdout",
                "find_champion_version", "find_registered_release", "register_verified_candidate",
-               "training_release_manifest"}
+               "training_release_manifest", "verify_incumbent_inference"}
     selected = [
         node for node in tree.body
         if (isinstance(node, ast.FunctionDef) and node.name in helpers)

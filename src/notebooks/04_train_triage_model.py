@@ -284,6 +284,15 @@ def candidate_wins_same_holdout(candidate_metrics, champion_metrics):
     )
 
 
+def verification_digest(run_id, context, replay):
+    """Bind the canonical replay to this fit, including its reviewed notebook revision."""
+    import hashlib
+    import json
+    payload = [run_id, context["careflow_training_manifest"], context["careflow_model_code_revision"], replay]
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
 def resume_training_decision(champion_version, context):
     previous = client.search_runs(
         [experiment.experiment_id],
@@ -300,7 +309,7 @@ def resume_training_decision(champion_version, context):
                            "retained_champion_class_support", "retained_champion_class_recall"}
     durable = [attempt for attempt in previous
                if attempt.data.tags.get("release_decision") in completed_decisions
-               or attempt.data.tags.get("verification_artifact") == "complete"]
+               or "verification_artifact" in attempt.data.tags]
     if len(durable) > 1:
         raise RuntimeError("Multiple training runs have durable evidence for the same release")
     if durable:
@@ -309,15 +318,32 @@ def resume_training_decision(champion_version, context):
             if champion_version is None:
                 raise RuntimeError("Completed release exists but the expected Champion alias is missing")
             return champion_version
-        if last.data.tags.get("verification_artifact") == "complete":
-            # Restore the original verified cohort, even if new inputs have arrived.
-            original = {key: value for key,value in last.data.tags.items() if key.startswith("careflow_")}
-            require_model_source_revision(original.get("careflow_model_code_revision", ""))
-            replay = mlflow.artifacts.load_dict(f"runs:/{last.info.run_id}/release_verification.json")
-            with mlflow.start_run(run_id=last.info.run_id):
-                return release_candidate_or_keep_incumbent(
-                    champion_version,last.info.run_id,pd.DataFrame(replay["rows"],columns=features),
-                    replay["predictions"],original,replay["probabilities"],replay["classes"])
+        evidence = last.data.tags.get("verification_artifact")
+        if evidence not in ("complete", "complete-v2"):
+            raise RuntimeError("Invalid training verification artifact status")
+        # Restore the original verified cohort, even if new inputs have arrived.
+        original = {key: value for key,value in last.data.tags.items() if key.startswith("careflow_")}
+        require_model_source_revision(original.get("careflow_model_code_revision", ""))
+        replay = mlflow.artifacts.load_dict(f"runs:/{last.info.run_id}/release_verification.json")
+        # A partial fixture can agree perfectly on a subset of the original holdout.
+        # Validate the saved feature keys before pandas can silently pad or drop them.
+        n = last.data.metrics["test_rows"] if "test_rows" in last.data.metrics else None
+        if (not isinstance(replay, dict) or not isinstance(replay.get("rows"), list)
+                or type(n) not in (float, int) or not 1 <= n <= 4000 or len(replay["rows"]) != n
+                or original.get("careflow_feature_schema") != ",".join(features)
+                or any(not isinstance(row, dict) or set(row) != set(features) for row in replay["rows"])
+                or not isinstance(replay.get("classes"), list) or len(replay["classes"]) != 5
+                or not isinstance(replay.get("predictions"), list) or len(replay["predictions"]) != n
+                or not isinstance(replay.get("probabilities"), list) or len(replay["probabilities"]) != n
+                or any(not isinstance(row, list) or len(row) != 5 for row in replay["probabilities"])):
+            raise RuntimeError("Saved verification evidence differs from the original holdout contract")
+        if evidence == "complete-v2" or "verification_sha256" in last.data.tags:
+            if last.data.tags.get("verification_sha256") != verification_digest(last.info.run_id, original, replay):
+                raise RuntimeError("Saved verification digest differs from the original training run")
+        with mlflow.start_run(run_id=last.info.run_id):
+            return release_candidate_or_keep_incumbent(
+                champion_version,last.info.run_id,pd.DataFrame(replay["rows"],columns=features),
+                replay["predictions"],original,replay["probabilities"],replay["classes"])
     return None
 
 
@@ -471,10 +497,11 @@ def train_candidate(champion_version):
         run_id = run.info.run_id
 
         classes = pipeline.classes_.tolist()
-        mlflow.log_dict({"rows": json.loads(X_test.to_json(orient="records")),
-                         "predictions": pred.tolist(), "probabilities": probabilities.tolist(),
-                         "classes": classes}, "release_verification.json")
-        mlflow.set_tag("verification_artifact", "complete")
+        replay = {"rows": json.loads(X_test.to_json(orient="records", double_precision=15)),
+                  "predictions": pred.tolist(), "probabilities": probabilities.tolist(), "classes": classes}
+        digest = verification_digest(run_id, context, replay)
+        mlflow.log_dict(replay, "release_verification.json")
+        mlflow.set_tags({"verification_artifact": "complete-v2", "verification_sha256": digest})
         return release_candidate_or_keep_incumbent(champion_version, run_id, X_test, pred, context,
                                                    probabilities, classes)
 
@@ -580,16 +607,21 @@ def register_verified_candidate(run_id, X_test, pred, release_context=None, prob
             or exact.status != "READY" or exact.run_id != expected_run_id):
         raise RuntimeError("Registered artifact has unexpected readiness or run lineage")
     verified = mlflow.sklearn.load_model(f"models:/{full_model_name}/{registered.version}")
-    if list(verified.predict(X_test)) != list(pred):
+    observed_predictions = verified.predict(X_test)
+    if list(observed_predictions) != list(pred):
         raise RuntimeError("Registered candidate predictions differ from the validated artifact")
-    if probabilities is not None:
-        actual = np.asarray(verified.predict_proba(X_test), dtype=float)
-        expected = np.asarray(probabilities, dtype=float)
-        if (list(verified.classes_) != list(classes) or actual.shape != expected.shape
-                or actual.shape != (len(X_test), len(classes))
-                or not np.isfinite(actual).all()
-                or not np.allclose(actual, expected, rtol=1e-9, atol=1e-12)):
-            raise RuntimeError("Registered candidate probability outputs differ")
+    if probabilities is None or classes is None or len(classes) != 5:
+        raise RuntimeError("Registered candidate requires five-class probability evidence")
+    actual = np.asarray(verified.predict_proba(X_test), dtype=float)
+    expected = np.asarray(probabilities, dtype=float)
+    if (list(verified.classes_) != list(classes) or actual.shape != expected.shape
+            or actual.shape != (len(X_test), len(classes))
+            or not np.isfinite(actual).all()
+            or not np.allclose(actual, expected, rtol=1e-9, atol=1e-12)):
+        raise RuntimeError("Registered candidate probability outputs differ")
+    # Agreement alone cannot certify two identically malformed outputs. Require
+    # the same feature order and per-row checks as the daily scorer before aliasing.
+    verify_incumbent_inference(verified, X_test, batch_outputs=(observed_predictions, actual))
     if release_context:
         observed = find_champion_version(client, full_model_name)
         if observed is not None and observed.status != "READY":
