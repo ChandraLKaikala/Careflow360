@@ -16,6 +16,8 @@ Versioned the live hospital operations Genie configuration, aligned its joins wi
 
 ## [Unreleased]
 
+- Guard optional synthetic complaint updates against duplicate keys appearing during inference and report confirmed updates separately from outstanding work.
+
 - Reconcile matching MLflow training attempts before refitting or resuming registration.
 
 - Retain source intake event IDs and distinguish event time from input ingestion time for new intake and revised-vital predictions.
