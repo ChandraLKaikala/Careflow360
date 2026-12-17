@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Record the verified triage model version before the promotion decision. Recover interrupted promotion tags only against the same READY Champion and saved verification cohort. Treat identical or empty patient cohort digests as unknown split evidence.
+
 - Require format 4 bounded-state verification receipts with distinct eligible ADT counts and full CDC sequence intervals. Regenerate both verification receipts before preparing a migration. Existing pipeline and checkpoint settings are unchanged.
 - Assign patients consistently across new triage fits and record the incumbent partition evidence. Existing promotion gates and previously saved replay artifacts remain in use.
 - Reconcile event-keyed vital history after scoring. Investigate conflicting writes before retrying and preserve prior commits.

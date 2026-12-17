@@ -324,12 +324,30 @@ def resume_training_decision(champion_version, context):
                            "retained_champion_class_support", "retained_champion_class_recall"}
     durable = [attempt for attempt in previous
                if attempt.data.tags.get("release_decision") in completed_decisions
+               or "registered_model_version" in attempt.data.tags
                or "verification_artifact" in attempt.data.tags]
     if len(durable) > 1:
         raise RuntimeError("Multiple training runs have durable evidence for the same release")
     if durable:
         last = durable[0]
-        if last.data.tags.get("release_decision") in completed_decisions:
+        decision = last.data.tags.get("release_decision")
+        recorded = last.data.tags.get("registered_model_version")
+        repair_version = None
+        if decision == "promoted" or "registered_model_version" in last.data.tags:
+            # Both old and new tag orders can be interrupted. A completed release
+            # must respect a subsequent operator rollback or newer promotion.
+            if decision in completed_decisions and decision != "promoted":
+                raise RuntimeError("Rejected candidate has contradictory promotion evidence")
+            if "registered_model_version" in last.data.tags and (
+                    not isinstance(recorded, str) or not re.fullmatch(r"[1-9][0-9]*", recorded)):
+                raise RuntimeError("Invalid registered model version in promotion receipt")
+            if not (decision == "promoted" and recorded and last.info.status == "FINISHED"):
+                if (champion_version is None or champion_version.status != "READY"
+                        or champion_version.run_id != last.info.run_id
+                        or (recorded and recorded != str(champion_version.version))):
+                    raise RuntimeError("Interrupted promotion does not match the current Champion")
+                repair_version = str(champion_version.version)
+        if decision in completed_decisions and repair_version is None:
             if champion_version is None:
                 raise RuntimeError("Completed release exists but the expected Champion alias is missing")
             return champion_version
@@ -355,6 +373,16 @@ def resume_training_decision(champion_version, context):
         if evidence == "complete-v2" or "verification_sha256" in last.data.tags:
             if last.data.tags.get("verification_sha256") != verification_digest(last.info.run_id, original, replay):
                 raise RuntimeError("Saved verification digest differs from the original training run")
+        if repair_version is not None:
+            # Verify the original UC artifact without registering or moving an alias.
+            exact = register_verified_candidate(
+                last.info.run_id, pd.DataFrame(replay["rows"], columns=features),
+                replay["predictions"], original, replay["probabilities"], replay["classes"],
+                verify_only_version=repair_version)
+            with mlflow.start_run(run_id=last.info.run_id):
+                mlflow.set_tag("registered_model_version", repair_version)
+                mlflow.set_tag("release_decision", "promoted")
+            return exact
         with mlflow.start_run(run_id=last.info.run_id):
             return release_candidate_or_keep_incumbent(
                 champion_version,last.info.run_id,pd.DataFrame(replay["rows"],columns=features),
@@ -369,6 +397,7 @@ def patient_cohort_digest(groups):
 
 def incumbent_partition_evidence(champion, registry):
     """Record a matching split policy only for a bound, completed training run."""
+    import hashlib
     if champion is None:
         return "NO_INCUMBENT"
     tags = champion.tags or {}
@@ -387,6 +416,9 @@ def incumbent_partition_evidence(champion, registry):
     for field in ("careflow_training_manifest", "careflow_train_cohort", "careflow_test_cohort"):
         if not isinstance(tags.get(field), str) or not re.fullmatch(r"[a-f0-9]{64}", tags[field]):
             return "UNKNOWN"
+    cohorts = {tags["careflow_train_cohort"], tags["careflow_test_cohort"]}
+    if len(cohorts) != 2 or hashlib.sha256(b"[]").hexdigest() in cohorts:
+        return "UNKNOWN"
     keys = ("careflow_training_manifest", "careflow_patient_partition", "careflow_model_code_revision",
             "careflow_registered_model", "careflow_train_cohort", "careflow_test_cohort")
     if any(tags[key] != run.data.tags.get(key) for key in keys):
@@ -631,9 +663,12 @@ def find_registered_release(release_context):
     return matches[0] if matches else None
 
 
-def register_verified_candidate(run_id, X_test, pred, release_context=None, probabilities=None, classes=None):
+def register_verified_candidate(run_id, X_test, pred, release_context=None, probabilities=None, classes=None,
+                                *, verify_only_version=None):
     import numpy as np
     registered = find_registered_release(release_context) if release_context else None
+    if verify_only_version is not None and (registered is None or str(registered.version) != verify_only_version):
+        raise RuntimeError("Interrupted promotion has no matching registered release")
     if registered is None:
         kwargs = {"tags": release_context} if release_context else {}
         try:
@@ -679,6 +714,8 @@ def register_verified_candidate(run_id, X_test, pred, release_context=None, prob
             raise RuntimeError("Current Champion is not READY")
         if observed is not None and (observed.version, observed.run_id) == (exact.version, exact.run_id):
             return exact
+        if verify_only_version is not None:
+            raise RuntimeError("Champion changed during promotion receipt recovery")
         incumbent_identity = f"{observed.version}:{observed.run_id}" if observed else "no-champion"
         if release_context.get("careflow_evaluated_champion") != incumbent_identity:
             raise RuntimeError("Champion differs from the incumbent used for candidate evaluation")
@@ -724,8 +761,8 @@ def release_candidate_or_keep_incumbent(champion_version, run_id, X_test, predic
     try:
         if release_context:
             candidate = register_verified_candidate(run_id, X_test, predictions, release_context, probabilities, classes)
-            mlflow.set_tag("release_decision","promoted")
-            mlflow.set_tag("registered_model_version",str(candidate.version))
+            mlflow.set_tag("registered_model_version", str(candidate.version))
+            mlflow.set_tag("release_decision", "promoted")
             return candidate
         return register_verified_candidate(run_id, X_test, predictions)
     except (MlflowException, RuntimeError) as error:
