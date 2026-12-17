@@ -228,6 +228,40 @@ def event_identity_query(table, fields):
     """
 
 
+def cdc_integrity_query(adt, history):
+    """Reconstruct full v2 sequence keys, including equal-time transitions."""
+    for table in (adt, history):
+        parts = table.split(".")
+        if len(parts) not in (1, 3):
+            raise ValueError("Invalid ADT or location history table")
+        for part in parts:
+            identifier(part)
+    return f"""
+        WITH eligible AS (
+          SELECT patient_id, encounter_id, event_id,
+                 named_struct('event_ts', event_ts, 'adt_precedence',
+                     CASE event_type WHEN 'A01_ADMIT' THEN 1 WHEN 'A02_TRANSFER' THEN 2
+                                     WHEN 'A03_DISCHARGE' THEN 3 END,
+                     'event_id', event_id) AS start_key
+          FROM {adt}
+          WHERE event_type IN ('A01_ADMIT','A02_TRANSFER','A03_DISCHARGE')
+            AND event_ts IS NOT NULL AND _ingest_ts IS NOT NULL
+            AND event_ts <= _ingest_ts + INTERVAL 5 MINUTES
+            AND length(trim(patient_id)) > 0 AND length(trim(encounter_id)) > 0
+            AND length(trim(event_id)) > 0
+        ), expected AS (
+          SELECT patient_id, encounter_id, event_id, start_key,
+                 lead(start_key) OVER (PARTITION BY patient_id, encounter_id ORDER BY start_key) AS end_key
+          FROM eligible
+        ), missing AS (
+          SELECT * FROM expected
+          EXCEPT ALL
+          SELECT patient_id, encounter_id, event_id, __START_AT, __END_AT FROM {history}
+        )
+        SELECT count(*), count(DISTINCT event_id), (SELECT count(*) FROM missing) FROM eligible
+    """
+
+
 def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, timeout=60):
     """Bound a read-only verification statement and cancel when polling fails."""
     endpoint = "/api/2.0/sql/statements"
@@ -307,7 +341,7 @@ def checked_counts(values, names):
 def validate_receipt(receipt, *, now=None):
     """Require complete, recent, successful evidence before preparing a cutover."""
     if (not isinstance(receipt, dict) or type(receipt.get("format_version")) is not int
-            or receipt["format_version"] != 3 or receipt.get("verification_status") != "PASS"):
+            or receipt["format_version"] != 4 or receipt.get("verification_status") != "PASS"):
         raise ValueError("Unsupported bounded-state verification receipt")
     now = now or datetime.now(timezone.utc)
     try:
@@ -363,6 +397,16 @@ def validate_receipt(receipt, *, now=None):
             raise ValueError("A published output does not have verified parity")
     if outputs["silver_triage"]["live"] == 0 or outputs["gold_patient_360"]["live"] == 0:
         raise ValueError("Empty historical inputs cannot certify this state migration")
+    cdc = receipt.get("cdc_integrity")
+    # Equal totals plus EXCEPT ALL coverage prove both directions. A null,
+    # duplicate or ineligible ADT identity cannot count as a distinct event.
+    if (not isinstance(cdc, dict) or set(cdc) != {"eligible", "distinct_events", "missing_intervals"}
+            or any(type(v) is not int for v in cdc.values())
+            or cdc["eligible"] <= 0 or cdc["missing_intervals"] != 0
+            or cdc["eligible"] != cdc["distinct_events"]
+            or cdc["eligible"] != outputs["silver_adt"]["candidate"]
+            or cdc["eligible"] != outputs["normalized_cdc"]["candidate"]):
+        raise ValueError("CDC history must cover every distinct eligible ADT event and full sequence interval")
     return receipt
 
 
@@ -373,7 +417,7 @@ def validate_repeat(first, second, *, now=None):
     identities = ("catalog", "live_schema", "live_silver_schema", "candidate_schema",
                   "candidate_pipeline_id", "legacy_pipeline_id", "legacy_update_id",
                   "source_versions", "source_table_ids", "pipeline_spec_sha256", "reviewed_source_sha256",
-                  "event_ids", "outputs")
+                  "event_ids", "outputs", "cdc_integrity")
     if any(first[key] != second[key] for key in identities):
         raise ValueError("Repeat verification changed sources, candidate identity, or results")
     candidate_prefix = f"{first['catalog']}.{first['candidate_schema']}."
@@ -511,12 +555,15 @@ def main():
         f"SELECT {source_projection} FROM {cdc_view}",
         f"SELECT {normalized} FROM {candidate}.silver_patient_location_history",
     )
+    cdc_row, = query(cdc_integrity_query(
+        f"{candidate}.silver_adt", f"{candidate}.silver_patient_location_history"))
+    cdc_integrity = checked_counts(cdc_row, ("eligible", "distinct_events", "missing_intervals"))
     if (before != source_snapshot() or pipelines != pipeline_snapshots()
             or outputs_before != output_snapshot(cli, query, reference)
             or source_manifest != reviewed_source_manifest()):
         raise RuntimeError("Source/output identity/version or pipeline update/specification changed during verification")
     receipt = {
-        "format_version": 3,
+        "format_version": 4,
         "verification_status": "PASS",
         "verified_at": datetime.now(timezone.utc).isoformat(),
         "catalog": args.catalog,
@@ -531,6 +578,7 @@ def main():
         "reviewed_source_sha256": source_manifest,
         "event_ids": event_ids,
         "outputs": readings,
+        "cdc_integrity": cdc_integrity,
         "repeat_verified": False,
     }
     try:

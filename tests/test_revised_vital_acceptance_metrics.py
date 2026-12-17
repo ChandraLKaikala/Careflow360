@@ -127,6 +127,38 @@ class RevisedVitalAcceptanceMetrics(unittest.TestCase):
         self.assertEqual(result["pairs_with_complete_feature_provenance"], 1)
         self.assertEqual(result["training_cohort_sha256"], training()[0]["train_cohort_sha256"])
 
+    def test_new_training_digest_requires_matching_partition_and_exact_ids(self):
+        from test_release_sequence_and_lifecycle import ML_PATH, nodes_from_source
+        producer = nodes_from_source(ML_PATH, {"patient_cohort_digest"}, {
+            "hashlib": hashlib, "json": json,
+        })["patient_cohort_digest"]
+        ids = ["z|1", "a", "ü"]
+        digest = producer(set(ids))
+        self.assertEqual(digest, hashlib.sha256(json.dumps(sorted(ids), separators=(",", ":")).encode()).hexdigest())
+        rows = [{**training(patient)[0], "careflow_patient_partition": "careflow-patient-v1",
+                 "train_cohort_sha256": digest} for patient in ids]
+        report = EVALUATE([pair()], [], rows)["by_model"][0]
+        self.assertEqual(report["training_cohort_sha256"], digest)
+        self.assertEqual(report["training_cohort_encoding"], "sorted-json-v1")
+        with self.assertRaisesRegex(ValueError, "overlaps"):
+            EVALUATE([pair("z|1")], [], rows)
+        for change in ({"careflow_patient_partition": "other"}, {"careflow_patient_partition": ""},
+                       {"train_cohort_sha256": "0" * 64}, {"patient_id": "z"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                EVALUATE([pair()], [], [{**rows[0], **change}, *rows[1:]])
+        # A new run must never fall back to a matching legacy hash.
+        with self.assertRaises(ValueError):
+            EVALUATE([pair()], [], [{**training()[0], "careflow_patient_partition": "careflow-patient-v1"}])
+
+    def test_legacy_training_contract_rejects_pipe_ambiguity_in_both_populations(self):
+        rows = [{**training(patient)[0], "train_cohort_sha256": hashlib.sha256(b"a|b").hexdigest()}
+                for patient in ("b", "a")]
+        self.assertEqual(EVALUATE([pair()], [], rows)["by_model"][0]["training_cohort_encoding"],
+                         "sorted-pipe-legacy")
+        for scores, population in ((pair(), training("a|b")), (pair("a|b"), rows)):
+            with self.assertRaises(ValueError):
+                EVALUATE([scores], [], population)
+
     def test_training_patient_overlap_is_rejected_across_encounters(self):
         value = {**pair(patient="training-only"), "encounter_id": "later-encounter"}
         with self.assertRaisesRegex(ValueError, "overlaps"):

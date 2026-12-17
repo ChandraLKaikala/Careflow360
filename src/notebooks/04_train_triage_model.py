@@ -30,7 +30,6 @@ from sklearn.dummy import DummyClassifier
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, f1_score, precision_score, recall_score
-from sklearn.model_selection import GroupShuffleSplit
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 import math
@@ -166,9 +165,18 @@ if max_local_rows < 100 or max_local_rows > 4000:
     raise ValueError("max_local_rows must be between 100 and 4000 in Free Edition")
 # Split by *patient*, not encounter: legacy synthetic history has
 # multiple encounters for each patient and a row split inflates metrics.
+PATIENT_PARTITION = "careflow-patient-v1"
+
+
 def split_patient_holdout(features_df, labels, patient_ids):
-    splitter = GroupShuffleSplit(n_splits=1, test_size=0.25, random_state=42)
-    train_idx, test_idx = next(splitter.split(features_df, labels, groups=patient_ids))
+    # A fixed random seed still reshuffles patients when the population changes.
+    # Keep the first quarter of SHA-256 buckets held out, even across releases.
+    train_idx, test_idx = [], []
+    for index, patient in enumerate(patient_ids):
+        if not isinstance(patient, str) or not patient or patient != patient.strip():
+            raise ValueError("A valid patient ID is required for the stable holdout")
+        bucket = hashlib.sha256(f"{PATIENT_PARTITION}:{patient}".encode("utf-8")).digest()[0]
+        (test_idx if bucket < 64 else train_idx).append(index)
     train_groups = set(patient_ids.iloc[train_idx])
     test_groups = set(patient_ids.iloc[test_idx])
     if train_groups & test_groups:
@@ -289,6 +297,13 @@ def verification_digest(run_id, context, replay):
     import hashlib
     import json
     payload = [run_id, context["careflow_training_manifest"], context["careflow_model_code_revision"], replay]
+    if "careflow_patient_partition" in context:
+        partition = [context.get(key) for key in (
+            "careflow_patient_partition", "careflow_incumbent_partition",
+            "careflow_train_cohort", "careflow_test_cohort", "careflow_evaluated_champion")]
+        if any(not isinstance(item, str) or not item for item in partition):
+            raise RuntimeError("Incomplete patient partition evidence in verification digest")
+        payload.append(partition)
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
@@ -347,6 +362,38 @@ def resume_training_decision(champion_version, context):
     return None
 
 
+def patient_cohort_digest(groups):
+    encoded = json.dumps(sorted(groups), separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def incumbent_partition_evidence(champion, registry):
+    """Record a matching split policy only for a bound, completed training run."""
+    if champion is None:
+        return "NO_INCUMBENT"
+    tags = champion.tags or {}
+    if (champion.status != "READY" or not champion.run_id
+            or tags.get("careflow_patient_partition") != PATIENT_PARTITION
+            or tags.get("careflow_model_code_revision") != model_code_revision
+            or tags.get("careflow_registered_model") != full_model_name):
+        return "UNKNOWN"
+    # A legacy digest alone cannot establish which patients were held out.
+    run = registry.get_run(champion.run_id)
+    if (run.info.run_id != champion.run_id or run.info.status != "FINISHED"
+            or run.data.tags.get("release_decision") != "promoted"
+            or run.data.tags.get("registered_model_version") != str(champion.version)
+            or run.data.params.get("train_test_strategy") != PATIENT_PARTITION):
+        return "UNKNOWN"
+    for field in ("careflow_training_manifest", "careflow_train_cohort", "careflow_test_cohort"):
+        if not isinstance(tags.get(field), str) or not re.fullmatch(r"[a-f0-9]{64}", tags[field]):
+            return "UNKNOWN"
+    keys = ("careflow_training_manifest", "careflow_patient_partition", "careflow_model_code_revision",
+            "careflow_registered_model", "careflow_train_cohort", "careflow_test_cohort")
+    if any(tags[key] != run.data.tags.get(key) for key in keys):
+        return "UNKNOWN"
+    return "MATCHING_PARTITION_POLICY"
+
+
 def train_candidate(champion_version):
     require_model_source_revision(model_code_revision)
     candidates = (
@@ -367,10 +414,6 @@ def train_candidate(champion_version):
     y = pdf["triage_acuity"].astype(int)
     if y.nunique() < 2:
         raise ValueError("Training target contains fewer than 2 classes")
-
-    X_train, X_test, y_train, y_test, train_groups, test_groups = (
-        split_patient_holdout(X, y, pdf["patient_id"])
-    )
 
     numeric_pipe = Pipeline([("imputer", SimpleImputer(strategy="median"))])
     categorical_pipe = Pipeline([
@@ -399,12 +442,20 @@ def train_candidate(champion_version):
     )
     context["careflow_feature_schema"] = ",".join(features)
     context["careflow_training_cutoff"] = attempt_time.isoformat()
-    context["careflow_train_cohort"] = hashlib.sha256("|".join(sorted(train_groups)).encode()).hexdigest()
-    context["careflow_test_cohort"] = hashlib.sha256("|".join(sorted(test_groups)).encode()).hexdigest()
     context["careflow_model_code_revision"] = model_code_revision
+    # Resolve an existing weekly receipt before applying the current split.
+    # An older run must always recover from its original verification artifact.
     resumed = resume_training_decision(champion_version, context)
     if resumed is not None:
         return resumed
+    X_train, X_test, y_train, y_test, train_groups, test_groups = (
+        split_patient_holdout(X, y, pdf["patient_id"])
+    )
+
+    context["careflow_patient_partition"] = PATIENT_PARTITION
+    context["careflow_incumbent_partition"] = incumbent_partition_evidence(champion_version, client)
+    for role, groups in (("train", train_groups), ("test", test_groups)):
+        context[f"careflow_{role}_cohort"] = patient_cohort_digest(groups)
     with mlflow.start_run(run_name="careflow360-random-forest", tags=context) as run:
         pipeline.fit(X_train, y_train)
         pred = pipeline.predict(X_test)
@@ -431,7 +482,7 @@ def train_candidate(champion_version):
             "model_type": "RandomForestClassifier",
             "n_estimators": 96,
             "max_depth": 12,
-            "train_test_strategy": "patient_group_shuffle_split",
+            "train_test_strategy": PATIENT_PARTITION,
             "sampling_strategy": "stable_xxhash64_cap",
             "max_local_rows": max_local_rows,
             "n_jobs": 2,
@@ -939,6 +990,14 @@ def vital_history_integrity_query(table):
     """
 
 
+def reconcile_vital_history(spark, table, expected_keyed_rows):
+    """Detect interference up to this readback. The job still requires a single writer."""
+    current = spark.sql(vital_history_integrity_query(table)).first()
+    if (current is None or current["invalid_keys"] != 0 or current["duplicate_keys"] != 0
+            or current["existing_keyed_rows"] != expected_keyed_rows):
+        raise RuntimeError("Vital history changed unexpectedly during scoring. Reconcile before retrying.")
+
+
 def write_vital_revision_batch(spark, history_table, source, staged):
     view = "careflow_new_vital_revisions"
     source.createOrReplaceTempView(view)
@@ -1022,6 +1081,8 @@ for batch_index in range(max_scoring_batches):
     revision_committed += write_vital_revision_batch(spark, history_table, updates, len(batch))
     if len(batch) < max_local_rows:
         break
+if revision_staged:
+    reconcile_vital_history(spark, history_table, previous_keyed_rows + revision_committed)
 deferred_revisions = remaining_vital_revisions().count()
 dbutils.jobs.taskValues.set(key="vital_history_existing_keyed_rows", value=previous_keyed_rows)
 dbutils.jobs.taskValues.set(key="vital_revisions_staged", value=revision_staged)

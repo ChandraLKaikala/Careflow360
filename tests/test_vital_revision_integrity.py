@@ -54,6 +54,23 @@ class VitalRevisionIntegrityTests(unittest.TestCase):
             self.assertEqual(dict(db.execute(function("history")).fetchone()),
                              {"invalid_keys": 2, "duplicate_keys": 1, "existing_keyed_rows": 5})
 
+    def test_postwrite_reconciliation_detects_duplicate_and_unexpected_writes(self):
+        reconcile = nodes_from_source(ML_PATH, {"vital_history_integrity_query", "reconcile_vital_history"}, {
+            "revision_keys": ["patient_id", "encounter_id", "vital_event_id"],
+        })["reconcile_vital_history"]
+        with sqlite3.connect(":memory:") as db:
+            db.row_factory = sqlite3.Row
+            db.execute("CREATE TABLE history (patient_id TEXT, encounter_id TEXT, vital_event_id TEXT)")
+            db.execute("INSERT INTO history VALUES ('p','e','v1'), ('p','e',NULL)")
+            spark = Mock()
+            spark.sql.side_effect = lambda sql: Mock(first=db.execute(sql).fetchone)
+            reconcile(spark, "history", 1)
+            for unexpected, expected_count in (("v1", 2), (" ", 2), ("v2", 1)):
+                db.execute("INSERT INTO history VALUES ('p','e',?)", (unexpected,))
+                with self.subTest(unexpected=unexpected), self.assertRaisesRegex(RuntimeError, "Reconcile"):
+                    reconcile(spark, "history", expected_count)
+                db.execute("DELETE FROM history WHERE rowid=3")
+
     def test_delta_commit_count_comes_from_its_merge_result(self):
         spark, source = Mock(), Mock()
         spark.catalog.tableExists.return_value = True

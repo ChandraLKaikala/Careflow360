@@ -84,7 +84,8 @@ def bound_job():
 
 def receipt():
     return {
-        "format_version": 3, "verification_status": "PASS",
+        "format_version": 4, "verification_status": "PASS",
+        "cdc_integrity": {"eligible": 20, "distinct_events": 20, "missing_intervals": 0},
         "verified_at": (NOW - timedelta(minutes=2)).isoformat(),
         "catalog": "workspace", "live_schema": "careflow360",
         "live_silver_schema": "careflow360_silver", "candidate_schema": "careflow_probe_state_v2",
@@ -109,6 +110,27 @@ def receipt():
 
 
 class CutoverEvidenceTests(unittest.TestCase):
+    def test_cdc_history_requires_a_nonempty_one_to_one_adt_match(self):
+        for n in (0, 19, 21):
+            bad = receipt()
+            bad["outputs"]["normalized_cdc"].update(live=n, candidate=n)
+            with self.subTest(n=n), self.assertRaises(ValueError):
+                verification.validate_receipt(bad, now=NOW)
+
+    def test_full_sequence_evidence_cannot_be_missing_duplicated_or_invalid(self):
+        for key, value in (("eligible", 0), ("eligible", 19), ("distinct_events", 19),
+                           ("missing_intervals", 1), ("missing_intervals", False)):
+            bad = receipt()
+            bad["cdc_integrity"][key] = value
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                verification.validate_receipt(bad, now=NOW)
+        for version in (3, 4):
+            bad = receipt()
+            bad["format_version"] = version
+            del bad["cdc_integrity"]
+            with self.assertRaises(ValueError):
+                verification.validate_receipt(bad, now=NOW)
+
     def test_receipt_requires_compared_output_identities_and_versions(self):
         incomplete = receipt()
         del incomplete["output_snapshots"]
