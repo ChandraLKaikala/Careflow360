@@ -16,6 +16,8 @@ Versioned the live hospital operations Genie configuration, aligned its joins wi
 
 ## [Unreleased]
 
+- Check full holdout evidence and five-class artifact predictions before Champion promotion. Bind newly saved verification payloads to the training run and source digest while preserving valid legacy replay.
+
 - Validate Champion identity and all intake and vital prediction rows before batch publication. Reject malformed class or probability outputs without altering previous predictions.
 
 - Withhold disputed department census charts and distinguish pre-existing vital history, scored revisions and confirmed inserts.
