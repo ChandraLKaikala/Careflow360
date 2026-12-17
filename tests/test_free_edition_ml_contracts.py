@@ -3,12 +3,17 @@
 These do not run Databricks serverless, MLflow registration, or Spark SQL.
 """
 import ast
+import hashlib
 import pathlib
+import re
 import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pandas as pd
 import yaml
-from sklearn.model_selection import GroupShuffleSplit
+
+from test_release_sequence_and_lifecycle import nodes_from_source
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ML = ROOT / "src/notebooks/04_train_triage_model.py"
@@ -21,7 +26,9 @@ def get_group_split():
         n for n in ast.walk(tree)
         if isinstance(n, ast.FunctionDef) and n.name == "split_patient_holdout"
     )
-    namespace = {"GroupShuffleSplit": GroupShuffleSplit}
+    policy = next(n for n in tree.body if isinstance(n, ast.Assign)
+                  and getattr(n.targets[0], "id", None) == "PATIENT_PARTITION")
+    namespace = {"hashlib": hashlib, "PATIENT_PARTITION": ast.literal_eval(policy.value)}
     exec(compile(ast.Module(body=[fn], type_ignores=[]), str(ML), "exec"), namespace)
     return namespace["split_patient_holdout"]
 
@@ -50,8 +57,72 @@ class FreeEditionMlTests(unittest.TestCase):
         self.assertEqual(set(patients.iloc[a.index]), train_ids)
         self.assertEqual(set(patients.iloc[b.index]), test_ids)
         self.assertGreater(len(test_ids), 0)
-        # Using the same fixed seed gives exactly the same held-out patients.
+        # Using the same patient identity gives exactly the same held-out patients.
         self.assertEqual(result[5], fn(X, y, patients)[5])
+
+    def test_patient_partition_is_stable_as_sample_grows_and_changes_order(self):
+        split = get_group_split()
+        def groups(ids):
+            patients = pd.Series(ids)
+            return split(pd.DataFrame({"age": range(len(ids))}),
+                         patients.index.to_series() % 5 + 1, patients)[-2:]
+        patients = [f"p{i:04d}" for i in range(1100)]
+        train, test = groups(patients[:1000])
+        new_train, new_test = groups(patients[::-1] + patients[:100])
+        self.assertFalse(train & new_test)
+        self.assertFalse(test & new_train)
+        self.assertEqual(new_test, {p for p in patients if hashlib.sha256(
+            ("careflow-patient-v1:" + p).encode("utf-8")).digest()[0] < 64})
+        for value in (None, "  ", " padded", "padded ", 123):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "patient"):
+                groups([*patients, value])
+
+    def test_incumbent_partition_needs_matching_version_and_source_run(self):
+        policy = "careflow-patient-v1"
+        evidence = nodes_from_source(ML, {"incumbent_partition_evidence"}, {
+            "PATIENT_PARTITION": policy, "re": re, "model_code_revision": "a" * 64,
+            "full_model_name": "cat.demo.model",
+        })["incumbent_partition_evidence"]
+        registry = Mock()
+        self.assertEqual(evidence(None, registry), "NO_INCUMBENT")
+        champion = SimpleNamespace(status="READY", run_id="origin", version="29", tags={})
+        self.assertEqual(evidence(champion, registry), "UNKNOWN")
+        registry.get_run.assert_not_called()
+        champion.tags = {"careflow_patient_partition": policy, "careflow_model_code_revision": "a" * 64,
+                         "careflow_registered_model": "cat.demo.model", "careflow_training_manifest": "b" * 64,
+                         "careflow_train_cohort": "c" * 64, "careflow_test_cohort": "d" * 64}
+        run = registry.get_run.return_value
+        run.info.status, run.info.run_id = "FINISHED", "origin"
+        run.data.params = {"train_test_strategy": policy}
+        run.data.tags = {**champion.tags, "release_decision": "promoted", "registered_model_version": "29"}
+        self.assertEqual(evidence(champion, registry), "MATCHING_PARTITION_POLICY")
+        for key in (*champion.tags, "registered_model_version"):
+            original = run.data.tags.pop(key)
+            self.assertEqual(evidence(champion, registry), "UNKNOWN")
+            run.data.tags[key] = original
+        run.info.run_id = "another"
+        self.assertEqual(evidence(champion, registry), "UNKNOWN")
+        registry.get_run.side_effect = PermissionError
+        with self.assertRaises(PermissionError):
+            evidence(champion, registry)
+
+    def test_verification_digest_binds_new_split_without_changing_legacy_receipts(self):
+        import json
+        digest = nodes_from_source(ML, {"verification_digest"})["verification_digest"]
+        legacy = {"careflow_training_manifest": "sha", "careflow_model_code_revision": "revision"}
+        old_bytes = json.dumps(["run", "sha", "revision", {}], separators=(",", ":")).encode()
+        self.assertEqual(digest("run", legacy, {}), hashlib.sha256(old_bytes).hexdigest())
+        evidence = {"careflow_patient_partition": "careflow-patient-v1",
+                    "careflow_incumbent_partition": "UNKNOWN", "careflow_evaluated_champion": "19:old",
+                    "careflow_train_cohort": "a" * 64, "careflow_test_cohort": "b" * 64}
+        context = {**legacy, **evidence}
+        expected = digest("run", context, {})
+        self.assertNotEqual(expected, digest("run", legacy, {}))
+        for key in evidence:
+            self.assertNotEqual(expected, digest("run", {**context, key: "changed"}, {}))
+        del context["careflow_test_cohort"]
+        with self.assertRaisesRegex(RuntimeError, "partition"):
+            digest("run", context, {})
 
     def test_too_few_training_classes_fails(self):
         X = pd.DataFrame({"age": list(range(20))})
@@ -92,7 +163,7 @@ class FreeEditionMlTests(unittest.TestCase):
         self.assertIn('n_jobs=2,', source)
         self.assertIn('DummyClassifier(strategy="most_frequent")', source)
         self.assertIn("balanced_accuracy_score(y_test, pred)", source)
-        self.assertIn('train_test_strategy": "patient_group_shuffle_split"', source)
+        self.assertIn('train_test_strategy": PATIENT_PARTITION', source)
         self.assertNotIn('model_selection import train_test_split', source)
         self.assertNotIn('.mode("overwrite")', source)
 

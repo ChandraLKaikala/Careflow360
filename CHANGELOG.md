@@ -1,5 +1,11 @@
 # CareFlow360 Changelog
 
+## Unreleased
+
+- Require format 4 bounded-state verification receipts with distinct eligible ADT counts and full CDC sequence intervals. Regenerate both verification receipts before preparing a migration. Existing pipeline and checkpoint settings are unchanged.
+- Assign patients consistently across new triage fits and record the incumbent partition evidence. Existing promotion gates and previously saved replay artifacts remain in use.
+- Reconcile event-keyed vital history after scoring. Investigate conflicting writes before retrying and preserve prior commits.
+
 ## 2026-12-14 — Source audit and safe offline corrections
 
 - Required cross-stream rejection evidence in acceptance while permitting a valid empty rejection dataset.

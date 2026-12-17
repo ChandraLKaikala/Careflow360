@@ -62,10 +62,13 @@ class CandidateSnapshotEvidence(unittest.TestCase):
             elif action == ["api", "post"]:
                 self.assertEqual(command[3], "/api/2.0/sql/statements")
                 sql = json.loads(options["input"])["statement"].strip()
-                self.assertTrue(sql.startswith(("SELECT", "DESCRIBE HISTORY ")))
+                self.assertTrue(sql.startswith(("SELECT", "DESCRIBE HISTORY ", "WITH eligible AS (")))
                 if sql.startswith("DESCRIBE HISTORY "):
                     row = ["6"] if (mode == "output_changed" and comparison_observed
                                     and "_state_v2.silver_triage " in sql) else ["5"]
+                elif sql.startswith("WITH eligible AS ("):
+                    row = {"duplicate_adt": ["2", "1", "0"], "bad_endpoint": ["2", "2", "1"],
+                           "ineligible_adt": ["1", "1", "0"]}.get(mode, ["2", "2", "0"])
                 elif "count_if(occurrences" in sql:
                     row = ["1", "1"] if mode == "conflict" else ["0", "0"]
                 else:
@@ -119,7 +122,7 @@ class CandidateSnapshotEvidence(unittest.TestCase):
         self.run_verification("valid")
 
     def test_empty_conflicting_or_duplicate_evidence_cannot_be_a_success_receipt(self):
-        for mode in ("empty", "conflict", "duplicate_receipt"):
+        for mode in ("empty", "conflict", "duplicate_receipt", "duplicate_adt", "bad_endpoint", "ineligible_adt"):
             with self.subTest(mode=mode):
                 self.run_verification(mode)
 

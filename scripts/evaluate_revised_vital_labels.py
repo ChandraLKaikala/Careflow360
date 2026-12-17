@@ -96,20 +96,29 @@ def training_populations(rows):
     populations = {}
     for row in rows:
         lineage = row["model_version"].strip(), row["model_run_id"].strip()
-        patient = row["patient_id"].strip()
+        patient = row["patient_id"]
+        policy = row.get("careflow_patient_partition", "")
+        if policy not in ("", "careflow-patient-v1"):
+            raise ValueError("Unsupported training cohort partition")
+        encoding = "sorted-json-v1" if policy else "sorted-pipe-legacy"
         digest = row["train_cohort_sha256"].strip()
         cutoff = timestamp(row["training_cutoff"])
-        if (not all(lineage) or not patient or "|" in patient
+        if (not all(lineage) or not patient or patient != patient.strip() or (not policy and "|" in patient)
                 or re.fullmatch(r"[0-9a-f]{64}", digest) is None):
             raise ValueError("Invalid training population identity or cohort digest")
-        current = populations.setdefault(lineage, {"patients": set(), "cutoff": cutoff, "digest": digest})
-        if current["cutoff"] != cutoff or current["digest"] != digest or patient in current["patients"]:
+        current = populations.setdefault(lineage, {"patients": set(), "cutoff": cutoff, "digest": digest,
+                                                   "encoding": encoding})
+        if (current["cutoff"] != cutoff or current["digest"] != digest
+                or current["encoding"] != encoding or patient in current["patients"]):
             raise ValueError("Conflicting or duplicate training population evidence")
         current["patients"].add(patient)
     if not populations:
         raise ValueError("Training population export must be nonempty")
     for current in populations.values():
-        digest = hashlib.sha256("|".join(sorted(current["patients"])).encode()).hexdigest()
+        ordered = sorted(current["patients"])
+        encoded = (json.dumps(ordered, separators=(",", ":")) if current["encoding"] == "sorted-json-v1"
+                   else "|".join(ordered))
+        digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
         if digest != current["digest"]:
             raise ValueError("Training population does not match the recorded cohort digest")
     return populations
@@ -133,6 +142,8 @@ def evaluate(pairs, labels, training_rows=None):
             context = training.get((version, run))
             if context is None or not complete:
                 raise ValueError("Held-out evaluation requires exact training lineage and complete feature provenance")
+            if context["encoding"] == "sorted-pipe-legacy" and "|" in identity[0]:
+                raise ValueError("Ambiguous evaluation patient under the legacy training digest")
             if identity[0] in context["patients"]:
                 raise ValueError("Evaluation patient overlaps the model training population")
             if min(times[field] for field in ("intake_feature_snapshot_ts", "intake_feature_inputs_ingested_at",
@@ -189,6 +200,7 @@ def evaluate(pairs, labels, training_rows=None):
                         "patient_and_temporal_holdout": "CHECKED_AGAINST_SUPPLIED_TRAINING_EVIDENCE"
                                                         if training is not None else "NOT_VERIFIED",
                         "training_cohort_sha256": training[version, run]["digest"] if training is not None else None,
+                        "training_cohort_encoding": training[version, run]["encoding"] if training is not None else None,
                         "training_cutoff": training[version, run]["cutoff"].isoformat() if training is not None else None})
     return {"prediction_pairs": len(population), "reviewed_events": len(seen),
             "unreviewed_events": len(population)-len(seen), "by_model": results,

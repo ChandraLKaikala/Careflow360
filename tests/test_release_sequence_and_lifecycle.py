@@ -307,6 +307,45 @@ class WeeklyReleaseManifestTests(unittest.TestCase):
         self.assertEqual(args[4]["careflow_training_manifest"],"prior")
         tracking.start_run.assert_called_once_with(run_id="original")
 
+    def test_partitioned_registry_replay_preserves_original_context_and_tags(self):
+        from unittest.mock import MagicMock
+        registry, tracking = MagicMock(), MagicMock()
+        context = {"careflow_release_key": "weekly-2026-12-13", "careflow_registered_model": "cat.gold.demo",
+                   "careflow_training_manifest": "ab" * 32, "careflow_model_code_revision": "cd" * 32,
+                   "careflow_feature_schema": "f", "careflow_patient_partition": "careflow-patient-v1",
+                   "careflow_incumbent_partition": "NO_INCUMBENT", "careflow_evaluated_champion": "no-champion",
+                   "careflow_train_cohort": "ef" * 32, "careflow_test_cohort": "dd" * 32}
+        verified = tracking.sklearn.load_model.return_value
+        verified.feature_names_in_ = ["f"]
+        verified.predict.return_value = [2]
+        verified.classes_ = [1, 2, 3, 4, 5]
+        verified.predict_proba.return_value = [[0., 1., 0., 0., 0.]]
+        replay = {"rows": [{"f": 2}], "predictions": verified.predict.return_value,
+                  "classes": verified.classes_, "probabilities": verified.predict_proba.return_value}
+        tracking.artifacts.load_dict.return_value = replay
+        helpers = nodes_from_source(ML_PATH, {
+            "resume_training_decision", "require_model_source_revision", "verification_digest",
+            "release_candidate_or_keep_incumbent", "register_verified_candidate", "verify_incumbent_inference",
+        }, {"client": registry, "experiment": types.SimpleNamespace(experiment_id="1"),
+            "full_model_name": "cat.gold.demo", "mlflow": tracking, "features": ["f"], "pd": pd, "re": re,
+            "MlflowException": FakeMlflowException, "find_registered_release": lambda *_: None,
+            "find_champion_version": lambda *_: None})
+        tags = {**context, "verification_artifact": "complete-v2",
+                "verification_sha256": helpers["verification_digest"]("original", context, replay)}
+        registry.search_runs.return_value = [types.SimpleNamespace(
+            info=types.SimpleNamespace(run_id="original", status="FINISHED"),
+            data=types.SimpleNamespace(tags=tags, metrics={"test_rows": 1.0}))]
+        exact = types.SimpleNamespace(version="20", status="READY", run_id="original", tags=context)
+        tracking.register_model.return_value = exact
+        registry.get_model_version.return_value = exact
+        registry.get_model_version_by_alias.return_value = exact
+        new_context = {**context, "careflow_train_cohort": "00" * 32}
+        self.assertIs(helpers["resume_training_decision"](None, new_context), exact)
+        tracking.start_run.assert_called_once_with(run_id="original")
+        tracking.register_model.assert_called_once_with("runs:/original/model", "cat.gold.demo", tags=context)
+        tracking.set_tag.assert_any_call("release_decision", "promoted")
+        tracking.set_tag.assert_any_call("registered_model_version", "20")
+
     def test_registry_replay_rejects_incomplete_holdout_before_reopening_run(self):
         from unittest.mock import MagicMock
 
