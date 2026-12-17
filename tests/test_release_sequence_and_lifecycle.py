@@ -346,6 +346,88 @@ class WeeklyReleaseManifestTests(unittest.TestCase):
         tracking.set_tag.assert_any_call("release_decision", "promoted")
         tracking.set_tag.assert_any_call("registered_model_version", "20")
 
+    def test_version_write_failure_cannot_leave_a_promoted_marker(self):
+        from unittest.mock import Mock
+        tracking = Mock()
+        tags = {}
+        def write(key, value):
+            if key == "registered_model_version":
+                raise FakeMlflowException("tracking unavailable")
+            tags[key] = value
+        tracking.set_tag.side_effect = write
+        release = nodes_from_source(ML_PATH, {"release_candidate_or_keep_incumbent"}, {
+            "mlflow": tracking, "MlflowException": FakeMlflowException,
+            "register_verified_candidate": Mock(return_value=types.SimpleNamespace(version="20")),
+        })["release_candidate_or_keep_incumbent"]
+        with self.assertRaises(FakeMlflowException):
+            release(None, "original", None, None, {"careflow_training_manifest": "sha"})
+        self.assertNotIn("release_decision", tags)
+
+    def test_interrupted_promotion_repairs_tags_without_registration_or_alias_writes(self):
+        from unittest.mock import MagicMock
+        registry, tracking = MagicMock(), MagicMock()
+        context = {"careflow_release_key": "weekly-2026-12-13", "careflow_registered_model": "cat.gold.demo",
+                   "careflow_training_manifest": "ab" * 32, "careflow_model_code_revision": "cd" * 32,
+                   "careflow_feature_schema": "f", "careflow_evaluated_champion": "19:before"}
+        champion = types.SimpleNamespace(version="20", status="READY", run_id="original", tags=context)
+        prior = types.SimpleNamespace(version="19", status="READY", run_id="before", tags={})
+        verified = tracking.sklearn.load_model.return_value
+        verified.feature_names_in_, verified.classes_ = ["f"], [1, 2, 3, 4, 5]
+        verified.predict.return_value = [2]
+        verified.predict_proba.return_value = [[0., 1., 0., 0., 0.]]
+        replay = {"rows": [{"f": 2}], "predictions": [2], "classes": verified.classes_,
+                  "probabilities": verified.predict_proba.return_value}
+        tracking.artifacts.load_dict.return_value = replay
+        registry.get_model_version.return_value = champion
+        registry.search_model_versions.return_value = [champion]
+        registry.get_model_version_by_alias.return_value = champion
+        helpers = nodes_from_source(ML_PATH, {
+            "resume_training_decision", "require_model_source_revision", "verification_digest",
+            "register_verified_candidate", "verify_incumbent_inference", "find_registered_release",
+            "release_candidate_or_keep_incumbent",
+        }, {"client": registry, "experiment": types.SimpleNamespace(experiment_id="1"),
+            "full_model_name": "cat.gold.demo", "mlflow": tracking, "features": ["f"], "pd": pd, "re": re,
+            "MlflowException": FakeMlflowException, "find_champion_version": registry.get_model_version_by_alias})
+        tags = {**context, "verification_artifact": "complete-v2",
+                "verification_sha256": helpers["verification_digest"]("original", context, replay)}
+        attempt = types.SimpleNamespace(info=types.SimpleNamespace(run_id="original", status="FAILED"),
+                                        data=types.SimpleNamespace(tags=tags, metrics={"test_rows": 1.0}))
+        registry.search_runs.return_value = [attempt]
+        resume = helpers["resume_training_decision"]
+        for partial in ({"release_decision": "promoted"}, {"registered_model_version": "20"}):
+            with self.subTest(partial=partial):
+                attempt.data.tags = {**tags, **partial}
+                tracking.reset_mock()
+                self.assertIs(resume(champion, context), champion)
+                tracking.sklearn.load_model.assert_called_once_with("models:/cat.gold.demo/20")
+                tracking.start_run.assert_called_once_with(run_id="original")
+                tracking.set_tag.assert_any_call("registered_model_version", "20")
+                tracking.set_tag.assert_any_call("release_decision", "promoted")
+                tracking.register_model.assert_not_called()
+        tracking.reset_mock()
+        with self.assertRaises(RuntimeError):
+            resume(prior, context)
+        for extra in ({"registered_model_version": "020"}, {"registered_model_version": "21"},
+                      {"registered_model_version": "20", "release_decision": "retained_champion_baseline"}):
+            attempt.data.tags = {**tags, **extra}
+            with self.subTest(extra=extra), self.assertRaises(RuntimeError):
+                resume(champion, context)
+        attempt.data.tags = {**tags, "registered_model_version": "20"}
+        registry.search_model_versions.return_value = []
+        with self.assertRaises(RuntimeError):
+            resume(champion, context)
+        registry.search_model_versions.return_value = [champion]
+        registry.get_model_version_by_alias.return_value = prior
+        with self.assertRaises(RuntimeError):
+            resume(champion, context)
+        tracking.register_model.assert_not_called()
+        tracking.start_run.assert_not_called()
+        registry.set_registered_model_alias.assert_not_called()
+        attempt.info.status = "FINISHED"
+        attempt.data.tags["release_decision"] = "promoted"
+        self.assertIs(resume(prior, context), prior)
+        tracking.start_run.assert_not_called()
+
     def test_registry_replay_rejects_incomplete_holdout_before_reopening_run(self):
         from unittest.mock import MagicMock
 

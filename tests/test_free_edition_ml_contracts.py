@@ -96,6 +96,13 @@ class FreeEditionMlTests(unittest.TestCase):
         run.data.params = {"train_test_strategy": policy}
         run.data.tags = {**champion.tags, "release_decision": "promoted", "registered_model_version": "29"}
         self.assertEqual(evidence(champion, registry), "MATCHING_PARTITION_POLICY")
+        for train, test in (("c" * 64, "c" * 64), (hashlib.sha256(b"[]").hexdigest(), "d" * 64)):
+            with self.subTest(train=train, test=test):
+                for tags in (champion.tags, run.data.tags):
+                    tags.update(careflow_train_cohort=train, careflow_test_cohort=test)
+                self.assertEqual(evidence(champion, registry), "UNKNOWN")
+        for tags in (champion.tags, run.data.tags):
+            tags.update(careflow_train_cohort="c" * 64, careflow_test_cohort="d" * 64)
         for key in (*champion.tags, "registered_model_version"):
             original = run.data.tags.pop(key)
             self.assertEqual(evidence(champion, registry), "UNKNOWN")
