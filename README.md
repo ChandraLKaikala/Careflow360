@@ -72,7 +72,7 @@ Evaluation holds out complete patient groups. It records accuracy, balanced accu
 
 MLflow records the notebook source SHA-256 and pinned environment. Registration verifies the actual saved artifact before changing `Champion`; retry release manifests and an incumbent check guard promotion. The job's single-writer setting matters because the alias API is not a general compare-and-swap lock for independent external writers.
 
-Daily inference pins the approved numeric model version. Intake predictions are insert-only at `(patient_id, encounter_id)` grain and include eligible historical encounters no longer current in Patient 360. Vital-revision history is keyed by patient, encounter and vital event ID; conflicting event payloads stop that writer. The default task drains at most two batches of 4,000 rows for each scoring path, reports deferred work and prioritizes the current replay.
+Daily inference pins the approved numeric model version. Intake predictions are insert-only at `(patient_id, encounter_id)` grain and include eligible historical encounters no longer current in Patient 360. Vital-revision history is keyed by patient, encounter and vital event ID; conflicting event payloads stop that writer. The default task drains at most two batches of 4,000 rows for each scoring path, reports deferred work and prioritizes the current replay. Vital history counts distinguish existing keyed rows, staged and scored revisions, and confirmed insertions.
 
 The [model runbook](docs/MODEL_OPERATIONS.md) explains lineage, release recovery, numeric/categorical drift, prediction distributions, revised-vital sensitivity and prospective occupancy errors. Dashboard model agreement can include training observations; it differs from held-out MLflow evaluation.
 
@@ -90,7 +90,7 @@ The [Genie configuration](extensions/genie/careflow_space.json) references seven
 
 Earlier documentation records a dashboard published with embedded credentials. Its current credentials, sharing scope and effective dataset permissions could not be inspected during this audit. Review those read-only before considering publication; no live access settings were changed.
 
-The optional [Streamlit app](extensions/app/README.md) provides aggregate SQL queries with validated resource bindings, a two-minute cache and seven-day/100-group query bounds. Its service-principal access and deployment are separate from the core bundle. Never supply real patient information.
+The optional [Streamlit app](extensions/app/README.md) provides aggregate SQL queries with validated resource bindings, a two-minute cache and seven-day/100-group query bounds. The department chart requires unique admitted patients and agreement with the active, ED and ICU KPI counts. Its service-principal access and deployment are separate from the core bundle. Never supply real patient information.
 
 ## Optional AI and policy scope
 

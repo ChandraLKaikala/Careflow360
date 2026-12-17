@@ -139,7 +139,31 @@ def verified_snapshot(data, now):
     return latest, snapshot
 
 
+def verified_census(data, latest):
+    """Reject ambiguous patient counts and mismatched cached aggregates."""
+    if latest is None or data["department"].duplicated().any() or not data["department"].map(
+            lambda value: isinstance(value, str) and bool(value.strip())).all():
+        return None
+    data = data.copy()
+    data["patients"] = valid_chart_counts(data["patients"])
+    if data["patients"].isna().any() or (data["patients"] <= 0).any():
+        return None
+    totals = {"active_patients": data["patients"].sum(),
+              "ed_patients": data.loc[data["department"] == "Emergency", "patients"].sum(),
+              "icu_patients": data.loc[data["department"] == "ICU", "patients"].sum()}
+    for name, total in totals.items():
+        value = latest.get(name)
+        if isinstance(value, str):
+            if not value.isascii() or not value.isdigit() or len(value) > 19:
+                return None
+            value = int(value)
+        if pd.api.types.is_bool(value) or pd.isna(value) or value != total:
+            return None
+    return data
+
+
 st.subheader("Current operational snapshot")
+latest = None
 kpi = load_section("Operational snapshot", queries.kpi)
 if kpi is not None and not kpi.empty:
     try:
@@ -169,15 +193,13 @@ elif kpi is not None:
 st.subheader("Current department census")
 census = load_section("Department census", queries.census)
 if census is not None:
-    if census.empty:
+    census = verified_census(census, latest)
+    if census is None:
+        st.warning("Department census is ambiguous or does not match the KPI snapshot. Refresh before comparing.")
+    elif census.empty:
         st.info("No currently admitted patients in the synthetic dataset.")
     else:
-        census = census.copy()
-        census["patients"] = valid_chart_counts(census["patients"])
-        if census["patients"].isna().any():
-            st.warning("Department counts contain unavailable values; chart withheld.")
-        else:
-            st.bar_chart(census.set_index("department")["patients"])
+        st.bar_chart(census.set_index("department")["patients"])
 
 def hourly_chart_groups(data, group, count):
     keys = ["event_hour", group]

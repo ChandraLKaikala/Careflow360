@@ -52,7 +52,7 @@ class VitalRevisionIntegrityTests(unittest.TestCase):
                 ("q", " ", "bad-encounter"), ("q", "e", " "), ("q", "e", "valid"),
             ])
             self.assertEqual(dict(db.execute(function("history")).fetchone()),
-                             {"invalid_keys": 2, "duplicate_keys": 1})
+                             {"invalid_keys": 2, "duplicate_keys": 1, "existing_keyed_rows": 5})
 
     def test_delta_commit_count_comes_from_its_merge_result(self):
         spark, source = Mock(), Mock()

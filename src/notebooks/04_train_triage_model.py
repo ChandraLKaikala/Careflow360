@@ -883,9 +883,11 @@ def vital_history_integrity_query(table):
     invalid = " OR ".join(f"{key} IS NULL OR TRIM({key}) = ''" for key in revision_keys)
     return f"""
         WITH keyed AS (SELECT {keys} FROM {table} WHERE vital_event_id IS NOT NULL)
-        SELECT (SELECT COUNT(*) FROM keyed WHERE {invalid}) AS invalid_keys,
+        SELECT COUNT(CASE WHEN {invalid} THEN 1 END) AS invalid_keys,
+               COUNT(*) AS existing_keyed_rows,
                (SELECT COUNT(*) FROM (SELECT {keys} FROM keyed GROUP BY {keys} HAVING COUNT(*) > 1) AS duplicates)
                  AS duplicate_keys
+        FROM keyed
     """
 
 
@@ -919,6 +921,7 @@ dbutils.jobs.taskValues.set(key="vital_revision_invalid_source_keys", value=sour
 dbutils.jobs.taskValues.set(key="vital_revision_conflicting_source_keys", value=source_integrity["conflicting_keys"])
 if source_integrity["conflicting_keys"]:
     raise RuntimeError(f"Conflicting Bronze vital revision keys: {source_integrity['conflicting_keys']}")
+previous_keyed_rows = 0
 if spark.catalog.tableExists(history_table):
     required = {"scoring_job_run_id": "STRING", "vital_event_id": "STRING", "raw_max_probability": "DOUBLE",
                 "feature_snapshot_ts": "TIMESTAMP", "intake_event_id": "STRING", "feature_inputs_ingested_at": "TIMESTAMP"}
@@ -928,6 +931,7 @@ if spark.catalog.tableExists(history_table):
     history_integrity = spark.sql(vital_history_integrity_query(history_table)).first()
     if history_integrity["invalid_keys"] or history_integrity["duplicate_keys"]:
         raise RuntimeError("Vital prediction history contains invalid or duplicate event keys")
+    previous_keyed_rows = history_integrity["existing_keyed_rows"]
 
 revision_intake = intake_facts.select(*encounter_keys, "intake_event_id", "triage_ts",
                                      F.col("_ingest_ts").alias("intake_ingested_at"), *features)
@@ -946,6 +950,7 @@ def remaining_vital_revisions():
 
 
 revision_staged = 0
+revision_scored = 0
 revision_committed = 0
 for batch_index in range(max_scoring_batches):
     revision_rows = (
@@ -965,14 +970,19 @@ for batch_index in range(max_scoring_batches):
         raise RuntimeError("Duplicate vital-event keys in scoring input")
     revision_staged += len(batch)
     updates = lineage_predictions(batch, revision_rows.schema)
+    revision_scored += len(batch)
     revision_committed += write_vital_revision_batch(spark, history_table, updates, len(batch))
     if len(batch) < max_local_rows:
         break
 deferred_revisions = remaining_vital_revisions().count()
+dbutils.jobs.taskValues.set(key="vital_history_existing_keyed_rows", value=previous_keyed_rows)
 dbutils.jobs.taskValues.set(key="vital_revisions_staged", value=revision_staged)
+dbutils.jobs.taskValues.set(key="vital_revisions_scored", value=revision_scored)
 dbutils.jobs.taskValues.set(key="vital_revisions_committed", value=revision_committed)
 dbutils.jobs.taskValues.set(key="vital_revisions_deferred", value=deferred_revisions)
-print(f"Vital revisions staged: {revision_staged}; committed: {revision_committed}; deferred: {deferred_revisions}")
+print(f"Vital history keyed rows before scoring: {previous_keyed_rows}. "
+      f"Staged: {revision_staged}, scored: {revision_scored}, inserted: {revision_committed}, "
+      f"deferred: {deferred_revisions}")
 
 # Compare recent synthetic intake with the preceding three weeks, retaining
 # each window's sample size. Legacy rows have unknown score times and lineage.

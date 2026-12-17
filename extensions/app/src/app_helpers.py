@@ -113,12 +113,22 @@ def build_queries(
             LIMIT 2
         """,
         census=f"""
-            SELECT COALESCE(current_department, 'Unknown') AS department,
-                   COUNT(*) AS patients
-            FROM {settings.patient_360_table}
-            WHERE is_currently_admitted = TRUE
-            GROUP BY COALESCE(current_department, 'Unknown')
-            ORDER BY patients DESC, department ASC
+            WITH keyed AS (
+                SELECT current_department, is_currently_admitted,
+                       COUNT(*) OVER (PARTITION BY patient_id) AS occurrences,
+                       NULLIF(TRIM(patient_id), '') AS identity_key
+                FROM {settings.patient_360_table}
+            ), grouped AS (
+                SELECT COALESCE(current_department, 'Unknown') AS department,
+                       COUNT(*) AS patients,
+                       MAX(CASE WHEN occurrences <> 1 OR identity_key IS NULL THEN 1 ELSE 0 END) AS invalid
+                FROM keyed
+                WHERE is_currently_admitted = TRUE
+                GROUP BY COALESCE(current_department, 'Unknown')
+            )
+            SELECT department, CASE WHEN invalid = 0 THEN patients END AS patients
+            FROM grouped
+            ORDER BY invalid DESC, patients DESC, department ASC
             LIMIT {row_limit}
         """,
         alerts=f"""

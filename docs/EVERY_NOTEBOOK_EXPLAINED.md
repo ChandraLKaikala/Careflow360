@@ -50,6 +50,8 @@ It selects the earliest eligible Silver intake per patient/encounter, projects 1
 
 Normal daily inference uses an exact registered model version. Insert-only intake predictions retain historical encounters. Bounded vital revisions record source event ID, measurement/arrival time and model lineage; identical replays do not create another known revision and conflicting payloads stop the writer. Deferred intake/revision counts are explicit. The notebook adds three monitoring views after scoring. Unknown legacy lineage is preserved, not inferred. See [model operations](MODEL_OPERATIONS.md) for release recovery and comparison limitations.
 
+The vital scoring task reports existing event-keyed history, staged, scored, inserted and deferred counts separately. The initial history count excludes legacy null event IDs and is independent of current source eligibility.
+
 ## Notebook 05 — Policy document preparation
 
 Prepares six fabricated documents in stable two-sentence chunks. Identity checks reject duplicate IDs, source collisions and unreviewed retirement of existing demo chunks. A Delta upsert preserves table identity and Change Data Feed. This is document preparation plus SQL lookup support; there is no implemented embedding/index/retrieval/answer-generation chain. A failed identity check requires investigation rather than overwrite.
