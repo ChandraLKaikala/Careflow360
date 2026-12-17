@@ -40,5 +40,50 @@ class EventIdentityContracts(unittest.TestCase):
         self.assertTrue(self.run_check(None, exists=False)[0])
         self.assertEqual(self.run_check(None, exists=False)[1], [])
 
+
+
+class ScheduledPayloadTests(unittest.TestCase):
+    def test_payload_substitutions_cannot_hide_behind_same_identity(self):
+        import sqlite3
+
+        views = ast.parse((NOTEBOOK.parent / "03_create_views.py").read_text(encoding="utf-8"))
+        columns = ast.literal_eval(next(node.value for node in views.body if isinstance(node, ast.Assign)
+                                         and node.targets[0].id == "PRESENTATION_COLUMNS"))
+        tree = ast.parse(NOTEBOOK.read_text(encoding="utf-8"))
+        func = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                    and node.name == "verify_stream_event_identity")
+        with sqlite3.connect(":memory:") as db:
+            db.row_factory = sqlite3.Row
+            db.create_function("startswith", 2, lambda value, prefix: value.startswith(prefix))
+            for stream, field in (("triage", "triage_acuity"), ("adt", "bed_id"),
+                                  ("chief_complaints", "chief_complaint_raw"), ("vitals", "fall_detected"),
+                                  ("vitals", "_source_file"), ("vitals", "_ingest_ts")):
+                for layout in ("split", "unified"):
+                    with self.subTest(stream=stream, field=field, layout=layout):
+                        bronze, silver = (f"workspace.{layer}.{stream}" if layout == "split"
+                                          else f"workspace.demo.{layer}_{stream}" for layer in ("bronze", "silver"))
+                        for layer in ("bronze", "silver"):
+                            db.execute(f"DROP TABLE IF EXISTS {layer}")
+                            db.execute(f"CREATE TABLE {layer} ({','.join(columns[layer+'_'+stream])})")
+                            db.execute(f"INSERT INTO {layer} (patient_id,encounter_id,event_id,event_ts) "
+                                       "VALUES ('Pfixture-000001','encounter','event',123)")
+
+                        def sql(statement, args):
+                            # One unique event per side. SQLite EXCEPT is equivalent for this fixture.
+                            query = statement.replace(bronze, "bronze").replace(silver, "silver")
+                            return SimpleNamespace(first=lambda: db.execute(
+                                query.replace("EXCEPT ALL", "EXCEPT"), args).fetchone())
+
+                        spark = SimpleNamespace(catalog=SimpleNamespace(tableExists=lambda _: True), sql=sql)
+                        scope = {"spark": spark, "re": re}
+                        exec(compile(ast.Module(body=[func], type_ignores=[]), "<event_identity>", "exec"), scope)
+                        check = scope[func.name]
+                        self.assertEqual(check(bronze, silver, "fixture"), [])
+                        db.execute(f"UPDATE silver SET {field}=1")
+                        self.assertTrue(check(bronze, silver, "fixture"))
+                        db.execute(f"UPDATE bronze SET {field}=1")
+                        self.assertEqual(check(bronze, silver, "fixture"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

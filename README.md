@@ -53,7 +53,7 @@ The seven tasks remain:
 3. Create presentation views and update occupancy evidence.
 4. Train or reuse the triage model and score eligible encounters.
 5. Prepare policy chunks, in parallel with the model task.
-6. Validate required assets, manifests, event identities, patient growth and predictions.
+6. Validate required assets, manifests, Bronze/Silver event identities and original payloads, patient growth and predictions.
 7. Run guarded Delta maintenance.
 
 The job allows one concurrent run. Scheduled generation chooses **50–150 patients**, records the resolved count, and reuses the original files and population on repair. Manual generation supports 50–2,000 patients and at most 50 batches. A committed replay is not regenerated under the same run ID. The [recovery guide](docs/REPLAY_RECOVERY.md) explains staging, lost acknowledgements and repair.
