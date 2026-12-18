@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Skip VACUUM when the prior completed update is at least 168 hours old, even if the interval between updates is shorter. Recheck both ages after compaction.
+
 - Record the verified triage model version before the promotion decision. Recover interrupted promotion tags only against the same READY Champion and saved verification cohort. Treat identical or empty patient cohort digests as unknown split evidence.
 
 - Require format 4 bounded-state verification receipts with distinct eligible ADT counts and full CDC sequence intervals. Regenerate both verification receipts before preparing a migration. Existing pipeline and checkpoint settings are unchanged.

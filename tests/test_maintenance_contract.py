@@ -129,7 +129,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
             if "event_log(" in statement:
                 if event_log_failure:
                     raise PermissionError("event log unavailable")
-                return SimpleNamespace(first=lambda: progress)
+                return SimpleNamespace(first=progress if callable(progress) else lambda: progress)
             if statement.startswith("DESCRIBE DETAIL"):
                 index = sum(stmt.startswith("DESCRIBE DETAIL") for stmt in statements) - 1
                 row = detail_rows[index] if detail_rows else {"format": "delta", "numFiles": files,
@@ -181,9 +181,38 @@ class MaintenanceExecutionTests(unittest.TestCase):
         backlog = next(stmt for stmt in statements if "cloud_files_state(" in stmt)
         self.assertIn("ingestion_state IS NULL OR ingestion_state <> 'INGESTED'", backlog)
 
+    def test_vacuum_requires_prior_success_inside_the_current_retention_window(self):
+        checked = datetime(2026, 12, 18, 2, tzinfo=timezone.utc)
+        def observation(age):
+            return {"state": "COMPLETED", "latest_age_hours": 20,
+                    "latest_success": checked - timedelta(hours=20),
+                    "prior_success": checked - age,
+                    "prior_age_hours": int(age.total_seconds() // 3600),
+                    "completed_flows": 1, "latest_error": None}
+
+        within = observation(timedelta(hours=168) - timedelta(seconds=1))
+        at_limit = observation(timedelta(hours=168))
+        for progress, allowed in [
+            (within, True), (at_limit, False), (observation(timedelta(hours=180)), False),
+            ({**within, "prior_age_hours": None}, False),
+            ({**within, "prior_age_hours": 19}, False),
+            ({**within, "prior_age_hours": 167.0}, False),
+        ]:
+            with self.subTest(progress=progress):
+                statements = self.run_maintenance(progress, 32)
+                self.assertTrue(any(stmt.startswith("OPTIMIZE") for stmt in statements))
+                self.assertEqual(any(stmt.startswith("VACUUM") for stmt in statements), allowed)
+
+        # Approval at preflight must expire even when the two updates stay unchanged.
+        later = {**within, "prior_age_hours": 168}
+        reads = iter((within, later))
+        statements = self.run_maintenance(lambda: next(reads), 32)
+        self.assertEqual(sum("event_log(" in stmt for stmt in statements), 2)
+        self.assertFalse(any(stmt.startswith("VACUUM") for stmt in statements))
+
     def test_invalid_metadata_and_backlog_cannot_authorize_vacuum(self):
         now = datetime.now(timezone.utc)
-        healthy = {"state": "COMPLETED", "latest_age_hours": 2,
+        healthy = {"state": "COMPLETED", "latest_age_hours": 2, "prior_age_hours": 26,
                    "latest_success": now, "prior_success": now - timedelta(days=1),
                    "completed_flows": 1, "latest_error": None}
         for invalid in (-1, True, 3.5):
@@ -198,7 +227,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
     def test_vacuum_uses_health_and_optimize_uses_file_threshold(self):
         now = datetime.now(timezone.utc)
         healthy = {
-            "state": "COMPLETED", "latest_age_hours": 2, "latest_success": now,
+            "state": "COMPLETED", "latest_age_hours": 2, "prior_age_hours": 26, "latest_success": now,
             "prior_success": now - timedelta(days=1),
             "completed_flows": 1, "latest_error": None,
         }

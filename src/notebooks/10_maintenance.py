@@ -102,6 +102,7 @@ def checkpoint_health(pipeline_table):
         )
         SELECT boundary.state,
                timestampdiff(HOUR, boundary.timestamp, current_timestamp()) AS latest_age_hours,
+               timestampdiff(HOUR, boundary.prior_success, current_timestamp()) AS prior_age_hours,
                boundary.prior_success,
                boundary.timestamp AS latest_success,
                coalesce(flows.completed_flows, 0) AS completed_flows,
@@ -114,8 +115,12 @@ def checkpoint_health(pipeline_table):
 
 def permits_vacuum(progress):
     if (progress is None or progress["state"] != "COMPLETED"
-            or progress["latest_age_hours"] is None
+            or type(progress["latest_age_hours"]) is not int
             or not 0 <= progress["latest_age_hours"] < 36
+            # A short interval between updates can still start outside retention.
+            # Use whole hours from the same SQL clock, including on the final recheck.
+            or type(progress["prior_age_hours"]) is not int
+            or not progress["latest_age_hours"] <= progress["prior_age_hours"] < 168
             or progress["prior_success"] is None
             or progress["completed_flows"] != sum(name.startswith(f"{PIPELINE}.") for name in TABLES)
             or (progress["latest_error"] is not None
