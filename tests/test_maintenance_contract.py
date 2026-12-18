@@ -170,6 +170,43 @@ class MaintenanceExecutionTests(unittest.TestCase):
         self.assertFalse(any("event_log(" in stmt or "cloud_files_state(" in stmt or
                              stmt.startswith(("OPTIMIZE", "VACUUM")) for stmt in statements))
 
+    def test_only_executor_telemetry_can_follow_completion_without_masking_it(self):
+        # Exercise the actual flow-ranking CTEs with offline equivalents for
+        # Spark's JSON accessor, RLIKE operator, struct fields and clock.
+        import sqlite3
+        query = next(q for q in self.run_maintenance(None, 32) if "event_log(" in q)
+        flows = query.split("), flow_updates AS (", 1)[1].split("), flows AS (", 1)[0]
+        flows = (flows.replace("event_log(TABLE(workspace.careflow360.bronze_adt))", "events AS origin")
+                 .replace("current_timestamp() - INTERVAL 36 HOURS", "0")
+                 .replace("current_timestamp()", "100")
+                 .replace("get_json_object", "json_extract")
+                 .replace(" RLIKE ", " REGEXP "))
+        sql = f"WITH flow_updates AS ({flows}) SELECT count(*) FROM completed_flow_heads"
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.create_function("regexp", 2, lambda pattern, s: int(bool(s and re.search(pattern, s))))
+        db.execute("CREATE TABLE events(update_id,flow_name,timestamp,event_type,level,details)")
+        insert = "INSERT INTO events VALUES ('u','workspace.careflow360.bronze_adt',?,'flow_progress',?,?)"
+        completed = '{"flow_progress":{"status":"COMPLETED"}}'
+        times = '{"flow_progress":{"metrics":{"executor_time_ms":118362,"executor_cpu_time_ms":5919}}}'
+        db.execute(insert, (40, "INFO", completed))
+        for level, payload, expected in [
+            ("METRICS", times, 1), ("INFO", times, 0), ("ERROR", times, 0),
+            ("METRICS", times.replace("5919", "-1"), 0),
+            ("METRICS", times.replace('"metrics"', '"status":null,"metrics"'), 0),
+            ("METRICS", times.replace('"metrics"', '"status":"FAILED","metrics"'), 0),
+            ("METRICS", None, 0), ("INFO", '{"flow_progress":{"status":"RUNNING"}}', 0),
+        ]:
+            with self.subTest(level=level, payload=payload):
+                db.execute("DELETE FROM events WHERE timestamp > 40")
+                db.execute(insert, (60, level, payload))
+                self.assertEqual(db.execute(sql).fetchone()[0], expected)
+        db.execute("DELETE FROM events")
+        db.execute(insert, (60, "METRICS", times))
+        self.assertEqual(db.execute(sql).fetchone()[0], 0)
+        db.executemany(insert, [(40, "INFO", completed)] * 2)
+        self.assertEqual(db.execute(sql).fetchone()[0], 0)
+
     def test_ambiguous_or_future_flow_evidence_is_not_counted(self):
         statements = self.run_maintenance(None, 32)
         query = next(stmt for stmt in statements if "event_log(" in stmt)

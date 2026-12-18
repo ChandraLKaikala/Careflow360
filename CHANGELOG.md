@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep completed Lakeflow statuses visible when executor timing records arrive later. Unrecognized records and ambiguous latest statuses still prevent cleanup.
 - Skip VACUUM when the prior completed update is at least 168 hours old, even if the interval between updates is shorter. Recheck both ages after compaction.
 
 - Record the verified triage model version before the promotion decision. Recover interrupted promotion tags only against the same READY Champion and saved verification cohort. Treat identical or empty patient cohort digests as unknown split evidence.
