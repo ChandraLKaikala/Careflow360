@@ -7,6 +7,12 @@ notebooks. GitHub Actions runs the repository tests on pull requests and on
 plans the changes, and applies that exact plan. The deployment uses serverless
 compute and does not start a job or pipeline run.
 
+## Credential scan
+
+CI retries the pinned Gitleaks download up to twice for transient HTTP failures,
+timeouts or refused connections. A failed download or checksum mismatch blocks
+validation. Both Git history and the current checkout must pass the scan.
+
 ## Deployment status
 
 The existing job and pipeline are bound to `ci`. Pipeline deployment mode comes from the bundle target. Development targets retain development behavior and keep their schedules paused and can be run manually. The bound `ci` target keeps its existing enabled daily schedule. Run **CareFlow360 repository checks** manually on `main` to deploy on demand. Automatic deployment on pushes to `main` requires the repository opt-in below. If the workflow is blocked, follow the [reviewed manual deployment from main](DATABRICKS_WORKSPACE_SYNC.md#step-2--deploy-the-existing-bundle-from-github-main).
