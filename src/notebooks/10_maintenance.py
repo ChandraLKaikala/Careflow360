@@ -56,6 +56,13 @@ def checkpoint_health(pipeline_table):
     # Read progress from the pipeline-owned event log. A recent completed update
     # and a prior completed update within retention are required. This is a
     # continuity gate, not a direct read or repair of checkpoint files.
+    # Lakeflow emits executor timings after COMPLETED. Match only the observed
+    # compact, status-free payload. Unknown formats remain in the ranking.
+    milliseconds = r'(?:0|[1-9][0-9]{0,17})'
+    executor_times = (
+        r'^[{]"flow_progress":[{]"metrics":[{]"executor_time_ms":' + milliseconds
+        + r',"executor_cpu_time_ms":' + milliseconds + r'[}][}][}]$'
+    )
     return spark.sql(f"""
         WITH updates AS (
           SELECT timestamp,
@@ -84,6 +91,7 @@ def checkpoint_health(pipeline_table):
                                     ORDER BY timestamp DESC) AS rank
           FROM event_log(TABLE({pipeline_table}))
           WHERE event_type = 'flow_progress'
+            AND NOT coalesce(level = 'METRICS' AND details RLIKE '{executor_times}', false)
             AND origin.flow_name IN ({flow_names})
             AND timestamp >= current_timestamp() - INTERVAL 36 HOURS
             AND timestamp <= current_timestamp()
