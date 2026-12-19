@@ -74,7 +74,7 @@ class VitalRevisionIntegrityTests(unittest.TestCase):
     def test_delta_commit_count_comes_from_its_merge_result(self):
         spark, source = Mock(), Mock()
         spark.catalog.tableExists.return_value = True
-        commit = nodes_from_source(ML_PATH, {"write_vital_revision_batch"}, {
+        commit = nodes_from_source(ML_PATH, {"write_vital_revision_batch", "merge_prediction_rows"}, {
             "revision_keys": ["patient_id", "encounter_id", "vital_event_id"],
         })["write_vital_revision_batch"]
         spark.sql.return_value.first.return_value = {"num_inserted_rows": 1}
@@ -83,7 +83,10 @@ class VitalRevisionIntegrityTests(unittest.TestCase):
         self.assertIn("WHEN NOT MATCHED THEN INSERT *", query)
         self.assertNotIn("WHEN MATCHED", query)
         self.assertRegex(query, re.compile(r"t\.vital_event_id = s\.vital_event_id"))
-        for result in ({"num_inserted_rows": 3}, {"num_inserted_rows": -1}, {"num_inserted_rows": None}):
+        for result in ({"num_inserted_rows": 3}, {"num_inserted_rows": -1}, {"num_inserted_rows": None},
+                       None, {}, {"num_inserted_rows": True}, {"num_inserted_rows": 1, "num_affected_rows": 2},
+                       {"num_inserted_rows": 1, "num_updated_rows": 1},
+                       {"num_inserted_rows": 1, "num_deleted_rows": 1}):
             spark.sql.return_value.first.return_value = result
             with self.assertRaisesRegex(RuntimeError, "MERGE result"):
                 commit(spark, "safe.history", source, 2)

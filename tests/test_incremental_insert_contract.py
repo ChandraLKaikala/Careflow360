@@ -4,6 +4,7 @@ These mocks do not replace a Databricks/Lakeflow runtime integration run.
 """
 import ast
 import pathlib
+import sqlite3
 import types
 import unittest
 
@@ -133,56 +134,50 @@ class FakeSpark:
         return FakeTable(self.datasets[name])
 
 
-class FakeDeltaBuilder:
-    def __init__(self, target):
-        self.target = target
-        self.source = None
-        self.key = None
-        self.insert_only = False
-
-    def merge(self, source, condition):
-        self.source = source
-        self.key = condition
-        return self
-
-    def whenNotMatchedInsertAll(self):
-        self.insert_only = True
-        return self
-
-    def execute(self):
-        assert self.key == ("target.patient_id = new.patient_id "
-                            "AND target.encounter_id = new.encounter_id")
-        assert self.insert_only
-        existing = {(r["patient_id"], r["encounter_id"]) for r in self.target.rows}
-        for row in self.source.rows:
-            pair = (row["patient_id"], row["encounter_id"])
-            if pair not in existing:
-                self.target.rows.append(dict(row))
-                existing.add(pair)
-
-
-class FakeDeltaTable:
-    target = None
-
-    @classmethod
-    def forName(cls, spark, name):
-        cls.target = spark.table(name)
-        return cls
-
-    @classmethod
-    def alias(cls, name):
-        assert name == "target"
-        return FakeDeltaBuilder(cls.target)
-
-
-class FakeSource:
+class PredictionSpark(FakeSpark):
+    """Run the notebook count query on SQLite, simulating Delta statement receipts."""
     def __init__(self, rows):
-        self.rows = rows
-        self.columns = ["patient_id", "encounter_id", "predicted_triage_acuity"]
+        super().__init__({"predictions": rows} if rows is not None else {})
+        self.staged = None
+        self.sql_calls = []
 
-    def alias(self, name):
-        assert name == "new"
-        return self
+    def source(self, rows):
+        return types.SimpleNamespace(
+            columns=FakeTable(rows).columns,
+            createOrReplaceTempView=lambda name: self.stage(name, rows),
+        )
+
+    def stage(self, name, rows):
+        assert name == "careflow_new_intake_predictions"
+        self.staged = rows
+
+    def sql(self, statement):
+        statement = " ".join(statement.split())
+        self.sql_calls.append(statement)
+        if statement.startswith("SELECT"):
+            with sqlite3.connect(":memory:") as db:
+                db.row_factory = sqlite3.Row
+                db.execute("CREATE TABLE predictions (patient_id TEXT, encounter_id TEXT)")
+                db.executemany("INSERT INTO predictions VALUES (:patient_id, :encounter_id)",
+                               self.datasets["predictions"])
+                row = db.execute(statement).fetchone()
+                return types.SimpleNamespace(first=lambda: row)
+        if statement.startswith("CREATE"):
+            assert statement == ("CREATE TABLE predictions USING DELTA AS SELECT * "
+                                 "FROM careflow_new_intake_predictions")
+            assert "predictions" not in self.datasets
+            self.datasets["predictions"] = list(self.staged)
+            return
+        assert statement == ("MERGE INTO predictions AS t USING careflow_new_intake_predictions AS s "
+                             "ON t.patient_id = s.patient_id AND t.encounter_id = s.encounter_id "
+                             "WHEN NOT MATCHED THEN INSERT *")
+        target = self.datasets["predictions"]
+        existing = {(r["patient_id"], r["encounter_id"]) for r in target}
+        inserted = [r for r in self.staged if (r["patient_id"], r["encounter_id"]) not in existing]
+        target.extend(inserted)
+        return types.SimpleNamespace(first=lambda: types.SimpleNamespace(
+            asDict=lambda: {"num_inserted_rows": len(inserted), "num_affected_rows": len(inserted),
+                            "num_deleted_rows": 0, "num_updated_rows": 0}))
 
 
 class InsertValidationTests(unittest.TestCase):
@@ -239,52 +234,68 @@ class InsertValidationTests(unittest.TestCase):
 
 
 class PredictionMergeTests(unittest.TestCase):
+    def setUp(self):
+        scope = {"encounter_keys": ["patient_id", "encounter_id"]}
+        for name in ("merge_prediction_rows", "intake_history_count", "insert_new_patient_predictions"):
+            scope[name] = function_from_notebook(ML_PATH, name, scope)
+        self.insert = scope["insert_new_patient_predictions"]
+
+    @staticmethod
+    def prediction(patient, encounter, acuity):
+        return dict(patient_id=patient, encounter_id=encounter, predicted_triage_acuity=acuity)
+
     def test_merge_preserves_old_predictions_and_adds_new_only(self):
-        rows = [{"patient_id": "P000001", "encounter_id": "old", "predicted_triage_acuity": 2}]
-        target_dataset = FakeTable(rows)
-        spark = FakeSpark({"predictions": rows})
-        spark.table = lambda _: target_dataset
-        FakeDeltaTable.target = target_dataset
-        source = FakeSource([
-            {"patient_id": "P000001", "encounter_id": "old", "predicted_triage_acuity": 5},
-            {"patient_id": "P000001", "encounter_id": "new", "predicted_triage_acuity": 4},
-            {"patient_id": "Pjob123-000001", "encounter_id": "new", "predicted_triage_acuity": 1},
-        ])
-        guard = function_from_notebook(ML_PATH, "insert_new_patient_predictions",
-                                       {"DeltaTable": FakeDeltaTable, "F": Functions})
-        self.assertEqual(guard(spark, "predictions", source), "insert_only_merge")
-        # Existing pair untouched (insert-only); the returning patient's NEW
-        # encounter and the new patient's encounter are appended: history kept.
-        self.assertEqual(len(target_dataset.rows), 3)
-        self.assertEqual(target_dataset.rows[0]["predicted_triage_acuity"], 2)
-        self.assertEqual(target_dataset.rows[1]["encounter_id"], "new")
-        self.assertEqual(target_dataset.rows[2]["patient_id"], "Pjob123-000001")
+        old = self.prediction("P000001", "old", 2)
+        spark = PredictionSpark([old.copy()])
+        incoming = [self.prediction("P000001", "old", 5),
+                    self.prediction("P000001", "new", 4),
+                    self.prediction("Pjob123-000001", "new", 1)]
+        self.assertEqual(self.insert(spark, "predictions", spark.source(incoming), 3), (2, 3))
+        self.assertEqual(self.insert(spark, "predictions", spark.source(incoming), 3), (0, 3))
+        self.assertEqual(spark.datasets["predictions"], [old, *incoming[1:]])
 
     def test_existing_duplicate_patient_encounter_pairs_are_rejected(self):
-        spark = FakeSpark({"predictions": [
-            {"patient_id": "P1", "encounter_id": "E1", "predicted_triage_acuity": 2},
-            {"patient_id": "P1", "encounter_id": "E1", "predicted_triage_acuity": 3},
-        ]})
-        guard = function_from_notebook(ML_PATH, "insert_new_patient_predictions",
-                                       {"DeltaTable": FakeDeltaTable, "F": Functions})
+        spark = PredictionSpark([self.prediction("P1", "E1", 2), self.prediction("P1", "E1", 3)])
         with self.assertRaisesRegex(RuntimeError, r"duplicate \(patient_id, encounter_id\) pairs"):
-            guard(spark, "predictions", FakeSource([]))
+            self.insert(spark, "predictions", spark.source([self.prediction("P2", "E1", 3)]), 1)
+        self.assertIsNone(spark.staged)
 
     def test_returning_patient_history_rows_are_not_duplicates(self):
-        # Encounter grain: two rows for one patient with DIFFERENT encounters
-        # are legitimate history, not a duplicate-pair violation.
-        spark = FakeSpark({"predictions": [
-            {"patient_id": "P1", "encounter_id": "E1", "predicted_triage_acuity": 2},
-            {"patient_id": "P1", "encounter_id": "E2", "predicted_triage_acuity": 3},
-        ]})
-        guard = function_from_notebook(ML_PATH, "insert_new_patient_predictions",
-                                       {"DeltaTable": FakeDeltaTable, "F": Functions})
-        self.assertEqual(
-            guard(spark, "predictions", FakeSource([
-                {"patient_id": "P2", "encounter_id": "E9", "predicted_triage_acuity": 1},
-            ])),
-            "insert_only_merge",
-        )
+        spark = PredictionSpark([self.prediction("P1", "E1", 2), self.prediction("P1", "E2", 3)])
+        new = self.prediction("P2", "E9", 1)
+        self.assertEqual(self.insert(spark, "predictions", spark.source([new]), 1), (1, 3))
+        self.assertEqual(spark.datasets["predictions"][-1], new)
+
+    def test_bootstrap_and_intervening_insert_are_reconciled(self):
+        spark = PredictionSpark(None)
+        first, extra = self.prediction("P1", "E1", 2), self.prediction("P2", "E2", 3)
+        committed, prior = self.insert(spark, "predictions", spark.source([first]), 1)
+        self.assertEqual((committed, prior), (1, 1))
+        spark.datasets["predictions"].append(extra)
+        with self.assertRaisesRegex(RuntimeError, "Reconcile"):
+            self.insert(spark, "predictions", spark.source([extra]), 1, prior)
+        self.assertEqual(spark.datasets["predictions"], [first, extra])
+        # A clean retry takes a fresh baseline and never reports someone else's inserts.
+        self.assertEqual(self.insert(spark, "predictions", spark.source([extra]), 1), (0, 2))
+
+    def test_invalid_history_or_schema_mismatch_rejected_before_staging(self):
+        for patient, encounter in ((None, "e"), ("p", None), (" ", "e"), ("p", "")):
+            spark = PredictionSpark([self.prediction(patient, encounter, 1)])
+            with self.assertRaisesRegex(RuntimeError, "invalid patient"):
+                self.insert(spark, "predictions", spark.source([self.prediction("p", "e", 1)]), 1)
+            self.assertIsNone(spark.staged)
+        spark = PredictionSpark([])
+        source = spark.source([self.prediction("p", "e", 1)])
+        source.columns.append("new_field")
+        with self.assertRaisesRegex(RuntimeError, "schema"):
+            self.insert(spark, "predictions", source, 1)
+        self.assertIsNone(spark.staged)
+
+    def test_postwrite_duplicates_fail_even_when_total_rows_agree(self):
+        row = self.prediction("P1", "E1", 1)
+        with self.assertRaisesRegex(RuntimeError, "duplicate"):
+            spark = PredictionSpark(None)
+            self.insert(spark, "predictions", spark.source([row, row]), 2)
 
 
 class JobParameterTests(unittest.TestCase):

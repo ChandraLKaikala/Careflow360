@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Separate scored intake encounters from confirmed insertions. Reject contradictory Delta receipts and changed intake history before publishing completion counts.
+
 - Recheck Lakeflow progress after the landing scans and stop remaining VACUUM operations if the approved update or retention evidence changes.
 - Keep completed Lakeflow statuses visible when executor timing records arrive later. Unrecognized records and ambiguous latest statuses still prevent cleanup.
 - Skip VACUUM when the prior completed update is at least 168 hours old, even if the interval between updates is shorter. Recheck both ages after compaction.

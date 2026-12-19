@@ -85,6 +85,9 @@ class ModelOutputContractTests(unittest.TestCase):
                 "patient_id": ["P1", "P2"],
                 "encounter_id": ["E1_new", None],
             }), 2)
+        for key in ("patient_id", "encounter_id"):
+            with self.subTest(key=key), self.assertRaisesRegex(RuntimeError, "invalid patient or encounter"):
+                guard(current.assign(**{key: ["valid", " \t"]}), 2)
         with self.assertRaisesRegex(RuntimeError, "no current patient"):
             guard(current.iloc[:0], 0)
         source = (ROOT / "src/notebooks/04_train_triage_model.py").read_text(encoding="utf-8")

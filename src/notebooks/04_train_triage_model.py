@@ -820,6 +820,9 @@ def ensure_current_patient_coverage(scored, pair_count):
         )
     if scored[["patient_id", "encounter_id"]].isna().any().any():
         raise RuntimeError("Scoring rows have null patient or encounter IDs")
+    if any(not isinstance(key, str) or not key.strip()
+           for column in ("patient_id", "encounter_id") for key in scored[column]):
+        raise RuntimeError("Scoring rows have invalid patient or encounter IDs")
     if scored.duplicated(["patient_id", "encounter_id"]).any():
         raise RuntimeError("Scoring rows contain duplicate current patient encounters")
 
@@ -877,38 +880,69 @@ def lineage_predictions(pdf, feature_schema):
 # Never overwrite or delete existing predictions. Insert-only MERGE at
 # (patient_id, encounter_id) grain is idempotent: matched pairs stay put and
 # a returning patient's new encounter is appended, preserving history.
-from delta.tables import DeltaTable
+def merge_prediction_rows(spark, target_name, view, keys, staged):
+    # Spark SQL exposes the statement's own MERGE receipt on the serverless runtime.
+    equality = " AND ".join(f"t.{key} = s.{key}" for key in keys)
+    row = spark.sql(f"""
+        MERGE INTO {target_name} AS t USING {view} AS s ON {equality}
+        WHEN NOT MATCHED THEN INSERT *
+    """).first()
+    metrics = row.asDict() if row is not None and hasattr(row, "asDict") else row
+    inserted = metrics.get("num_inserted_rows") if isinstance(metrics, dict) else None
+    if (type(inserted) is not int or not 0 <= inserted <= staged
+            or any(key in metrics and (type(metrics[key]) is not int or metrics[key] != expected)
+                   for key, expected in (("num_updated_rows", 0), ("num_deleted_rows", 0),
+                                         ("num_affected_rows", inserted)))):
+        raise RuntimeError("Unexpected insert-only prediction MERGE result")
+    return inserted
 
 
-def insert_new_patient_predictions(spark, target_name, source):
-    if not spark.catalog.tableExists(target_name):
-        source.createOrReplaceTempView("careflow_new_intake_predictions")
-        spark.sql(f"CREATE TABLE {target_name} USING DELTA AS SELECT * FROM careflow_new_intake_predictions")
-        return "created"
-    target = spark.table(target_name)
-    target_columns = set(target.columns)
-    source_columns = set(source.columns)
-    if target_columns != source_columns:
-        raise RuntimeError(
-            f"Prediction target schema does not match source; "
-            f"target_only={sorted(target_columns - source_columns)}, "
-            f"source_only={sorted(source_columns - target_columns)}"
-        )
-    dup = (
-        target.groupBy("patient_id", "encounter_id").count()
-        .where(F.col("count") > 1)
-        .limit(1).count()
-    )
-    if dup:
+def intake_history_count(spark, target_name):
+    row = spark.sql(f"""
+        SELECT COUNT(*) AS pairs, COALESCE(MAX(copies), 0) AS max_copies,
+               COUNT(CASE WHEN patient_id IS NULL OR TRIM(patient_id) = ''
+                            OR encounter_id IS NULL OR TRIM(encounter_id) = '' THEN 1 END) AS invalid_keys
+        FROM (SELECT patient_id, encounter_id, COUNT(*) AS copies
+              FROM {target_name} GROUP BY patient_id, encounter_id) AS encounters
+    """).first()
+    if row is None or row["invalid_keys"] != 0:
+        raise RuntimeError("Existing prediction table has invalid patient or encounter IDs")
+    if row["max_copies"] > 1:
         raise RuntimeError("Existing prediction table has duplicate (patient_id, encounter_id) pairs")
-    (DeltaTable.forName(spark, target_name).alias("target")
-        .merge(source.alias("new"), "target.patient_id = new.patient_id AND target.encounter_id = new.encounter_id")
-        .whenNotMatchedInsertAll()
-        .execute())
-    return "insert_only_merge"
+    return row["pairs"]
+
+
+def insert_new_patient_predictions(spark, target_name, source, staged, prior=None):
+    view = "careflow_new_intake_predictions"
+    if prior is None and not spark.catalog.tableExists(target_name):
+        source.createOrReplaceTempView(view)
+        spark.sql(f"CREATE TABLE {target_name} USING DELTA AS SELECT * FROM {view}")
+        prior, inserted = 0, staged
+    else:
+        target_columns = set(spark.table(target_name).columns)
+        source_columns = set(source.columns)
+        if target_columns != source_columns:
+            raise RuntimeError(
+                f"Prediction target schema does not match source; "
+                f"target_only={sorted(target_columns - source_columns)}, "
+                f"source_only={sorted(source_columns - target_columns)}"
+            )
+        if prior is None:
+            prior = intake_history_count(spark, target_name)
+        source.createOrReplaceTempView(view)
+        inserted = merge_prediction_rows(spark, target_name, view, encounter_keys, staged)
+
+    # Reuse this readback as the next batch's baseline. This detects count
+    # changes and duplicate keys but cannot lock out another session.
+    current = intake_history_count(spark, target_name)
+    if current != prior + inserted:
+        raise RuntimeError("Intake history changed unexpectedly during scoring. Reconcile before retrying.")
+    return inserted, current
 
 
 intake_scored = 0
+intake_committed = 0
+intake_history_rows = None
 for batch_index in range(max_scoring_batches):
     selected = select_intake_keys(remaining_intake_keys(), replay_run_id, max_local_rows).select(*encounter_keys)
     new_encounter_count = selected.count()
@@ -918,9 +952,12 @@ for batch_index in range(max_scoring_batches):
                                       F.col("_ingest_ts").alias("feature_inputs_ingested_at"), *features).limit(max_local_rows + 1)
         score_pdf = score_rows.toPandas()
         ensure_current_patient_coverage(score_pdf, new_encounter_count)
-        write_mode = insert_new_patient_predictions(spark, prediction_table, lineage_predictions(score_pdf, score_rows.schema))
-        intake_scored += new_encounter_count
-        print(f"Intake batch {batch_index + 1}: {write_mode}; encounters={new_encounter_count}")
+        updates = lineage_predictions(score_pdf, score_rows.schema)
+        intake_scored += len(score_pdf)
+        inserted, intake_history_rows = insert_new_patient_predictions(
+            spark, prediction_table, updates, len(score_pdf), intake_history_rows)
+        intake_committed += inserted
+        print(f"Intake batch {batch_index + 1}: scored={len(score_pdf)}, inserted={inserted}")
     if new_encounter_count < max_local_rows:
         break
 
@@ -932,7 +969,9 @@ current_pending = remaining.join(current_keys, encounter_keys, "left_semi").coun
 dbutils.jobs.taskValues.set(key="historical_intake_pending", value=historical_pending)
 dbutils.jobs.taskValues.set(key="current_intake_pending", value=current_pending)
 has_backlog = historical_pending > 0
-print(f"Intake predictions written: {intake_scored}; older backlog remains: {has_backlog}")
+dbutils.jobs.taskValues.set(key="intake_predictions_scored", value=intake_scored)
+dbutils.jobs.taskValues.set(key="intake_predictions_committed", value=intake_committed)
+print(f"Intake predictions scored: {intake_scored}, inserted: {intake_committed}, pending: {historical_pending}")
 dbutils.jobs.taskValues.set(key="intake_backlog", value=str(has_backlog).lower())
 
 # First-install completion: 03_create_views defers the prediction-dependent
@@ -1044,16 +1083,7 @@ def write_vital_revision_batch(spark, history_table, source, staged):
         if committed != staged:
             raise RuntimeError("Unexpected vital history table creation row count")
         return committed
-    equality = " AND ".join(f"t.{key} = s.{key}" for key in revision_keys)
-    row = spark.sql(f"""
-        MERGE INTO {history_table} AS t USING {view} AS s ON {equality}
-        WHEN NOT MATCHED THEN INSERT *
-    """).first()
-    metrics = row.asDict() if row is not None and hasattr(row, "asDict") else row
-    inserted = metrics.get("num_inserted_rows") if metrics is not None else None
-    if type(inserted) is not int or not 0 <= inserted <= staged:
-        raise RuntimeError("Unexpected vital history MERGE result")
-    return inserted
+    return merge_prediction_rows(spark, history_table, view, revision_keys, staged)
 
 
 measurement_features = [
