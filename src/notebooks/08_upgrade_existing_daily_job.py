@@ -160,7 +160,9 @@ def checked_notebooks(client, root, model_code_revision):
         "03_create_views.py": ["CREATE OR REPLACE VIEW", "triage_predictions_current"],
         "04_train_triage_model.py": [
             "insert_new_patient_predictions",
-            "whenNotMatchedInsertAll",
+            "merge_prediction_rows",
+            "WHEN NOT MATCHED THEN INSERT *",
+            "intake_predictions_committed",
             "split_patient_holdout",
             "candidate_wins_same_holdout",
             "find_champion_version",
