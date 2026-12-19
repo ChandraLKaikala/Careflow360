@@ -124,7 +124,7 @@ with top_left:
         f"SQL query cache: {CACHE_TTL_SECONDS} seconds"
     )
 with top_right:
-    if st.button("Refresh dashboard", use_container_width=True):
+    if st.button("Refresh dashboard", width="stretch"):
         query.clear()
         st.caption("Cached query results cleared.")
 
@@ -231,7 +231,7 @@ with left:
             elif not hourly.empty:
                 st.line_chart(hourly)
             with st.expander("View aggregated alert records"):
-                st.dataframe(alerts, use_container_width=True, hide_index=True)
+                st.dataframe(alerts, width="stretch", hide_index=True)
 
 with right:
     st.subheader("ADT patient flow")
@@ -253,7 +253,7 @@ with right:
             elif not hourly_flow.empty:
                 st.bar_chart(hourly_flow)
             with st.expander("View aggregated flow records"):
-                st.dataframe(flow, use_container_width=True, hide_index=True)
+                st.dataframe(flow, width="stretch", hide_index=True)
 
 st.divider()
 st.caption(

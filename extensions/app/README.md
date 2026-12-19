@@ -68,3 +68,22 @@ python tests/static_validate.py
 Offline tests cover SQL query construction, resource validation and repository
 contracts. They **do not** test Databricks deployment, live SQL permissions,
 warehouse performance or any clinical use case.
+
+### Optional Streamlit checks
+
+From the repository root on Linux with Python 3.11, install the locked App
+packages into a separate environment and run the dashboard with generated
+aggregates. Streamlit is only required for these optional checks.
+
+```bash
+app_env="$(mktemp -d)"
+python3.11 -m venv "$app_env"
+"$app_env/bin/python" -m pip install --require-hashes -r extensions/app/src/requirements.txt
+"$app_env/bin/python" extensions/app/check_streamlit.py -v
+```
+
+The checks use Streamlit's AppTest with a simulated SQL connector and
+authentication configuration. They exercise chart and metric output, cache
+reuse, refresh, warehouse changes, stale or future snapshots, and isolated
+section failures. No workspace credentials are needed. Verify native App
+permissions and browser rendering separately.

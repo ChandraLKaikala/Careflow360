@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Update the optional App to use Streamlit’s supported stretch width and add offline checks for cache refresh and partial dashboard failures.
+
 - Separate scored intake encounters from confirmed insertions. Reject contradictory Delta receipts and changed intake history before publishing completion counts.
 
 - Recheck Lakeflow progress after the landing scans and stop remaining VACUUM operations if the approved update or retention evidence changes.

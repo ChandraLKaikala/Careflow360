@@ -119,8 +119,7 @@ observed performance for that execution. [Periodic Databricks run](https://dbc-1
 
 Edit the [app dependency inputs](../extensions/app/src/requirements.in) and rebuild the
 [app lock](../extensions/app/src/requirements.txt) for Databricks Apps on Linux and Python 3.11.
-Run the hash-verified install, dependency audit, and local app checks before
-deploying the app.
+Run the dependency audit and the [hash-verified install and Streamlit checks](../extensions/app/README.md#optional-streamlit-checks) before deploying the app.
 
 ```sh
 uv pip compile --python-version 3.11 --python-platform x86_64-manylinux_2_28 \
