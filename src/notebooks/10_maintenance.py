@@ -108,7 +108,7 @@ def checkpoint_health(pipeline_table):
           WHERE level IN ('ERROR', 'FATAL')
             AND timestamp >= current_timestamp() - INTERVAL 14 DAYS
         )
-        SELECT boundary.state,
+        SELECT boundary.state, boundary.update_id,
                timestampdiff(HOUR, boundary.timestamp, current_timestamp()) AS latest_age_hours,
                timestampdiff(HOUR, boundary.prior_success, current_timestamp()) AS prior_age_hours,
                boundary.prior_success,
@@ -123,6 +123,7 @@ def checkpoint_health(pipeline_table):
 
 def permits_vacuum(progress):
     if (progress is None or progress["state"] != "COMPLETED"
+            or not isinstance(progress["update_id"], str) or not progress["update_id"].strip()
             or type(progress["latest_age_hours"]) is not int
             or not 0 <= progress["latest_age_hours"] < 36
             # A short interval between updates can still start outside retention.
@@ -204,24 +205,24 @@ def maintain_tables():
             raise RuntimeError(f"Physical Delta table changed before maintenance: {name}")
         return file_count
 
-    def vacuum_gate():
+    def vacuum_evidence():
         try:
-            progress = checkpoint_health(f"{PIPELINE}.bronze_adt")
             backlog = input_backlog()
             print(f"Unsettled landing files by stream: {backlog}")
-            return (
-                consumer_retention_verified
-                and permits_vacuum(progress)
-                and set(backlog) == {"adt", "triage", "vitals", "chief_complaints"}
-                and all(type(count) is int and count == 0 for count in backlog.values())
-            )
+            # The four landing scans can outlive our earlier progress observation.
+            # Read the pipeline head after them, including on the final check.
+            progress = checkpoint_health(f"{PIPELINE}.bronze_adt")
+            if (permits_vacuum(progress)
+                    and set(backlog) == {"adt", "triage", "vitals", "chief_complaints"}
+                    and all(type(count) is int and count == 0 for count in backlog.values())):
+                return progress["update_id"], progress["latest_success"], progress["prior_success"]
         except Exception as error:
             # Unavailable or malformed evidence never authorizes VACUUM.
             print(f"Lakeflow progress unavailable: {type(error).__name__}.")
-            return False
+        return None
 
-    can_vacuum = consumer_retention_verified and vacuum_gate()
-    if not can_vacuum:
+    approved = vacuum_evidence() if consumer_retention_verified else None
+    if approved is None:
         print("VACUUM skipped: consumer retention, completed flows, or landing backlog not fully verified.")
 
     for table_fqn, (_, file_count) in details.items():
@@ -231,7 +232,10 @@ def maintain_tables():
             actions.append("OPTIMIZE")
         # Compaction or an independent pipeline update may change the evidence.
         # Recheck immediately before each destructive operation; this is not a lock.
-        if can_vacuum and vacuum_gate():
+        if approved is not None and vacuum_evidence() != approved:
+            print("VACUUM skipped for remaining tables: pipeline or backlog evidence changed.")
+            approved = None
+        if approved is not None:
             current_files(table_fqn)
             spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS").collect()
             actions.append("VACUUM")

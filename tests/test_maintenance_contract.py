@@ -137,7 +137,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
                 return SimpleNamespace(first=lambda: row)
             if "cloud_files_state(" in statement:
                 observed = pending_after if pending_after is not None and sum("cloud_files_state(" in stmt for stmt in statements) > 4 else pending
-                return SimpleNamespace(first=lambda: {"files": 12, "pending": observed})
+                return SimpleNamespace(first=lambda: {"files": 12, "pending": observed() if callable(observed) else observed})
             return SimpleNamespace(collect=lambda: [])
 
         definitions = {"delta_detail", "checkpoint_health", "permits_vacuum", "input_backlog", "maintain_tables"}
@@ -221,7 +221,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
     def test_vacuum_requires_prior_success_inside_the_current_retention_window(self):
         checked = datetime(2026, 12, 18, 2, tzinfo=timezone.utc)
         def observation(age):
-            return {"state": "COMPLETED", "latest_age_hours": 20,
+            return {"state": "COMPLETED", "update_id": "refresh-A", "latest_age_hours": 20,
                     "latest_success": checked - timedelta(hours=20),
                     "prior_success": checked - age,
                     "prior_age_hours": int(age.total_seconds() // 3600),
@@ -247,9 +247,47 @@ class MaintenanceExecutionTests(unittest.TestCase):
         self.assertEqual(sum("event_log(" in stmt for stmt in statements), 2)
         self.assertFalse(any(stmt.startswith("VACUUM") for stmt in statements))
 
-    def test_invalid_metadata_and_backlog_cannot_authorize_vacuum(self):
+    def test_pipeline_change_during_final_inventory_blocks_remaining_cleanup(self):
+        now = datetime.now(timezone.utc)
+        healthy = {"state": "COMPLETED", "update_id": "refresh-A", "latest_age_hours": 2,
+                   "latest_success": now - timedelta(hours=2), "prior_age_hours": 26,
+                   "prior_success": now - timedelta(hours=26), "completed_flows": 2, "latest_error": None}
+        names = ["workspace.careflow360.bronze_adt", "workspace.careflow360.silver_adt"]
+        details = [{"format": "delta", "numFiles": 1, "id": f"00000000-0000-0000-0000-{i:012}"}
+                   for i in (1, 2)]
+        for change in ({"state": "RUNNING"}, {"update_id": "refresh-B"},
+                       {"update_id": None}, {"update_id": " "}, {"prior_age_hours": 168},
+                       {"latest_success": now - timedelta(hours=2, seconds=1)},
+                       {"prior_success": now - timedelta(hours=26, seconds=1)}):
+            with self.subTest(change=change):
+                current = healthy.copy()
+                reads = []
+                def progress():
+                    reads.append(current.copy())
+                    return reads[-1]
+
+                def during_inventory():
+                    current.update(change)
+                    return 0
+
+                statements = self.run_maintenance(progress, 1, names=names, detail_rows=details * 2,
+                                                  pending_after=during_inventory)
+                self.assertFalse(any(q.startswith("VACUUM") for q in statements))
+                self.assertEqual(reads, [healthy, {**healthy, **change}])
+
+    def test_vacuum_requires_a_stable_nonempty_update_id(self):
         now = datetime.now(timezone.utc)
         healthy = {"state": "COMPLETED", "latest_age_hours": 2, "prior_age_hours": 26,
+                   "latest_success": now - timedelta(hours=2), "prior_success": now - timedelta(hours=26),
+                   "completed_flows": 1, "latest_error": None}
+        for invalid in (None, False, 1, "", "  "):
+            with self.subTest(update_id=invalid):
+                statements = self.run_maintenance({**healthy, "update_id": invalid}, 1)
+                self.assertFalse(any(q.startswith("VACUUM") for q in statements))
+
+    def test_invalid_metadata_and_backlog_cannot_authorize_vacuum(self):
+        now = datetime.now(timezone.utc)
+        healthy = {"state": "COMPLETED", "update_id": "refresh-A", "latest_age_hours": 2, "prior_age_hours": 26,
                    "latest_success": now, "prior_success": now - timedelta(days=1),
                    "completed_flows": 1, "latest_error": None}
         for invalid in (-1, True, 3.5):
@@ -264,7 +302,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
     def test_vacuum_uses_health_and_optimize_uses_file_threshold(self):
         now = datetime.now(timezone.utc)
         healthy = {
-            "state": "COMPLETED", "latest_age_hours": 2, "prior_age_hours": 26, "latest_success": now,
+            "state": "COMPLETED", "update_id": "refresh-A", "latest_age_hours": 2, "prior_age_hours": 26, "latest_success": now,
             "prior_success": now - timedelta(days=1),
             "completed_flows": 1, "latest_error": None,
         }
