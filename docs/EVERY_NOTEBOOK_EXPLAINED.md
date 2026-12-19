@@ -78,7 +78,7 @@ A manual CPU-only experiment on a deterministic capped sample, default 2,000 row
 
 ## Notebook 10 — Guarded Delta maintenance
 
-Inspect 13 allowlisted owned tables on the configured weekly day. Validate physical table identity and file metadata before optional compaction at 32 files. Before every potential `VACUUM RETAIN 168 HOURS`, recheck the ages of both completed updates against the same SQL clock, pipeline flow completion, landing backlog and explicit consumer-retention approval. Unknown/ambiguous health skips cleanup. No audit approval authorizes changing retention, deleting historical data or running this live.
+Inspect 13 allowlisted owned tables on the configured weekly day. Validate physical table identity and file metadata before optional compaction at 32 files. Before every potential `VACUUM RETAIN 168 HOURS`, recheck the ages of both completed updates against the same SQL clock, pipeline flow completion, landing backlog and explicit consumer-retention approval. Check progress after all four landing scans. A different update ID or changed success timestamps stop remaining cleanup. Unknown/ambiguous health skips cleanup. No audit approval authorizes changing retention, deleting historical data or running this live.
 
 ## Notebook 11 — Optional complaint classification
 
