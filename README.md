@@ -1,6 +1,9 @@
 # CareFlow360 — Hospital capacity and operations analytics
 
-**Public hospital reporting:** a separate track analyzes actual CDC NHSN weekly bed capacity, occupancy and respiratory admissions by jurisdiction, with source dates and reporting coverage. [Public-data guide](public_data/README.md)
+**Public hospital reporting** analyzes observed CDC NHSN weekly bed capacity, occupancy and respiratory admissions by jurisdiction. The historical series begins November 9, 2024 and preserves both revised figures and figures as initially released. [Public-data guide](public_data/README.md) · [Historical data guide](public_data/HISTORY.md)
+
+- Revised CDC NHSN series with subsequent corrections and backfill. [Dataset ua7e-t2fy](https://data.cdc.gov/d/ua7e-t2fy) · [JSON API](https://data.cdc.gov/resource/ua7e-t2fy.json)
+- Historical CDC NHSN series as first published for each week. [Dataset rhwp-grxi](https://data.cdc.gov/d/rhwp-grxi) · [JSON API](https://data.cdc.gov/resource/rhwp-grxi.json)
 
 CareFlow360 demonstrates how to turn generated hospital events into a governed lakehouse, operational dashboards and a reproducible triage classification experiment on Databricks. Its scheduled workload performs a **daily triggered refresh**, followed by bounded batch scoring. The data and labels are synthetic; this is not a clinically validated monitoring or decision-support system.
 

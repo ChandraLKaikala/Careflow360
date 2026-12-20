@@ -1,0 +1,14 @@
+# CDC hospital reporting history
+
+The public history table `workspace.careflow360_public_history.observations` is the full comparable weekly hospital respiratory series from November 9, 2024 onward. This is the first full reporting week under the mandate that began November 1, 2024. Earlier CDC rows span separate reporting regimes, including voluntary reporting and different definitions for weekly occupancy and admissions. [CDC NHSN hospital reporting guidance](https://www.cdc.gov/nhsn/psc/hospital-respiratory-reporting.html)
+
+| `report_vintage` | Meaning | Public source |
+| --- | --- | --- |
+| `revised` | Latest CDC values for each reporting week, incorporating backfills and corrections | [CDC dataset ua7e-t2fy](https://data.cdc.gov/d/ua7e-t2fy) · [Socrata JSON API](https://data.cdc.gov/resource/ua7e-t2fy.json) |
+| `initial_release` | Observations as CDC first published them for the week | [CDC dataset rhwp-grxi](https://data.cdc.gov/d/rhwp-grxi) · [Socrata JSON API](https://data.cdc.gov/resource/rhwp-grxi.json) |
+
+Each row is keyed by `(report_vintage, week_ending, jurisdiction)` and carries its published dataset ID and API URL. `week_ending` is the Saturday of the Sunday–Saturday reporting period. `occupancy_observation_date` is the Wednesday for bed capacity and occupancy. Confirmed COVID-19, influenza and RSV admissions cover the entire reporting week. Each measure preserves its source reporting coverage and nulls. `jurisdiction_level` distinguishes the CDC national total (`USA`), HHS regions and states or territories. These geographic aggregates overlap, and the two vintages describe the same periods. Filter to a single vintage and suitable geographic scope before aggregating or visualizing. The national time series uses `revised` and `USA`.
+
+As checked on December 20, 2026, the API listed 110 weeks through December 12, 2026 and 14,650 observations across both vintages. The revised release had 7,370 rows, 67 per week. The initial releases had 7,280 rows. Nine early initial releases had 57 rows, with HHS regional rows absent. Coverage can vary even when the jurisdiction row is present. `has_out_of_range_percentage` identifies published values above 100%, including some territorial occupancy values and Wisconsin coverage in the July 25, 2026 initial release. The table preserves those reported values for audit.
+
+The build reads the two datasets in bounded 52-week date partitions, reconciles row counts to CDC, checks week and geographic coverage, and fails on duplicate keys or changes in CDC’s dataset update timestamp during collection. DuckDB writes a typed Parquet artifact for publication. The historical series uses its own Databricks schema and leaves the [latest-week hospital reporting track](README.md) and synthetic workload independent.
