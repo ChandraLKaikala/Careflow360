@@ -13,6 +13,20 @@ The adapter fetches a rolling window of up to eight completed Sunday–Saturday 
 
 Missing CDC values stay null. A reported zero stays zero, alongside the relevant reporting coverage. CDC can revise totals, and small jurisdictions can have unavailable metrics even when they appear in the feed. The adapter starts with the first full week of the reporting period that began November 1, 2024. A duplicate key, invalid date or absent national row for the latest week fails the ingest.
 
-The Bronze table holds one normalized CDC record per row with its fetch timestamp and source attribution. Silver types the current snapshot’s at most 456 week–jurisdiction records. Gold displays at most 57 jurisdictions for the latest available reporting week. `week_ending` is the source period’s final day, `occupancy_observation_date` is Wednesday, and `observed_at` is the fetch timestamp. `data_lag_days` measures the calendar days elapsed since the week ended and includes the source’s normal publishing lag.
+The Bronze view exposes one normalized CDC record per row with its fetch timestamp and source attribution. Silver types the current snapshot’s at most 456 week–jurisdiction records. Gold displays at most 57 jurisdictions for the latest available reporting week. `week_ending` is the source period’s final day, `occupancy_observation_date` is Wednesday, and `observed_at` is the fetch timestamp. `data_lag_days` measures the calendar days elapsed since the week ended and includes the source’s normal publishing lag.
 
 Run `python3 -B public_data/refresh.py fetch` to exercise public-source acquisition. The `public-source-ingestion.yml` workflow connects source acquisition to publication. This track is an aggregate public-health reporting example. The synthetic operational simulation and triage model retain their separate inputs and purpose.
+
+## Refresh and recovery
+
+The [public refresh](../.github/workflows/public-source-ingestion.yml) runs Fridays at 21:37 UTC and supports a manual dispatch on a validated main commit. GitHub fetches an allowlisted public endpoint without Databricks credentials. The protected publish step binds the validated records as SQL parameters on the existing Free Edition serverless warehouse. This avoids reliance on outbound internet access from Databricks. Refreshes depend on upstream availability, Actions scheduling and compute quotas.
+
+A successful refresh adds one content-identified window to the managed Delta table `workspace.careflow360_public.snapshots` if the content differs from the current window. The three views in that schema expose only the latest accepted window. Bronze expands the records, Silver applies types and Gold supplies the [dashboard draft](hospital_capacity.lvdash.json). Open it in the synchronized Databricks Git folder and select the existing serverless warehouse. The draft stays private to existing authorized viewers.
+
+The refresh checks all three projections before inserting and reads back the payload digest and row counts afterward. An unchanged replay keeps the previous observation time and originating commit. On a failed readback, inspect the warehouse statement and latest snapshot before retrying the workflow. The job serializes publishers. Do not run concurrent independent writers. The deployment lock also prevents new scheduled refreshes. To recover an older definition or window, review the retained snapshot and restore the selected contract through a tested PR. No automatic purge or migration of existing objects runs here.
+
+```sql
+SELECT observed_at, source_name, snapshot_id, source_revision
+FROM workspace.careflow360_public.snapshots
+ORDER BY observed_at DESC LIMIT 5
+```

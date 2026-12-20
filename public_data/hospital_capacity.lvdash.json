@@ -1,0 +1,544 @@
+{
+  "datasets": [
+    {
+      "name": "reporting_dates",
+      "displayName": "CDC national reporting dates",
+      "queryLines": [
+        "SELECT CAST(week_ending AS STRING) AS reporting_week_ending,\n",
+        "       CAST(occupancy_observation_date AS STRING) AS occupancy_observed_on,\n",
+        "       CAST(previous_week_ending AS STRING) AS comparison_week_ending,\n",
+        "       CAST(observed_at AS STRING) AS fetched_at,\n",
+        "       data_lag_days\n",
+        "FROM `workspace`.`careflow360_public`.`gold`\n",
+        "WHERE jurisdiction = 'USA'"
+      ]
+    },
+    {
+      "name": "national_occupancy",
+      "displayName": "CDC national bed occupancy",
+      "queryLines": [
+        "SELECT 'Inpatient' AS bed_type, inpatient_occupancy_pct AS occupancy_pct\n",
+        "FROM `workspace`.`careflow360_public`.`gold`\n",
+        "WHERE jurisdiction = 'USA' AND inpatient_occupancy_pct BETWEEN 0 AND 100\n",
+        "UNION ALL\n",
+        "SELECT 'ICU' AS bed_type, icu_occupancy_pct AS occupancy_pct\n",
+        "FROM `workspace`.`careflow360_public`.`gold`\n",
+        "WHERE jurisdiction = 'USA' AND icu_occupancy_pct BETWEEN 0 AND 100"
+      ]
+    },
+    {
+      "name": "national_admissions",
+      "displayName": "CDC national weekly respiratory admissions",
+      "queryLines": [
+        "SELECT 'COVID-19' AS disease, covid_admissions AS admissions\n",
+        "FROM `workspace`.`careflow360_public`.`gold`\n",
+        "WHERE jurisdiction = 'USA'\n",
+        "UNION ALL\n",
+        "SELECT 'Influenza' AS disease, influenza_admissions AS admissions\n",
+        "FROM `workspace`.`careflow360_public`.`gold`\n",
+        "WHERE jurisdiction = 'USA'\n",
+        "UNION ALL\n",
+        "SELECT 'RSV' AS disease, rsv_admissions AS admissions\n",
+        "FROM `workspace`.`careflow360_public`.`gold`\n",
+        "WHERE jurisdiction = 'USA'"
+      ]
+    },
+    {
+      "name": "occupancy_by_jurisdiction",
+      "displayName": "CDC beds, occupancy and reporting coverage",
+      "queryLines": [
+        "SELECT jurisdiction, inpatient_beds, inpatient_beds_reporting_pct,\n",
+        "       inpatient_occupancy_pct, inpatient_reporting_pct, inpatient_occupancy_change_pp,\n",
+        "       icu_beds, icu_beds_reporting_pct, icu_occupancy_pct, icu_reporting_pct, icu_occupancy_change_pp\n",
+        "FROM `workspace`.`careflow360_public`.`gold`\n",
+        "ORDER BY CASE WHEN jurisdiction = 'USA' THEN 0 ELSE 1 END, jurisdiction"
+      ]
+    },
+    {
+      "name": "admissions_by_jurisdiction",
+      "displayName": "CDC respiratory admissions and reporting coverage",
+      "queryLines": [
+        "SELECT jurisdiction, covid_admissions, covid_reporting_pct, covid_admissions_change,\n",
+        "       influenza_admissions, influenza_reporting_pct, influenza_admissions_change,\n",
+        "       rsv_admissions, rsv_reporting_pct, rsv_admissions_change\n",
+        "FROM `workspace`.`careflow360_public`.`gold`\n",
+        "ORDER BY CASE WHEN jurisdiction = 'USA' THEN 0 ELSE 1 END, jurisdiction"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "hospital_capacity",
+      "displayName": "Hospital Capacity and Respiratory Admissions",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "scope",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Hospital capacity and respiratory admissions\n",
+                "The latest published CDC NHSN week includes inpatient and ICU occupancy measured on Wednesday and respiratory admissions for the full Sunday–Saturday week. The charts use the CDC national row. States and territories have their own reporting coverage and overlap the national row.\n\n",
+                "Blank values indicate unavailable metrics or comparisons. Week-over-week changes require matching positive reporting counts and percentages for the measure. Bed count and occupancy columns have separate reporting percentages. CDC can revise prior weeks. [CDC data and definitions](https://data.cdc.gov/Public-Health-Surveillance/Weekly-Hospital-Respiratory-Data-HRD-Metrics-by-Ju/ua7e-t2fy/about_data)"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "freshness",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "reporting_dates",
+                  "fields": [
+                    {
+                      "name": "reporting_week_ending",
+                      "expression": "`reporting_week_ending`"
+                    },
+                    {
+                      "name": "occupancy_observed_on",
+                      "expression": "`occupancy_observed_on`"
+                    },
+                    {
+                      "name": "comparison_week_ending",
+                      "expression": "`comparison_week_ending`"
+                    },
+                    {
+                      "name": "fetched_at",
+                      "expression": "`fetched_at`"
+                    },
+                    {
+                      "name": "data_lag_days",
+                      "expression": "`data_lag_days`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "reporting_week_ending",
+                    "displayName": "Week ending",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "occupancy_observed_on",
+                    "displayName": "Occupancy date",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "comparison_week_ending",
+                    "displayName": "Comparison week ending",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "fetched_at",
+                    "displayName": "Fetched at",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "data_lag_days",
+                    "displayName": "Days since week ended",
+                    "type": "integer"
+                  }
+                ]
+              },
+              "invisibleColumns": [],
+              "frame": {
+                "showTitle": true,
+                "title": "CDC reporting period and fetch time"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "occupancy_chart",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "national_occupancy",
+                  "fields": [
+                    {
+                      "name": "bed_type",
+                      "expression": "`bed_type`"
+                    },
+                    {
+                      "name": "sum(occupancy_pct)",
+                      "expression": "SUM(`occupancy_pct`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "bed_type",
+                  "displayName": "Bed type",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "sum(occupancy_pct)",
+                  "displayName": "Beds occupied (%)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "U.S. occupancy among reporting hospitals"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "admissions_chart",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "national_admissions",
+                  "fields": [
+                    {
+                      "name": "disease",
+                      "expression": "`disease`"
+                    },
+                    {
+                      "name": "sum(admissions)",
+                      "expression": "SUM(`admissions`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "disease",
+                  "displayName": "Disease",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "sum(admissions)",
+                  "displayName": "Weekly admissions",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "U.S. respiratory admissions among reporting hospitals"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 5,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "occupancy_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "occupancy_by_jurisdiction",
+                  "fields": [
+                    {
+                      "name": "jurisdiction",
+                      "expression": "`jurisdiction`"
+                    },
+                    {
+                      "name": "inpatient_beds",
+                      "expression": "`inpatient_beds`"
+                    },
+                    {
+                      "name": "inpatient_beds_reporting_pct",
+                      "expression": "`inpatient_beds_reporting_pct`"
+                    },
+                    {
+                      "name": "inpatient_occupancy_pct",
+                      "expression": "`inpatient_occupancy_pct`"
+                    },
+                    {
+                      "name": "inpatient_reporting_pct",
+                      "expression": "`inpatient_reporting_pct`"
+                    },
+                    {
+                      "name": "inpatient_occupancy_change_pp",
+                      "expression": "`inpatient_occupancy_change_pp`"
+                    },
+                    {
+                      "name": "icu_beds",
+                      "expression": "`icu_beds`"
+                    },
+                    {
+                      "name": "icu_beds_reporting_pct",
+                      "expression": "`icu_beds_reporting_pct`"
+                    },
+                    {
+                      "name": "icu_occupancy_pct",
+                      "expression": "`icu_occupancy_pct`"
+                    },
+                    {
+                      "name": "icu_reporting_pct",
+                      "expression": "`icu_reporting_pct`"
+                    },
+                    {
+                      "name": "icu_occupancy_change_pp",
+                      "expression": "`icu_occupancy_change_pp`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "jurisdiction",
+                    "displayName": "Jurisdiction",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "inpatient_beds",
+                    "displayName": "Inpatient beds",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "inpatient_beds_reporting_pct",
+                    "displayName": "Inpatient bed count reporting (%)",
+                    "type": "float"
+                  },
+                  {
+                    "fieldName": "inpatient_occupancy_pct",
+                    "displayName": "Inpatient occupied (%)",
+                    "type": "float"
+                  },
+                  {
+                    "fieldName": "inpatient_reporting_pct",
+                    "displayName": "Inpatient occupancy reporting (%)",
+                    "type": "float"
+                  },
+                  {
+                    "fieldName": "inpatient_occupancy_change_pp",
+                    "displayName": "Inpatient change (pp)",
+                    "type": "float"
+                  },
+                  {
+                    "fieldName": "icu_beds",
+                    "displayName": "ICU beds",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "icu_beds_reporting_pct",
+                    "displayName": "ICU bed count reporting (%)",
+                    "type": "float"
+                  },
+                  {
+                    "fieldName": "icu_occupancy_pct",
+                    "displayName": "ICU occupied (%)",
+                    "type": "float"
+                  },
+                  {
+                    "fieldName": "icu_reporting_pct",
+                    "displayName": "ICU occupancy reporting (%)",
+                    "type": "float"
+                  },
+                  {
+                    "fieldName": "icu_occupancy_change_pp",
+                    "displayName": "ICU change (pp)",
+                    "type": "float"
+                  }
+                ]
+              },
+              "invisibleColumns": [],
+              "frame": {
+                "showTitle": true,
+                "title": "Bed counts and occupancy by jurisdiction"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 12,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "admissions_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "admissions_by_jurisdiction",
+                  "fields": [
+                    {
+                      "name": "jurisdiction",
+                      "expression": "`jurisdiction`"
+                    },
+                    {
+                      "name": "covid_admissions",
+                      "expression": "`covid_admissions`"
+                    },
+                    {
+                      "name": "covid_reporting_pct",
+                      "expression": "`covid_reporting_pct`"
+                    },
+                    {
+                      "name": "covid_admissions_change",
+                      "expression": "`covid_admissions_change`"
+                    },
+                    {
+                      "name": "influenza_admissions",
+                      "expression": "`influenza_admissions`"
+                    },
+                    {
+                      "name": "influenza_reporting_pct",
+                      "expression": "`influenza_reporting_pct`"
+                    },
+                    {
+                      "name": "influenza_admissions_change",
+                      "expression": "`influenza_admissions_change`"
+                    },
+                    {
+                      "name": "rsv_admissions",
+                      "expression": "`rsv_admissions`"
+                    },
+                    {
+                      "name": "rsv_reporting_pct",
+                      "expression": "`rsv_reporting_pct`"
+                    },
+                    {
+                      "name": "rsv_admissions_change",
+                      "expression": "`rsv_admissions_change`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "jurisdiction",
+                    "displayName": "Jurisdiction",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "covid_admissions",
+                    "displayName": "COVID-19 admissions",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "covid_reporting_pct",
+                    "displayName": "COVID-19 reporting (%)",
+                    "type": "float"
+                  },
+                  {
+                    "fieldName": "covid_admissions_change",
+                    "displayName": "COVID-19 weekly change",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "influenza_admissions",
+                    "displayName": "Influenza admissions",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "influenza_reporting_pct",
+                    "displayName": "Influenza reporting (%)",
+                    "type": "float"
+                  },
+                  {
+                    "fieldName": "influenza_admissions_change",
+                    "displayName": "Influenza weekly change",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "rsv_admissions",
+                    "displayName": "RSV admissions",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "rsv_reporting_pct",
+                    "displayName": "RSV reporting (%)",
+                    "type": "float"
+                  },
+                  {
+                    "fieldName": "rsv_admissions_change",
+                    "displayName": "RSV weekly change",
+                    "type": "integer"
+                  }
+                ]
+              },
+              "invisibleColumns": [],
+              "frame": {
+                "showTitle": true,
+                "title": "Weekly respiratory admissions by jurisdiction"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 15,
+            "width": 12,
+            "height": 5
+          }
+        }
+      ]
+    }
+  ]
+}
