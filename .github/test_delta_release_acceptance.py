@@ -45,7 +45,8 @@ class DeltaReleaseAcceptance(unittest.TestCase):
                  if getattr(n, "name", "") in {"delta_detail", "maintain_tables"}]
         scope = dict(spark=SimpleNamespace(sql=sql, catalog=SimpleNamespace(tableExists=lambda _: True)),
                      PIPELINE="fixture.pipeline", TABLES=[name], consumer_retention_verified=True,
-                     checkpoint_health=lambda _: {"update_id": "fixture", "latest_success": 2, "prior_success": 1},
+                     checkpoint_health=lambda _: {"update_id": "fixture", "prior_update_id": "earlier",
+                                                  "latest_success": 2, "prior_success": 1},
                      permits_vacuum=lambda _: True,
                      input_backlog=lambda: dict(adt=0, triage=0, vitals=0, chief_complaints=0))
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(notebook), "exec"), scope)
