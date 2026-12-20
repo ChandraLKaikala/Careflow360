@@ -2,6 +2,8 @@
 
 CareFlow360 demonstrates how to turn generated hospital events into a governed lakehouse, operational dashboards and a reproducible triage classification experiment on Databricks. Its scheduled workload performs a **daily triggered refresh**, followed by bounded batch scoring. The data and labels are synthetic; this is not a clinically validated monitoring or decision-support system.
 
+**Public hospital reporting:** a separate track analyzes actual CDC NHSN weekly bed capacity, occupancy and respiratory admissions by jurisdiction, with source dates and reporting coverage. [Public-data guide](public_data/README.md)
+
 **Existing deployment:** the bound `ci` target declares job `484367296292508`, pipeline `dde7c33b-8715-4666-8f6b-ad2af0848966` and a daily **02:00 UTC** schedule. Preserve these bindings. `dev` and `free` are separate, paused targets. The [workspace runbook](docs/DATABRICKS_WORKSPACE_SYNC.md) explains how to update existing resources without creating duplicates.
 
 **Verification:** the [December 14, 2026 audit](FULL_REPOSITORY_AUDIT.md) independently checks source and local generated-data behavior. Workspace access was unavailable during that audit. Earlier run IDs, row counts, dashboard publications and model versions in the documentation remain dated historical records, not current runtime acceptance. See the [validation report](VALIDATION_REPORT.md) and [final acceptance report](FINAL_ACCEPTANCE_REPORT.md).
