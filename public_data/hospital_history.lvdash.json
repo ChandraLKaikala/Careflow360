@@ -1,0 +1,451 @@
+{
+  "datasets": [
+    {
+      "name": "release_coverage",
+      "displayName": "National reporting coverage by release",
+      "queryLines": [
+        "SELECT CASE report_vintage WHEN 'revised' THEN 'Revised' ELSE 'Initial release' END AS release,\n",
+        "       CAST(MIN(week_ending) AS STRING) AS first_week_ending,\n",
+        "       CAST(MAX(week_ending) AS STRING) AS latest_week_ending,\n",
+        "       COUNT(*) AS national_weeks\n",
+        "FROM `workspace`.`careflow360_public_history`.`observations`\n",
+        "WHERE jurisdiction = 'USA'\n",
+        "GROUP BY report_vintage\n",
+        "ORDER BY report_vintage DESC"
+      ]
+    },
+    {
+      "name": "weekly_occupancy",
+      "displayName": "National occupancy and reporting coverage",
+      "queryLines": [
+        "WITH national AS (\n",
+        "    SELECT week_ending, occupancy_observation_date,\n",
+        "           inpatient_occupancy_pct, inpatient_reporting_pct,\n",
+        "           icu_occupancy_pct, icu_reporting_pct\n",
+        "    FROM `workspace`.`careflow360_public_history`.`observations`\n",
+        "WHERE jurisdiction = 'USA' AND report_vintage = 'revised'\n",
+        ")\n",
+        "SELECT week_ending, occupancy_observation_date, 'Inpatient' AS bed_type,\n",
+        "       CASE WHEN inpatient_occupancy_pct BETWEEN 0 AND 100 THEN inpatient_occupancy_pct END AS occupancy_pct,\n",
+        "       inpatient_reporting_pct AS reporting_pct,\n",
+        "       CAST(week_ending AS STRING) AS week_label,\n",
+        "       CAST(occupancy_observation_date AS STRING) AS observation_label\n",
+        "FROM national\n",
+        "UNION ALL\n",
+        "SELECT week_ending, occupancy_observation_date, 'ICU' AS bed_type,\n",
+        "       CASE WHEN icu_occupancy_pct BETWEEN 0 AND 100 THEN icu_occupancy_pct END AS occupancy_pct,\n",
+        "       icu_reporting_pct AS reporting_pct,\n",
+        "       CAST(week_ending AS STRING) AS week_label,\n",
+        "       CAST(occupancy_observation_date AS STRING) AS observation_label\n",
+        "FROM national\n",
+        "ORDER BY week_ending DESC, bed_type"
+      ]
+    },
+    {
+      "name": "weekly_admissions",
+      "displayName": "National admissions and reporting coverage",
+      "queryLines": [
+        "WITH national AS (\n",
+        "    SELECT week_ending,\n",
+        "           covid_admissions, covid_reporting_pct,\n",
+        "           influenza_admissions, influenza_reporting_pct,\n",
+        "           rsv_admissions, rsv_reporting_pct\n",
+        "    FROM `workspace`.`careflow360_public_history`.`observations`\n",
+        "WHERE jurisdiction = 'USA' AND report_vintage = 'revised'\n",
+        ")\n",
+        "SELECT week_ending, 'COVID-19' AS virus, covid_admissions AS admissions,\n",
+        "       covid_reporting_pct AS reporting_pct, CAST(week_ending AS STRING) AS week_label\n",
+        "FROM national\n",
+        "UNION ALL\n",
+        "SELECT week_ending, 'Influenza' AS virus, influenza_admissions AS admissions,\n",
+        "       influenza_reporting_pct AS reporting_pct, CAST(week_ending AS STRING) AS week_label\n",
+        "FROM national\n",
+        "UNION ALL\n",
+        "SELECT week_ending, 'RSV' AS virus, rsv_admissions AS admissions,\n",
+        "       rsv_reporting_pct AS reporting_pct, CAST(week_ending AS STRING) AS week_label\n",
+        "FROM national\n",
+        "ORDER BY week_ending DESC, virus"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "hospital_history",
+      "displayName": "U.S. Hospital Respiratory History",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "scope",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## U.S. hospital respiratory history\n",
+                "The charts use the revised CDC national observations beginning with the week ending November 9, 2024. Bed occupancy is measured on Wednesday. Admissions cover the Sunday–Saturday reporting week. The archive also includes initial releases, states, territories and available regions.\n\n",
+                "Reporting coverage can vary by week and measure. Blank values indicate unavailable observations. The occupancy chart shows values from 0% to 100%. CDC can revise historical figures. [CDC revised dataset and definitions](https://data.cdc.gov/Public-Health-Surveillance/Weekly-Hospital-Respiratory-Data-HRD-Metrics-by-Ju/ua7e-t2fy/about_data) · [CDC initial release dataset](https://data.cdc.gov/api/views/rhwp-grxi.json)"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "coverage",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "release_coverage",
+                  "fields": [
+                    {
+                      "name": "release",
+                      "expression": "`release`"
+                    },
+                    {
+                      "name": "first_week_ending",
+                      "expression": "`first_week_ending`"
+                    },
+                    {
+                      "name": "latest_week_ending",
+                      "expression": "`latest_week_ending`"
+                    },
+                    {
+                      "name": "national_weeks",
+                      "expression": "`national_weeks`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "release",
+                    "displayName": "CDC release",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "first_week_ending",
+                    "displayName": "First week ending",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "latest_week_ending",
+                    "displayName": "Latest week ending",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "national_weeks",
+                    "displayName": "Weeks with a U.S. row",
+                    "type": "integer"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "U.S. reporting weeks in each release"
+              },
+              "invisibleColumns": []
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "occupancy_trend",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "weekly_occupancy",
+                  "fields": [
+                    {
+                      "name": "occupancy_observation_date",
+                      "expression": "`occupancy_observation_date`"
+                    },
+                    {
+                      "name": "max(occupancy_pct)",
+                      "expression": "MAX(`occupancy_pct`)"
+                    },
+                    {
+                      "name": "bed_type",
+                      "expression": "`bed_type`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "occupancy_observation_date",
+                  "displayName": "Observation Wednesday",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fieldName": "max(occupancy_pct)",
+                  "displayName": "Beds occupied (%)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "bed_type",
+                  "displayName": "Bed type",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "U.S. bed occupancy by observation date"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "admissions_trend",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "weekly_admissions",
+                  "fields": [
+                    {
+                      "name": "week_ending",
+                      "expression": "`week_ending`"
+                    },
+                    {
+                      "name": "max(admissions)",
+                      "expression": "MAX(`admissions`)"
+                    },
+                    {
+                      "name": "virus",
+                      "expression": "`virus`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "week_ending",
+                  "displayName": "Week ending",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fieldName": "max(admissions)",
+                  "displayName": "Weekly admissions",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "virus",
+                  "displayName": "Virus",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "U.S. respiratory admissions by reporting week"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 5,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "occupancy_detail",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "weekly_occupancy",
+                  "fields": [
+                    {
+                      "name": "week_label",
+                      "expression": "`week_label`"
+                    },
+                    {
+                      "name": "observation_label",
+                      "expression": "`observation_label`"
+                    },
+                    {
+                      "name": "bed_type",
+                      "expression": "`bed_type`"
+                    },
+                    {
+                      "name": "occupancy_pct",
+                      "expression": "`occupancy_pct`"
+                    },
+                    {
+                      "name": "reporting_pct",
+                      "expression": "`reporting_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "week_label",
+                    "displayName": "Week ending",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "observation_label",
+                    "displayName": "Occupancy date",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "bed_type",
+                    "displayName": "Bed type",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "occupancy_pct",
+                    "displayName": "Beds occupied (%)",
+                    "type": "float"
+                  },
+                  {
+                    "fieldName": "reporting_pct",
+                    "displayName": "Hospitals reporting (%)",
+                    "type": "float"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "U.S. occupancy and reporting coverage"
+              },
+              "invisibleColumns": []
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "admissions_detail",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "weekly_admissions",
+                  "fields": [
+                    {
+                      "name": "week_label",
+                      "expression": "`week_label`"
+                    },
+                    {
+                      "name": "virus",
+                      "expression": "`virus`"
+                    },
+                    {
+                      "name": "admissions",
+                      "expression": "`admissions`"
+                    },
+                    {
+                      "name": "reporting_pct",
+                      "expression": "`reporting_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "week_label",
+                    "displayName": "Week ending",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "virus",
+                    "displayName": "Virus",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "admissions",
+                    "displayName": "Admissions",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "reporting_pct",
+                    "displayName": "Hospitals reporting (%)",
+                    "type": "float"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "U.S. admissions and reporting coverage"
+              },
+              "invisibleColumns": []
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 10,
+            "width": 6,
+            "height": 5
+          }
+        }
+      ]
+    }
+  ]
+}

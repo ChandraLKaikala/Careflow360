@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Load the comparable CDC NHSN hospital history from November 2024 into a separate public history table, with both revised and initially published figures.
+
 - Add independent CDC NHSN weekly hospital reporting, guarded public refresh and a capacity dashboard draft.
 
 - Withhold the App snapshot and census when alert patients or combined ED and ICU patients exceed active admissions. Other aggregate charts remain available.
