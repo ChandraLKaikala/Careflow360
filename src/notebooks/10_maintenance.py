@@ -2,7 +2,8 @@
 # MAGIC %md
 # MAGIC # 10 — Conditional Delta maintenance
 # MAGIC Weekly audit of the 13 owned Delta tables. Check recent Lakeflow
-# MAGIC progress before VACUUM, and compact tables with at least 32 files.
+# MAGIC progress and managed-volume file receipts before VACUUM.
+# MAGIC Compact tables with at least 32 files.
 # MAGIC The job leaves the task in the DAG and skips maintenance on other days.
 # MAGIC Materialized views and presentation views are outside this table set.
 
@@ -147,14 +148,21 @@ def permits_vacuum(progress):
 
 
 def input_backlog():
+    from careflow_support.landing import managed_root
+    # Managed AWS checkpoints can record bucket/key without a URI scheme.
+    # Bind the resolved prefix as data. Never infer identity from a basename.
+    root = managed_root(catalog, pipeline_schema, landing_volume)
     pending = {}
     for stream in ("adt", "triage", "vitals", "chief_complaints"):
         bronze_table = f"{PIPELINE}.bronze_{stream}"
         landing = f"/Volumes/{catalog}/{pipeline_schema}/{landing_volume}/events/{stream}/"
         path_pattern = f"^(?:(?:dbfs|file):/*)?{landing}(.+)$"
+        prefix = f"{root}/events/{stream}/" if root else None
         counts = spark.sql(f"""
             WITH parsed_state AS (
-              SELECT regexp_extract(path, '{path_pattern}', 1) AS relative_path,
+              SELECT CASE WHEN startswith(path, :physical_prefix)
+                          THEN substr(path, length(:physical_prefix) + 1)
+                          ELSE regexp_extract(path, '{path_pattern}', 1) END AS relative_path,
                      commit_time, ingestion_state
               FROM cloud_files_state(TABLE({bronze_table}))
             ), state AS (
@@ -176,7 +184,7 @@ def input_backlog():
                                     OR state.receipt_count <> 1 OR state.unsettled <> 0
                                     OR files.relative_path = '' THEN files.file_count ELSE 0 END), 0) AS pending
             FROM files LEFT JOIN state USING(relative_path)
-        """).first()
+        """, args={"physical_prefix": prefix}).first()
         if (counts is None or counts["files"] is None or counts["files"] <= 0
                 or type(counts["files"]) is not int or type(counts["pending"]) is not int
                 or not 0 <= counts["pending"] <= counts["files"]):

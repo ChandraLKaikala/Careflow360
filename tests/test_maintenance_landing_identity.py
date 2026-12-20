@@ -4,6 +4,8 @@ import re
 import sqlite3
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
+import sys
 
 from test_landing_backlog_path_identity import relative_path
 from test_release_sequence_and_lifecycle import nodes_from_source
@@ -17,6 +19,8 @@ class MaintenanceLandingIdentity(unittest.TestCase):
         with sqlite3.connect(":memory:") as db:
             db.row_factory = sqlite3.Row
             db.create_function("regexp_extract", 3, relative_path)
+            db.create_function("startswith", 2, lambda text, prefix: text.startswith(prefix))
+            db.create_function("current_clock", 0, lambda: 100)
             db.create_function("endswith", 2, lambda path, ending: path.endswith(ending))
             db.execute("CREATE TABLE landing_fixture(path TEXT)")
             db.execute("CREATE TABLE receipts(path TEXT, commit_time INTEGER, ingestion_state TEXT)")
@@ -26,7 +30,7 @@ class MaintenanceLandingIdentity(unittest.TestCase):
             db.execute("INSERT INTO landing_fixture VALUES (?)", (root_path,))
             db.execute("INSERT INTO receipts VALUES (?, 99, 'INGESTED')", (foreign_path,))
 
-            def query(statement):
+            def query(statement, args=None):
                 stream = re.search(r"bronze_(\w+)", statement).group(1)
                 adapted = re.sub(r"cloud_files_state\(TABLE\([^)]*\)\)", "receipts", statement)
                 adapted = re.sub(r"read_files\([^)]*\)", "landing_fixture", adapted)
@@ -36,14 +40,17 @@ class MaintenanceLandingIdentity(unittest.TestCase):
                     "ingestion_state <> 'INGESTED')", "ingestion_state <> 'INGESTED' THEN 1 ELSE 0 END)")
                 if stream != "adt":
                     return SimpleNamespace(first=lambda: {"files": 1, "pending": 0})
-                return SimpleNamespace(first=lambda: db.execute(adapted).fetchone())
+                return SimpleNamespace(first=lambda: db.execute(adapted, args or {}).fetchone())
 
             scope = nodes_from_source(NOTEBOOK, {"input_backlog"}, {
                 "spark": SimpleNamespace(sql=query), "catalog": "workspace",
                 "PIPELINE": "workspace.careflow360", "pipeline_schema": "careflow360",
                 "landing_volume": "landing",
             })
-            check = scope["input_backlog"]
+            def check():
+                with patch.dict(sys.modules, {"careflow_support.landing": SimpleNamespace(
+                        managed_root=lambda *_: "bucket/volume")}):
+                    return scope["input_backlog"]()
             self.assertEqual(check()["adt"], 1)
             db.execute("INSERT INTO receipts VALUES (?, 101, 'INGESTED')", (f"file://{root_path}",))
             self.assertEqual(check()["adt"], 1)
@@ -57,3 +64,14 @@ class MaintenanceLandingIdentity(unittest.TestCase):
             self.assertEqual(check()["adt"], 1)
             db.execute("INSERT INTO landing_fixture VALUES (?)", (nested_path,))
             self.assertEqual(check()["adt"], 2)
+            db.execute("DELETE FROM landing_fixture")
+            db.execute("DELETE FROM receipts")
+            db.execute("INSERT INTO landing_fixture VALUES (?)", (nested_path,))
+            suffix = "/events/adt/nested/events/adt/same.json"
+            for foreign in ("bucket/other", "wrong/volume", "bucket/volume-copy"):
+                db.execute("INSERT INTO receipts VALUES (?, 99, 'INGESTED')", (foreign + suffix,))
+            self.assertEqual(check()["adt"], 1)
+            db.execute("INSERT INTO receipts VALUES (?, 99, 'INGESTED')", ("bucket/volume" + suffix,))
+            self.assertEqual(check()["adt"], 0)
+            db.execute("INSERT INTO receipts VALUES (?, 99, 'INGESTED')", (nested_path,))
+            self.assertEqual(check()["adt"], 1)

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Match AWS Auto Loader receipt keys to the registered managed volume for ingestion and weekly maintenance. Keep unverified, duplicate and incomplete receipts ineligible for cleanup.
+
 - Pin both Lakeflow update IDs for cleanup. A missing, padded or ambiguous prior completion blocks VACUUM instead of exposing an older success.
 
 - Match the retrospective census to Gold by excluding blank triage and ADT identifiers before ranking events.
