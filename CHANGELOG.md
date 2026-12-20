@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Require a committed receipt for every visible landing file before VACUUM, including files without a lowercase `.json` suffix.
+
 - Match AWS Auto Loader receipt keys to the registered managed volume for ingestion and weekly maintenance. Keep unverified, duplicate and incomplete receipts ineligible for cleanup.
 
 - Pin both Lakeflow update IDs for cleanup. A missing, padded or ambiguous prior completion blocks VACUUM instead of exposing an older success.

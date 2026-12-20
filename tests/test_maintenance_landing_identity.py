@@ -56,6 +56,17 @@ class MaintenanceLandingIdentity(unittest.TestCase):
             self.assertEqual(check()["adt"], 1)
             db.execute("UPDATE receipts SET commit_time = 100 WHERE commit_time = 101")
             self.assertEqual(check()["adt"], 0)
+            # The Bronze source reads a directory without a suffix glob. A
+            # settled .json file cannot certify other visible files there.
+            for name in ("events.JSON", "nested/data.jsonl", "batch.json.gz", "extensionless"):
+                with self.subTest(visible=name):
+                    extra = f"{LANDING}/adt/{name}"
+                    db.execute("INSERT INTO landing_fixture VALUES (?)", (extra,))
+                    self.assertEqual(check()["adt"], 1)
+                    db.execute("INSERT INTO receipts VALUES (?, 99, 'INGESTED')",
+                               (f"bucket/volume/events/adt/{name}",))
+                    self.assertEqual(check()["adt"], 0)
+                db.execute("DELETE FROM landing_fixture WHERE path = ?", (extra,))
             db.execute("INSERT INTO landing_fixture VALUES (?)", (nested_path,))
             self.assertEqual(check()["adt"], 1)
             db.execute("INSERT INTO receipts VALUES (?, 99, 'INGESTED')", (f"dbfs:{nested_path}",))
