@@ -79,13 +79,16 @@ def checkpoint_health(pipeline_table):
           SELECT max(state) AS state, max(timestamp) AS timestamp, max(update_id) AS update_id
           FROM updates WHERE rank = 1 AND timestamp = (SELECT max(timestamp) FROM updates)
           HAVING count(*) = 1 AND max(tied) = 1
-        ), boundary AS (
+        ), prior_candidates AS (
           SELECT latest.state, latest.timestamp, latest.update_id,
-                 max(CASE WHEN prior.state = 'COMPLETED' THEN prior.timestamp END) AS prior_success
-          FROM latest LEFT JOIN updates prior
-            ON prior.rank = 1 AND prior.tied = 1 AND prior.timestamp < latest.timestamp
-            AND trim(prior.update_id) <> ''
-          GROUP BY latest.state, latest.timestamp, latest.update_id
+                 prior.timestamp AS prior_success, prior.update_id AS prior_update_id, prior.tied,
+                 dense_rank() OVER (ORDER BY prior.timestamp DESC) AS recency,
+                 count(*) OVER (PARTITION BY prior.timestamp) AS completions_at_time
+          FROM latest JOIN updates prior
+            ON prior.rank = 1 AND prior.state = 'COMPLETED' AND prior.timestamp < latest.timestamp
+        ), boundary AS (
+          SELECT * FROM prior_candidates prior
+          WHERE prior.recency = 1 AND prior.tied = 1 AND prior.completions_at_time = 1
         ), flow_updates AS (
           SELECT origin.update_id AS update_id, origin.flow_name AS flow_name, timestamp,
                  get_json_object(details, '$.flow_progress.status') AS status,
@@ -110,7 +113,7 @@ def checkpoint_health(pipeline_table):
           WHERE level IN ('ERROR', 'FATAL')
             AND timestamp >= current_timestamp() - INTERVAL 14 DAYS
         )
-        SELECT boundary.state, boundary.update_id,
+        SELECT boundary.state, boundary.update_id, boundary.prior_update_id,
                timestampdiff(HOUR, boundary.timestamp, current_timestamp()) AS latest_age_hours,
                timestampdiff(HOUR, boundary.prior_success, current_timestamp()) AS prior_age_hours,
                boundary.prior_success,
@@ -125,7 +128,9 @@ def checkpoint_health(pipeline_table):
 
 def permits_vacuum(progress):
     if (progress is None or progress["state"] != "COMPLETED"
-            or not isinstance(progress["update_id"], str) or not progress["update_id"].strip()
+            or any(not isinstance(value, str) or not value or value != value.strip()
+                   for value in (progress["update_id"], progress["prior_update_id"]))
+            or progress["update_id"] == progress["prior_update_id"]
             or type(progress["latest_age_hours"]) is not int
             or not 0 <= progress["latest_age_hours"] < 36
             # A short interval between updates can still start outside retention.
@@ -217,7 +222,8 @@ def maintain_tables():
             if (permits_vacuum(progress)
                     and set(backlog) == {"adt", "triage", "vitals", "chief_complaints"}
                     and all(type(count) is int and count == 0 for count in backlog.values())):
-                return progress["update_id"], progress["latest_success"], progress["prior_success"]
+                return (progress["update_id"], progress["prior_update_id"],
+                        progress["latest_success"], progress["prior_success"])
         except Exception as error:
             # Unavailable or malformed evidence never authorizes VACUUM.
             print(f"Lakeflow progress unavailable: {type(error).__name__}.")

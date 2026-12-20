@@ -267,17 +267,34 @@ class MaintenanceExecutionTests(unittest.TestCase):
         with self.subTest(missing_latest_id=True):
             self.assertFalse(vacuum_allowed())
         db.execute("DELETE FROM events WHERE timestamp = 97")
-        for identity in ("  ", None):
-            with self.subTest(prior_id=identity):
-                db.execute("UPDATE events SET update_id = ? WHERE timestamp = 75", (identity,))
+        for identity in ("a", None, "foreign"):
+            with self.subTest(unrelated_flow_id=identity):
+                db.execute("UPDATE events SET update_id = ? WHERE timestamp = 90", (identity,))
                 self.assertFalse(vacuum_allowed())
+        db.execute("UPDATE events SET update_id = 'b' WHERE timestamp = 90")
+        # A preceding valid completion must not mask a newer invalid prior.
+        for older in (False, True):
+            if older:
+                db.execute("INSERT INTO events VALUES ('older',NULL,70,'update_progress','INFO',?)", (completed,))
+            for identity in ("  ", "", None, "\t", "\n ", "\u00a0", " a "):
+                with self.subTest(prior_id=identity, older=older):
+                    db.execute("UPDATE events SET update_id = ? WHERE timestamp = 75", (identity,))
+                    self.assertFalse(vacuum_allowed())
+            db.execute("UPDATE events SET update_id = 'a' WHERE timestamp = 75")
+            self.assertTrue(vacuum_allowed())
+        for tied_id in ("a", "other"):
+            with self.subTest(ambiguous_prior=tied_id):
+                db.execute("INSERT INTO events VALUES (?,NULL,75,'update_progress','INFO',?)", (tied_id, completed))
+                self.assertFalse(vacuum_allowed())
+                db.execute("DELETE FROM events WHERE rowid = last_insert_rowid()")
+        self.assertTrue(vacuum_allowed())
 
     def test_vacuum_requires_prior_success_inside_the_current_retention_window(self):
         checked = datetime(2026, 12, 18, 2, tzinfo=timezone.utc)
         def observation(age):
             return {"state": "COMPLETED", "update_id": "refresh-A", "latest_age_hours": 20,
                     "latest_success": checked - timedelta(hours=20),
-                    "prior_success": checked - age,
+                    "prior_success": checked - age, "prior_update_id": "refresh-Z",
                     "prior_age_hours": int(age.total_seconds() // 3600),
                     "completed_flows": 1, "latest_error": None}
 
@@ -305,12 +322,13 @@ class MaintenanceExecutionTests(unittest.TestCase):
         now = datetime.now(timezone.utc)
         healthy = {"state": "COMPLETED", "update_id": "refresh-A", "latest_age_hours": 2,
                    "latest_success": now - timedelta(hours=2), "prior_age_hours": 26,
-                   "prior_success": now - timedelta(hours=26), "completed_flows": 2, "latest_error": None}
+                   "prior_success": now - timedelta(hours=26), "prior_update_id": "refresh-Z", "completed_flows": 2, "latest_error": None}
         names = ["workspace.careflow360.bronze_adt", "workspace.careflow360.silver_adt"]
         details = [{"format": "delta", "numFiles": 1, "id": f"00000000-0000-0000-0000-{i:012}"}
                    for i in (1, 2)]
         for change in ({"state": "RUNNING"}, {"update_id": "refresh-B"},
                        {"update_id": None}, {"update_id": " "}, {"prior_age_hours": 168},
+                       {"prior_update_id": "changed"}, {"prior_update_id": "refresh-A"},
                        {"latest_success": now - timedelta(hours=2, seconds=1)},
                        {"prior_success": now - timedelta(hours=26, seconds=1)}):
             with self.subTest(change=change):
@@ -332,9 +350,9 @@ class MaintenanceExecutionTests(unittest.TestCase):
     def test_vacuum_requires_a_stable_nonempty_update_id(self):
         now = datetime.now(timezone.utc)
         healthy = {"state": "COMPLETED", "latest_age_hours": 2, "prior_age_hours": 26,
-                   "latest_success": now - timedelta(hours=2), "prior_success": now - timedelta(hours=26),
+                   "latest_success": now - timedelta(hours=2), "prior_success": now - timedelta(hours=26), "prior_update_id": "refresh-Z",
                    "completed_flows": 1, "latest_error": None}
-        for invalid in (None, False, 1, "", "  "):
+        for invalid in (None, False, 1, "", "  ", "\t", " a "):
             with self.subTest(update_id=invalid):
                 statements = self.run_maintenance({**healthy, "update_id": invalid}, 1)
                 self.assertFalse(any(q.startswith("VACUUM") for q in statements))
@@ -342,7 +360,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
     def test_invalid_metadata_and_backlog_cannot_authorize_vacuum(self):
         now = datetime.now(timezone.utc)
         healthy = {"state": "COMPLETED", "update_id": "refresh-A", "latest_age_hours": 2, "prior_age_hours": 26,
-                   "latest_success": now, "prior_success": now - timedelta(days=1),
+                   "latest_success": now, "prior_success": now - timedelta(days=1), "prior_update_id": "refresh-Z",
                    "completed_flows": 1, "latest_error": None}
         for invalid in (-1, True, 3.5):
             with self.subTest(files=invalid), self.assertRaisesRegex(RuntimeError, "Delta file metadata"):
@@ -357,7 +375,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
         now = datetime.now(timezone.utc)
         healthy = {
             "state": "COMPLETED", "update_id": "refresh-A", "latest_age_hours": 2, "prior_age_hours": 26, "latest_success": now,
-            "prior_success": now - timedelta(days=1),
+            "prior_success": now - timedelta(days=1), "prior_update_id": "refresh-Z",
             "completed_flows": 1, "latest_error": None,
         }
         table = "workspace.careflow360.bronze_adt"

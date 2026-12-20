@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Pin both Lakeflow update IDs for cleanup. A missing, padded or ambiguous prior completion blocks VACUUM instead of exposing an older success.
+
 - Match the retrospective census to Gold by excluding blank triage and ADT identifiers before ranking events.
 
 - Block VACUUM when newer invalid Lakeflow progress obscures a completion, a prior success lacks an update ID, or an Auto Loader receipt has a future commit time.
