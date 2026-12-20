@@ -173,10 +173,10 @@ def input_backlog():
               WHERE relative_path <> ''
               GROUP BY relative_path
             ), files AS (
+              -- Match the generator's directory scan. Bronze has no suffix glob.
               SELECT regexp_extract(path, '{path_pattern}', 1) AS relative_path,
                      COUNT(*) AS file_count
               FROM read_files('{landing}', format => 'binaryFile')
-              WHERE endswith(path, '.json')
               GROUP BY regexp_extract(path, '{path_pattern}', 1)
             )
             SELECT COALESCE(SUM(files.file_count), 0) AS files,
