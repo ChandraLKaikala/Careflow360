@@ -65,10 +65,20 @@ class PublicHospitalSourceTests(unittest.TestCase):
             ([report(totalconfc19newadm=True)], "invalid number"),
             ([report(totalconfc19newadm="-1")], "invalid number"),
             ([report(pctinptbedsocc="NaN")], "invalid number"),
-            ([report(pctinptbedsoccperchosprep="101.5")], "invalid reporting coverage"),
         ):
             with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
                 source.feed(lambda url: payload, TODAY)
+
+    def test_out_of_range_coverage_does_not_discard_the_snapshot(self):
+        rows = source.feed(lambda url: [
+            report(),
+            report("WI", pctinptbedsocc="76.8", pctinptbedsoccperchosprep="100.68"),
+            report("VA", pctinptbedsoccperchosprep="95.2"),
+        ], TODAY)
+        by_jurisdiction = {row["jurisdiction"]: row for row in rows}
+        self.assertIsNone(by_jurisdiction["WI"]["inpatient_reporting_pct"])
+        self.assertEqual(by_jurisdiction["WI"]["inpatient_occupancy_pct"], 76.8)
+        self.assertEqual(by_jurisdiction["VA"]["inpatient_reporting_pct"], 95.2)
 
     def test_gold_uses_latest_week_and_only_comparable_observations(self):
         payload = [
