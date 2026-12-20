@@ -1,4 +1,6 @@
-# CareFlow360 — Synthetic Hospital Operations Analytics
+# CareFlow360 — Hospital capacity and operations analytics
+
+**Public hospital reporting:** a separate track analyzes actual CDC NHSN weekly bed capacity, occupancy and respiratory admissions by jurisdiction, with source dates and reporting coverage. [Public-data guide](public_data/README.md)
 
 CareFlow360 demonstrates how to turn generated hospital events into a governed lakehouse, operational dashboards and a reproducible triage classification experiment on Databricks. Its scheduled workload performs a **daily triggered refresh**, followed by bounded batch scoring. The data and labels are synthetic; this is not a clinically validated monitoring or decision-support system.
 

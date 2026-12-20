@@ -36,6 +36,21 @@ The protected triggered pipeline uses the Databricks CURRENT runtime channel. Th
    To opt in to deployments on future pushes, set the repository Actions
    variable `DATABRICKS_DEPLOY_ENABLED` to `true`.
 
+## Public source refresh
+
+**Refresh public source data** runs Fridays at 21:37 UTC. To run it on demand, select the
+workflow in GitHub Actions and dispatch it from `main`. It uses the existing
+`databricks-free` environment and honors the repository variable
+`DATABRICKS_DEPLOY_LOCKED`. Set that variable to `true` to pause new writes.
+
+The workflow fetches and validates the public data on the GitHub runner using
+temporary storage. Before publication, it requires a successful
+`static-validation` job on the latest push validation attempt for the exact
+current `main` commit. If validation is pending or `main` advances, dispatch
+the workflow from the current `main` after validation passes. The final step
+uses the environment credentials to publish the validated batch to its dedicated
+Databricks volume. The run result records whether publication succeeded.
+
 ## Free Edition and release checks
 
 The workflow checks reviewed action families, full commit pins, checkout options,
