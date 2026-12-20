@@ -11,6 +11,8 @@ import pathlib
 import posixpath
 import re
 import unittest
+from unittest.mock import patch
+import sys
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -124,7 +126,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
     def run_maintenance(self, progress, files, event_log_failure=False, pending=0, consumers=True, pending_after=None, names=None, detail_rows=None):
         statements = []
 
-        def sql(statement):
+        def sql(statement, args=None):
             statements.append(statement)
             if "event_log(" in statement:
                 if event_log_failure:
@@ -153,7 +155,9 @@ class MaintenanceExecutionTests(unittest.TestCase):
             "print": lambda *_: None,
         }
         exec(compile(tree, str(NOTEBOOK), "exec"), scope)
-        scope["maintain_tables"]()
+        with patch.dict(sys.modules, {"careflow_support.landing": SimpleNamespace(
+                managed_root=lambda *_: "bucket/volume")}):
+            scope["maintain_tables"]()
         return statements
 
     def test_preflight_physical_identity_and_skip_unapproved_checkpoint_queries(self):

@@ -692,7 +692,7 @@ def clean_committed_staging(manifest, *, landing_preverified=False):
     return True
 
 
-def pending_landing_files(stream):
+def pending_landing_files(stream, managed_prefix=None):
     folder = f"{events_root}/{stream}"
     bronze = f"`{catalog}`.`{schema}`.`bronze_{stream}`"
     if not spark.catalog.tableExists(f"{catalog}.{schema}.bronze_{stream}"):
@@ -731,28 +731,38 @@ def pending_landing_files(stream):
           FROM {bronze}
           WHERE _source_file IS NOT NULL
         ), committed AS (
-          SELECT DISTINCT regexp_extract(path, '{marker}', 1) AS relative_path
+          SELECT DISTINCT CASE WHEN startswith(path, :physical_prefix)
+                         THEN substr(path, length(:physical_prefix) + 1)
+                         ELSE regexp_extract(path, '{marker}', 1) END AS relative_path
           FROM cloud_files_state(TABLE({bronze}))
-          WHERE commit_time IS NOT NULL
+          WHERE commit_time <= current_timestamp() AND ingestion_state = 'INGESTED'
         ), consumed AS (
           SELECT relative_path FROM observed WHERE relative_path <> ''
           UNION
           SELECT relative_path FROM committed WHERE relative_path <> ''
         )
         SELECT count(*) AS pending FROM visible LEFT ANTI JOIN consumed USING(relative_path)
-    """).first()
+    """, args={"physical_prefix": f"{managed_prefix}/events/{stream}/" if managed_prefix else None}).first()
     if result is None or type(result["pending"]) is not int or result["pending"] < 0:
         raise RuntimeError("Invalid landing backlog count")
     return result["pending"]
 
 
 def enforce_update_budget(batches):
+    # If the optional metadata read is unavailable, only exact logical
+    # receipts and observed Bronze paths can reduce the pending file count.
+    try:
+        from careflow_support.landing import managed_root
+        managed_prefix = managed_root(catalog, schema, volume)
+    except Exception:
+        managed_prefix = None
+        print("Physical volume identity unavailable. Using logical landing evidence only.")
     for stream in STREAMS:
         folder = f"{events_root}/{stream}"
         dbutils.fs.mkdirs(folder)
         present = list_names(folder)
         planned = len(batches[stream].keys() - present)
-        pending = pending_landing_files(stream)
+        pending = pending_landing_files(stream, managed_prefix)
         if pending + planned > max_files_per_stream_update:
             raise RuntimeError(
                 f"CareFlow file budget exceeded for {stream}: "
