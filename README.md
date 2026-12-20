@@ -92,7 +92,7 @@ The [Genie configuration](extensions/genie/careflow_space.json) references seven
 
 Earlier documentation records a dashboard published with embedded credentials. Its current credentials, sharing scope and effective dataset permissions could not be inspected during this audit. Review those read-only before considering publication; no live access settings were changed.
 
-The optional [Streamlit app](extensions/app/README.md) provides aggregate SQL queries with validated resource bindings, a two-minute cache and seven-day/100-group query bounds. The department chart requires unique admitted patients and agreement with the active, ED and ICU KPI counts. Its service-principal access and deployment are separate from the core bundle. Never supply real patient information.
+The optional [Streamlit app](extensions/app/README.md) provides aggregate SQL queries with validated resource bindings, a two-minute cache and seven-day/100-group query bounds. The department chart requires unique admitted patients and agreement with the active, ED and ICU KPI counts. The App withholds the snapshot and census if alert patients or the combined ED and ICU count exceed active admissions. Its service-principal access and deployment are separate from the core bundle. Never supply real patient information.
 
 ## Optional AI and policy scope
 

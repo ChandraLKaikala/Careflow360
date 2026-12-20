@@ -185,14 +185,35 @@ class ChartCountTests(unittest.TestCase):
         self.assertNotIn(".fillna(0)", source)
 
 class SnapshotEvidenceTests(unittest.TestCase):
-    def test_rejects_ambiguous_missing_and_future_kpi_snapshots(self):
+    def snapshot_verifier(self):
         import ast
         import pandas as pd
         source = HELPERS.with_name("app.py").read_text(encoding="utf-8")
-        fn = next(n for n in ast.parse(source).body if getattr(n, "name", None) == "verified_snapshot")
+        functions = [n for n in ast.parse(source).body
+                     if getattr(n, "name", None) in {"patient_count", "verified_snapshot"}]
         scope = {"pd": pd}
-        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<snapshot>", "exec"), scope)
-        verify = scope["verified_snapshot"]
+        exec(compile(ast.Module(body=functions, type_ignores=[]), "<snapshot>", "exec"), scope)
+        return scope["verified_snapshot"]
+
+    def test_rejects_inconsistent_admission_subsets(self):
+        import pandas as pd
+        verify = self.snapshot_verifier()
+        now = pd.Timestamp("2026-12-10T10:00:00Z")
+        def snapshot(active, ed, icu, alerts):
+            return pd.DataFrame([dict(snapshot_ts=now, active_patients=active, ed_patients=ed,
+                                      icu_patients=icu, operational_alert_patients=alerts)])
+        for counts in ((0, 0, 0, 6), (5, 3, 3, 1), ("10", "6", "5", "1"),
+                       (3, None, 4, None), (4, 5, None, 0)):
+            with self.subTest(counts=counts), self.assertRaisesRegex(ValueError, "inconsistent"):
+                verify(snapshot(*counts), now)
+        for counts in ((0, 0, 0, 0), (5, 2, 3, 5), (6, 1, 2, 5), (1, 1, None, "invalid"),
+                       (None, 1, 1, 4), (1, 1, True, 1)):
+            with self.subTest(counts=counts):
+                self.assertEqual(verify(snapshot(*counts), now)[1], now)
+
+    def test_rejects_ambiguous_missing_and_future_kpi_snapshots(self):
+        import pandas as pd
+        verify = self.snapshot_verifier()
         now = pd.Timestamp("2026-12-10T10:00:00Z")
         one = pd.DataFrame({"snapshot_ts": ["2026-12-10T09:59:00Z"], "active_patients": [0]})
         row, stamp = verify(one, now)

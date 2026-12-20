@@ -87,6 +87,24 @@ class DashboardTest(unittest.TestCase):
         self.assertIn("future", self.render(refresh=True, charts=2)[0])
         self.assertFalse(self.app.metric)
 
+    def test_contradictory_patient_counts_hide_snapshot_and_census_only(self):
+        kpi = self.rows[self.queries.kpi][1]
+        kpi[0] = (0, 0, 0, 6, self.now)
+        self.rows[self.queries.census][1].clear()
+        self.assertIn("inconsistent", " ".join(self.render(charts=2)))
+        self.assertFalse(self.app.metric)
+        self.assertEqual(len(self.app.dataframe), 2)
+        kpi[0] = (4, 2, 3, 0, self.now)
+        self.assertIn("inconsistent", " ".join(self.render(refresh=True, charts=2)))
+        self.assertFalse(self.app.metric)
+        # Alerts can overlap ED and ICU admissions. Missing alerts remain
+        # unavailable and must not prevent a valid department census.
+        self.rows[self.queries.census][1].extend([("Emergency", 2), ("ICU", 3)])
+        for alerts, expected in ((5, "5"), (None, "Unavailable")):
+            kpi[0] = (5, 2, 3, alerts, self.now)
+            self.assertEqual(self.render(refresh=True), [])
+            self.assertEqual([m.value for m in self.app.metric], ["5", "2", "3", expected])
+
     def test_permission_error_is_redacted_and_other_charts_render(self):
         self.rows[self.queries.alerts] = ("", PermissionError("private backend detail"))
         warnings = self.render(charts=2)
