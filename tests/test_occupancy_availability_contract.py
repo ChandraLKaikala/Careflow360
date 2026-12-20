@@ -12,6 +12,33 @@ def body(name, following):
 
 
 class EligibleCensus(unittest.TestCase):
+    def test_census_excludes_blank_operational_identities_before_ranking(self):
+        # Use integer minutes for Spark interval arithmetic. Each malformed
+        # event is later than the valid one and would otherwise win a rank.
+        triage = body("triage_ranked", "adt").replace("workspace.careflow360_silver.triage", "events")
+        adt = body("adt", "identified").replace("workspace.careflow360.bronze_adt", "events")
+        adt = adt.replace("cast(date_sub(w.first_day,9) AS TIMESTAMP)", "0")
+        adt = adt.replace("cast(w.end_day AS TIMESTAMP)", "100")
+        with sqlite3.connect(":memory:") as db:
+            db.executescript("""
+                CREATE TABLE settings(first_day,end_day);
+                INSERT INTO settings VALUES (1, 100);
+                CREATE TABLE complete_days(snapshot_day, as_of);
+                INSERT INTO complete_days VALUES (1,100);
+                CREATE TABLE events(patient_id,encounter_id,event_id,event_ts,_ingest_ts,event_type);
+                INSERT INTO events VALUES ('P','E','valid',10,10,'A01_ADMIT');
+            """)
+            for key in range(3):
+                for value in (None, "", "  "):
+                    keys = ["P", "E", "later"]
+                    keys[key] = value
+                    db.execute("DELETE FROM events WHERE event_ts = 20")
+                    db.execute("INSERT INTO events VALUES (?,?,?,20,20,'A01_ADMIT')", keys)
+                    for query in (triage, adt):
+                        with self.subTest(key=key, value=value, source=query[:35]):
+                            rows = db.execute(query.replace("INTERVAL 5 MINUTES", "5")).fetchall()
+                            self.assertEqual(len(rows), 1)
+
     def test_complete_immutable_observation(self):
         query = body("complete_days", "triage_ranked").replace("count_if(", "sum(")
         with sqlite3.connect(":memory:") as db:

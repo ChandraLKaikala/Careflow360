@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Match the retrospective census to Gold by excluding blank triage and ADT identifiers before ranking events.
+
+- Block VACUUM when newer invalid Lakeflow progress obscures a completion, a prior success lacks an update ID, or an Auto Loader receipt has a future commit time.
+
 - Update the optional App to use Streamlit’s supported stretch width and add offline checks for cache refresh and partial dashboard failures.
 
 - Separate scored intake encounters from confirmed insertions. Reject contradictory Delta receipts and changed intake history before publishing completion counts.
