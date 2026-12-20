@@ -11,7 +11,7 @@ WITH predictions AS (
 ), checked AS (
   SELECT COALESCE(p.model_version, 'unknown legacy') AS model_version,
          p.model_run_id, p.predicted_triage_acuity,
-         CASE WHEN p.patient_id IS NOT NULL AND p.encounter_id IS NOT NULL
+         CASE WHEN length(trim(p.patient_id)) > 0 AND length(trim(p.encounter_id)) > 0
                    AND p.prediction_rows = 1 AND t.label_rows = 1
                    AND t.actual_class IN (1,2,3,4,5)
                    AND p.predicted_triage_acuity IN (1,2,3,4,5)
