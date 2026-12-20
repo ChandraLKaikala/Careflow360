@@ -53,11 +53,18 @@ def _number(value, field, sql_type):
         if number != number.to_integral_value() or number > 2**63 - 1:
             raise ValueError(f"CDC NHSN returned an invalid count for {field}")
         return int(number)
-    if field.endswith("_reporting_pct") and number > 100:
-        raise ValueError(f"CDC NHSN returned invalid reporting coverage for {field}")
     if number >= 10**8:
         raise ValueError(f"CDC NHSN returned an invalid percentage for {field}")
     return float(number)
+
+
+def _snapshot_value(value, field, sql_type):
+    # CDC can publish reporting coverage slightly above 100%. Keep the
+    # jurisdiction's other measures and display unavailable coverage.
+    number = _number(value, field, sql_type)
+    if field.endswith("_reporting_pct") and number is not None and number > 100:
+        return None
+    return number
 
 
 def feed(fetch, today):
@@ -103,7 +110,7 @@ def feed(fetch, today):
             "week_ending": week_ending.isoformat(),
             "jurisdiction": jurisdiction,
             **{
-                name: _number(row.get(cdc_field), name, sql_type)
+                name: _snapshot_value(row.get(cdc_field), name, sql_type)
                 for name, (cdc_field, sql_type) in _FIELDS.items()
             },
         }
