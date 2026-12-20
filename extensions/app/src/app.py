@@ -94,19 +94,24 @@ def load_section(name: str, statement: str) -> pd.DataFrame | None:
         return None
 
 
-def count_label(value: object) -> str:
+def patient_count(value: object) -> int | None:
     """Keep missing/invalid counts distinct from a genuine observed zero."""
     if value is None or pd.api.types.is_bool(value):
-        return "Unavailable"
+        return None
     try:
         if pd.isna(value):
-            return "Unavailable"
+            return None
         number = int(value)
         if not isinstance(value, str) and number != value:
-            return "Unavailable"
+            return None
     except (TypeError, ValueError, OverflowError):
-        return "Unavailable"
-    return f"{number:,}" if number >= 0 else "Unavailable"
+        return None
+    return number if number >= 0 else None
+
+
+def count_label(value: object) -> str:
+    count = patient_count(value)
+    return f"{count:,}" if count is not None else "Unavailable"
 
 
 def valid_chart_counts(values):
@@ -136,6 +141,15 @@ def verified_snapshot(data, now):
     snapshot = pd.to_datetime(latest.get("snapshot_ts"), errors="coerce", utc=True)
     if pd.isna(snapshot) or snapshot > now:
         raise ValueError("Operational snapshot timestamp is missing, invalid or in the future.")
+    # ED and ICU are disjoint current departments. Patients with alerts can
+    # belong to either, so compare alerts independently with active admissions.
+    active = patient_count(latest.get("active_patients"))
+    if active is not None:
+        departments = [patient_count(latest.get(k)) for k in ("ed_patients", "icu_patients")]
+        alerts = patient_count(latest.get("operational_alert_patients"))
+        if (sum(n for n in departments if n is not None) > active
+                or (alerts is not None and alerts > active)):
+            raise ValueError("Operational snapshot has inconsistent patient counts. Refresh before comparing.")
     return latest, snapshot
 
 

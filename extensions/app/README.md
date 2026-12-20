@@ -45,6 +45,7 @@ presentation or unified `gold_` table names.
 
 - SQL results are aggregate-only and explicitly limited. Missing or invalid KPI
   counts display **Unavailable**. A measured zero displays **0**.
+- When active admissions are known, the App checks that the available ED and ICU patient counts together fit within that total. It checks alert patients separately because they can also be in the ED or ICU. Contradictory counts hide the snapshot and department census. The independent hourly charts remain available.
 - Charts are withheld when returned counts or timestamps are invalid; unknown counts are not converted to observed zeros.
 - Alert and ADT flow queries read the last **7 days** of event timestamps,
   returning at most **100 hourly groups** per section. Charts represent the
@@ -84,6 +85,6 @@ python3.11 -m venv "$app_env"
 
 The checks use Streamlit's AppTest with a simulated SQL connector and
 authentication configuration. They exercise chart and metric output, cache
-reuse, refresh, warehouse changes, stale or future snapshots, and isolated
+reuse, refresh, warehouse changes, inconsistent counts, stale or future snapshots, and isolated
 section failures. No workspace credentials are needed. Verify native App
 permissions and browser rendering separately.
