@@ -21,13 +21,14 @@ WITH settings AS (
   FROM complete_days s JOIN workspace.careflow360_silver.triage t
     ON t.event_ts < s.as_of AND t._ingest_ts < s.as_of
    AND t.event_ts <= t._ingest_ts + INTERVAL 5 MINUTES
-   AND t.event_id IS NOT NULL AND t.patient_id IS NOT NULL AND t.encounter_id IS NOT NULL
+   -- Match Gold's operational event keys before ranking either stream.
+   AND length(trim(t.event_id)) > 0 AND length(trim(t.patient_id)) > 0 AND length(trim(t.encounter_id)) > 0
 ), adt AS (
   SELECT a.* FROM workspace.careflow360.bronze_adt a CROSS JOIN settings w
   WHERE a.event_ts >= cast(date_sub(w.first_day,9) AS TIMESTAMP) AND a.event_ts < cast(w.end_day AS TIMESTAMP)
     AND a.event_type IN ('A01_ADMIT','A02_TRANSFER','A03_DISCHARGE')
     AND a.event_ts <= a._ingest_ts + INTERVAL 5 MINUTES
-    AND a.event_id IS NOT NULL AND a.patient_id IS NOT NULL AND a.encounter_id IS NOT NULL
+    AND length(trim(a.event_id)) > 0 AND length(trim(a.patient_id)) > 0 AND length(trim(a.encounter_id)) > 0
 ), identified AS (
   SELECT a.*, row_number() OVER (PARTITION BY event_id ORDER BY _ingest_ts,_source_file,event_ts,
     patient_id,encounter_id,event_type,department,bed_id) AS identity_rank FROM adt a

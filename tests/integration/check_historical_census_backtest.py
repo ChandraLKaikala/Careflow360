@@ -16,11 +16,18 @@ try:
       CROSS JOIN VALUES ('Emergency',80),('Observation',60),('Medical',60),('Surgical',60),
                         ('ICU',40),('Telemetry',40) AS departments(department,capacity)
       WHERE NOT(snapshot_day=date'2026-11-09' AND department='ICU')""")
-    spark.sql("""CREATE TEMP VIEW triage_fixture AS SELECT 'P' patient_id,'E' encounter_id,'triage1' event_id,
-                 timestamp'2026-11-09 08:00:00' event_ts,timestamp'2026-11-09 09:00:00' _ingest_ts""")
-    spark.sql("""CREATE TEMP VIEW adt_fixture AS SELECT 'P' patient_id,'E' encounter_id,'adt1' event_id,
-                 timestamp'2026-11-09 08:30:00' event_ts,timestamp'2026-11-09 09:00:00' _ingest_ts,
-                 'landing' _source_file, 'A01_ADMIT' event_type,'ICU' department,'I1' bed_id""")
+    # Neither the blank ADT identity on 11/08 nor the blank triage identity
+    # on 11/07 can create an occupied bed in the reconstructed census.
+    spark.sql("""CREATE TEMP VIEW triage_fixture AS SELECT * FROM VALUES
+                 ('P','E','triage1',timestamp'2026-11-09 08:00:00',timestamp'2026-11-09 09:00:00'),
+                 ('Q','F','triage2',timestamp'2026-11-08 08:00:00',timestamp'2026-11-08 09:00:00'),
+                 ('R','G',' ',timestamp'2026-11-07 08:00:00',timestamp'2026-11-07 09:00:00')
+                 AS t(patient_id, encounter_id, event_id, event_ts, _ingest_ts)""")
+    spark.sql("""CREATE TEMP VIEW adt_fixture AS SELECT * FROM VALUES
+                 ('P','E','adt1',timestamp'2026-11-09 08:30:00',timestamp'2026-11-09 09:00:00','landing','A01_ADMIT','ICU','I1'),
+                 ('Q','F','  ',timestamp'2026-11-08 08:30:00',timestamp'2026-11-08 09:00:00','landing','A01_ADMIT','ICU','I2'),
+                 ('R','G','adt3',timestamp'2026-11-07 08:30:00',timestamp'2026-11-07 09:00:00','landing','A01_ADMIT','ICU','I3')
+                 AS a(patient_id, encounter_id, event_id, event_ts, _ingest_ts, _source_file, event_type, department, bed_id)""")
     query = (ROOT / "sql/evaluate_occupancy_forecast.sql").read_text()
     for deployed, fixture in (("workspace.careflow360_gold.department_daily_occupancy", "census_fixture"),
                               ("workspace.careflow360_silver.triage", "triage_fixture"),

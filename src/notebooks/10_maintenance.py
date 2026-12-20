@@ -58,6 +58,8 @@ def checkpoint_health(pipeline_table):
     # continuity gate, not a direct read or repair of checkpoint files.
     # Lakeflow emits executor timings after COMPLETED. Match only the observed
     # compact, status-free payload. Unknown formats remain in the ranking.
+    # Rank before checking identities and clock bounds. A newer invalid
+    # observation must not reveal an older completion as the current state.
     milliseconds = r'(?:0|[1-9][0-9]{0,17})'
     executor_times = (
         r'^[{]"flow_progress":[{]"metrics":[{]"executor_time_ms":' + milliseconds
@@ -72,7 +74,6 @@ def checkpoint_health(pipeline_table):
                  count(*) OVER (PARTITION BY origin.update_id, timestamp) AS tied
           FROM event_log(TABLE({pipeline_table}))
           WHERE event_type = 'update_progress'
-            AND origin.update_id IS NOT NULL
             AND timestamp >= current_timestamp() - INTERVAL 14 DAYS
         ), latest AS (
           SELECT max(state) AS state, max(timestamp) AS timestamp, max(update_id) AS update_id
@@ -83,9 +84,10 @@ def checkpoint_health(pipeline_table):
                  max(CASE WHEN prior.state = 'COMPLETED' THEN prior.timestamp END) AS prior_success
           FROM latest LEFT JOIN updates prior
             ON prior.rank = 1 AND prior.tied = 1 AND prior.timestamp < latest.timestamp
+            AND trim(prior.update_id) <> ''
           GROUP BY latest.state, latest.timestamp, latest.update_id
         ), flow_updates AS (
-          SELECT origin.update_id AS update_id, origin.flow_name AS flow_name,
+          SELECT origin.update_id AS update_id, origin.flow_name AS flow_name, timestamp,
                  get_json_object(details, '$.flow_progress.status') AS status,
                  dense_rank() OVER (PARTITION BY origin.update_id, origin.flow_name
                                     ORDER BY timestamp DESC) AS rank
@@ -94,9 +96,9 @@ def checkpoint_health(pipeline_table):
             AND NOT coalesce(level = 'METRICS' AND details RLIKE '{executor_times}', false)
             AND origin.flow_name IN ({flow_names})
             AND timestamp >= current_timestamp() - INTERVAL 36 HOURS
-            AND timestamp <= current_timestamp()
         ), completed_flow_heads AS (
-          SELECT update_id, flow_name FROM flow_updates WHERE rank = 1
+          SELECT update_id, flow_name FROM flow_updates
+          WHERE rank = 1 AND timestamp <= current_timestamp()
           GROUP BY update_id, flow_name
           HAVING count(*) = 1 AND max(status) = 'COMPLETED'
         ), flows AS (
@@ -152,7 +154,7 @@ def input_backlog():
               FROM cloud_files_state(TABLE({bronze_table}))
             ), state AS (
               SELECT relative_path, COUNT(*) AS receipt_count,
-                     COUNT_IF(commit_time IS NULL OR
+                     COUNT_IF(commit_time IS NULL OR commit_time > current_timestamp() OR
                        ingestion_state IS NULL OR ingestion_state <> 'INGESTED') AS unsettled
               FROM parsed_state
               WHERE relative_path <> ''

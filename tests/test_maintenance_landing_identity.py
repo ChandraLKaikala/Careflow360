@@ -19,17 +19,18 @@ class MaintenanceLandingIdentity(unittest.TestCase):
             db.create_function("regexp_extract", 3, relative_path)
             db.create_function("endswith", 2, lambda path, ending: path.endswith(ending))
             db.execute("CREATE TABLE landing_fixture(path TEXT)")
-            db.execute("CREATE TABLE receipts(path TEXT, commit_time TEXT, ingestion_state TEXT)")
+            db.execute("CREATE TABLE receipts(path TEXT, commit_time INTEGER, ingestion_state TEXT)")
             root_path = f"{LANDING}/adt/same.json"
             nested_path = f"{LANDING}/adt/nested/events/adt/same.json"
             foreign_path = f"/Volumes/foreign/sandbox/landing/events/adt/same.json"
             db.execute("INSERT INTO landing_fixture VALUES (?)", (root_path,))
-            db.execute("INSERT INTO receipts VALUES (?, 'committed', 'INGESTED')", (foreign_path,))
+            db.execute("INSERT INTO receipts VALUES (?, 99, 'INGESTED')", (foreign_path,))
 
             def query(statement):
                 stream = re.search(r"bronze_(\w+)", statement).group(1)
                 adapted = re.sub(r"cloud_files_state\(TABLE\([^)]*\)\)", "receipts", statement)
                 adapted = re.sub(r"read_files\([^)]*\)", "landing_fixture", adapted)
+                adapted = adapted.replace("current_timestamp()", "100")
                 adapted = adapted.replace("COUNT_IF(commit_time IS NULL OR",
                                           "SUM(CASE WHEN commit_time IS NULL OR").replace(
                     "ingestion_state <> 'INGESTED')", "ingestion_state <> 'INGESTED' THEN 1 ELSE 0 END)")
@@ -44,11 +45,13 @@ class MaintenanceLandingIdentity(unittest.TestCase):
             })
             check = scope["input_backlog"]
             self.assertEqual(check()["adt"], 1)
-            db.execute("INSERT INTO receipts VALUES (?, 'committed', 'INGESTED')", (f"file://{root_path}",))
+            db.execute("INSERT INTO receipts VALUES (?, 101, 'INGESTED')", (f"file://{root_path}",))
+            self.assertEqual(check()["adt"], 1)
+            db.execute("UPDATE receipts SET commit_time = 100 WHERE commit_time = 101")
             self.assertEqual(check()["adt"], 0)
             db.execute("INSERT INTO landing_fixture VALUES (?)", (nested_path,))
             self.assertEqual(check()["adt"], 1)
-            db.execute("INSERT INTO receipts VALUES (?, 'committed', 'INGESTED')", (f"dbfs:{nested_path}",))
+            db.execute("INSERT INTO receipts VALUES (?, 99, 'INGESTED')", (f"dbfs:{nested_path}",))
             self.assertEqual(check()["adt"], 0)
             db.execute("INSERT INTO receipts VALUES (?, NULL, 'INGESTED')", (nested_path,))
             self.assertEqual(check()["adt"], 1)

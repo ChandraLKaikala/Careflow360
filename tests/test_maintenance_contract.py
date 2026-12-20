@@ -218,6 +218,60 @@ class MaintenanceExecutionTests(unittest.TestCase):
         backlog = next(stmt for stmt in statements if "cloud_files_state(" in stmt)
         self.assertIn("ingestion_state IS NULL OR ingestion_state <> 'INGESTED'", backlog)
 
+    def test_invalid_progress_cannot_uncover_an_older_vacuum_approval(self):
+        # Exercise the full notebook query with integer hours and SQLite
+        # equivalents for JSON, clocks, event_log and struct access.
+        import sqlite3
+        query = next(q for q in self.run_maintenance(None, 1) if "event_log(" in q)
+        query = (query.replace("event_log(TABLE(workspace.careflow360.bronze_adt))", "events AS origin")
+                 .replace("current_timestamp() - INTERVAL 14 DAYS", "-236")
+                 .replace("current_timestamp() - INTERVAL 36 HOURS", "64")
+                 .replace("current_timestamp()", "100")
+                 .replace("timestampdiff(HOUR, ", "timestampdiff('HOUR', ")
+                 .replace("get_json_object", "json_extract")
+                 .replace(" RLIKE ", " REGEXP "))
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        db.create_function("regexp", 2, lambda pattern, s: int(bool(s and re.search(pattern, s))))
+        db.create_function("timestampdiff", 3, lambda unit, a, b: None if a is None else b - a)
+        db.execute("CREATE TABLE events(update_id,flow_name,timestamp,event_type,level,details)")
+        completed = '{"update_progress":{"state":"COMPLETED"}}'
+        flow = "workspace.careflow360.bronze_adt"
+        db.executemany("INSERT INTO events VALUES (?,?,?,?,'INFO',?)", [
+            ("a", None, 75, "update_progress", completed),
+            ("b", None, 95, "update_progress", completed),
+            ("b", flow, 90, "flow_progress", '{"flow_progress":{"status":"COMPLETED"}}'),
+        ])
+
+        def vacuum_allowed():
+            row = db.execute(query).fetchone()
+            if not row:
+                return False
+            progress = dict(row)
+            for field in ("latest_success", "prior_success"):
+                if progress[field] is not None:
+                    progress[field] = datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(hours=progress[field])
+            return any(q.startswith("VACUUM") for q in self.run_maintenance(progress, 1))
+
+        self.assertTrue(vacuum_allowed())
+        for state in ("FAILED", "RUNNING", "COMPLETED"):
+            with self.subTest(future_flow=state):
+                db.execute("DELETE FROM events WHERE timestamp = 101")
+                db.execute("INSERT INTO events VALUES ('b',?,101,'flow_progress','INFO',?)",
+                           (flow, '{"flow_progress":{"status":"' + state + '"}}'))
+                self.assertFalse(vacuum_allowed())
+        db.execute("DELETE FROM events WHERE timestamp = 101")
+        db.execute("""INSERT INTO events VALUES (NULL,NULL,97,'update_progress','INFO',
+                      '{"update_progress":{"state":"RUNNING"}}')""")
+        with self.subTest(missing_latest_id=True):
+            self.assertFalse(vacuum_allowed())
+        db.execute("DELETE FROM events WHERE timestamp = 97")
+        for identity in ("  ", None):
+            with self.subTest(prior_id=identity):
+                db.execute("UPDATE events SET update_id = ? WHERE timestamp = 75", (identity,))
+                self.assertFalse(vacuum_allowed())
+
     def test_vacuum_requires_prior_success_inside_the_current_retention_window(self):
         checked = datetime(2026, 12, 18, 2, tzinfo=timezone.utc)
         def observation(age):
