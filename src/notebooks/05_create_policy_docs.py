@@ -56,8 +56,10 @@ def verify_policy_chunk_identity(spark, target_name, incoming):
     incoming.createOrReplaceTempView("_careflow_reviewed_policy_chunks")
     try:
         duplicate = spark.sql(f"""
-            SELECT chunk_id FROM {target_name}
-            GROUP BY chunk_id HAVING chunk_id IS NULL OR COUNT(*) <> 1 LIMIT 1
+            SELECT trim(chunk_id) AS normalized_chunk_id FROM {target_name}
+            GROUP BY trim(chunk_id)
+            HAVING count_if(chunk_id IS NULL OR trim(chunk_id) = '' OR trim(chunk_id) <> chunk_id) > 0
+                OR COUNT(*) <> 1 LIMIT 1
         """).first()
         if duplicate is not None:
             raise RuntimeError("Existing policy chunk identities are ambiguous")
@@ -81,23 +83,25 @@ def verify_policy_chunk_identity(spark, target_name, incoming):
 
 
 def upsert_policy_chunks(spark, target_name, incoming):
-    if not spark.catalog.tableExists(target_name):
+    created = not spark.catalog.tableExists(target_name)
+    if created:
         # Create the table EMPTY and enable CDF BEFORE any data lands, so
         # the initial insert itself is captured in the change feed (enabling
         # CDF after the first insert would silently omit those rows).
         spark.sql(f"""
-            CREATE TABLE {target_name} (
+            CREATE TABLE IF NOT EXISTS {target_name} (
                 chunk_id STRING, document_id STRING, title STRING,
                 text STRING, source STRING
             ) USING DELTA
             TBLPROPERTIES (delta.enableChangeDataFeed = true)
         """)
-        incoming.write.format("delta").mode("append").saveAsTable(target_name)
-        return "created"
     target = spark.table(target_name)
     required = ["chunk_id", "document_id", "title", "text", "source"]
-    if set(target.columns) != set(required):
+    if sorted(target.dtypes) != sorted((name, "string") for name in required):
         raise RuntimeError(f"Existing policy table schema differs: {target_name}")
+    detail = spark.sql(f"DESCRIBE DETAIL {target_name}").first()
+    if detail is None or detail["format"] != "delta":
+        raise RuntimeError(f"Policy chunks require an existing Delta table: {target_name}")
     verify_policy_chunk_identity(spark, target_name, incoming)
     cdf = spark.sql(f"SHOW TBLPROPERTIES {target_name} ('delta.enableChangeDataFeed')").first()
     if cdf is None or cdf["value"] != "true":
@@ -112,14 +116,16 @@ def upsert_policy_chunks(spark, target_name, incoming):
         .merge(incoming.alias("incoming"), "target.chunk_id = incoming.chunk_id")
         # Preserve CDF continuity; emit change rows only for modified policies.
         .whenMatchedUpdateAll(condition=(
-            "NOT (target.document_id <=> incoming.document_id "
-            "AND target.title <=> incoming.title "
-            "AND target.text <=> incoming.text "
-            "AND target.source <=> incoming.source)"
+            "target.document_id <=> incoming.document_id "
+            "AND target.source <=> incoming.source "
+            "AND NOT (target.title <=> incoming.title AND target.text <=> incoming.text)"
         ))
         .whenNotMatchedInsertAll()
         .execute())
-    return "merged"
+    verify_policy_chunk_identity(spark, target_name, incoming)
+    if not incoming.select(*required).exceptAll(spark.table(target_name).select(*required)).limit(1).isEmpty():
+        raise RuntimeError("Policy chunk write did not reconcile to the reviewed source")
+    return "initialized" if created else "merged"
 
 
 write_mode = upsert_policy_chunks(spark, table_name, policy_df)

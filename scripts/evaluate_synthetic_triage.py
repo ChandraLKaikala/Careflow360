@@ -80,7 +80,8 @@ def verified_probability_evidence(model, features):
     classes = np.asarray(model.classes_)
     predictions = np.asarray(model.predict(features))
     probabilities = np.asarray(model.predict_proba(features), dtype=float)
-    if (classes.shape != (5,) or set(classes.tolist()) != {1, 2, 3, 4, 5}
+    if (len(features) == 0 or classes.shape != (5,) or classes.dtype.kind not in "iuf"
+            or set(classes.tolist()) != {1, 2, 3, 4, 5} or predictions.dtype.kind not in "iuf"
             or predictions.shape != (len(features),)
             or probabilities.shape != (len(features), 5)
             or not np.isfinite(probabilities).all()
@@ -133,7 +134,8 @@ def exercise_promotion(scope, client, name, log_model, candidate, baseline, X, p
     if not np.array_equal(verified_predictions, predictions):
         raise ValueError("Synthetic promotion evidence differs from the evaluated predictions")
     checked = scope["register_verified_candidate"](candidate_run, X, predictions, context, probabilities, candidate.classes_)
-    assert checked.run_id == candidate_run
+    if checked.run_id != candidate_run:
+        raise RuntimeError("Registered candidate belongs to a different training run")
     if context:
         def versions():
             return sorted((str(item.version), item.run_id) for item in
@@ -141,8 +143,8 @@ def exercise_promotion(scope, client, name, log_model, candidate, baseline, X, p
         before_retry = versions()
         reused = scope["register_verified_candidate"](
             candidate_run, X, predictions, context, probabilities, candidate.classes_)
-        assert reused.version == checked.version and reused.run_id == candidate_run
-        assert versions() == before_retry, "Release replay registered another model version"
+        if (reused.version, reused.run_id) != (checked.version, candidate_run) or versions() != before_retry:
+            raise RuntimeError("Release replay changed the approved model identity or version inventory")
         for retry_run, retry_context, reason in (
             (candidate_run, {**context, "careflow_training_manifest": training_manifest + "-changed"},
              "different training manifest"),
@@ -156,10 +158,14 @@ def exercise_promotion(scope, client, name, log_model, candidate, baseline, X, p
                     raise
             else:
                 raise AssertionError("Conflicting release replay was not rejected")
-            assert versions() == before_retry, "Rejected replay changed the version inventory"
+            if versions() != before_retry:
+                raise RuntimeError("Rejected replay changed the version inventory")
             alias = client.get_model_version_by_alias(name, "Champion")
-            assert alias.version == checked.version and alias.run_id == candidate_run
-    assert client.get_model_version_by_alias(name, "Champion").version == checked.version
+            if (alias.version, alias.run_id) != (checked.version, candidate_run):
+                raise RuntimeError("Rejected replay changed the approved Champion")
+    alias = client.get_model_version_by_alias(name, "Champion")
+    if (alias.version, alias.run_id) != (checked.version, candidate_run):
+        raise RuntimeError("Champion does not identify the registered candidate")
 
     try:
         scope["register_verified_candidate"](weak_run, X, predictions)
@@ -168,7 +174,9 @@ def exercise_promotion(scope, client, name, log_model, candidate, baseline, X, p
             raise
     else:
         raise AssertionError("Artifact mismatch did not block promotion")
-    assert client.get_model_version_by_alias(name, "Champion").version == checked.version
+    alias = client.get_model_version_by_alias(name, "Champion")
+    if (alias.version, alias.run_id) != (checked.version, candidate_run):
+        raise RuntimeError("Artifact mismatch did not preserve the approved Champion")
     return {
         "starting_alias": weak.version,
         "verified_alias": checked.version,
@@ -182,21 +190,28 @@ def exercise_promotion(scope, client, name, log_model, candidate, baseline, X, p
 
 
 def local_promotion(scope, candidate, baseline, X, predictions, work, training_context):
-    with TemporaryDirectory(prefix="careflow-local-registry-") as directory:
-        local = Path(directory)
-        uri = (local / "registry").as_uri()
-        os.environ["MLFLOW_ALLOW_FILE_STORE"] = "true"
-        mlflow.set_tracking_uri(uri)
-        mlflow.set_registry_uri(uri)
-        mlflow.set_experiment("synthetic-promotion-benchmark")
-        client = mlflow.MlflowClient(tracking_uri=uri, registry_uri=uri)
-        paths = iter((local, work))
-        return exercise_promotion(
-            scope, client, "isolated-triage", lambda model: log_local_model(model, X, next(paths)),
-            candidate, baseline, X, predictions,
-            replay_key=training_context["careflow_release_key"],
-            training_manifest=training_context["careflow_training_manifest"],
-        )
+    tracking_uri = mlflow.get_tracking_uri()
+    registry_uri = mlflow.get_registry_uri()
+    try:
+        with TemporaryDirectory(prefix="careflow-local-registry-") as directory, patch.dict(
+            os.environ, {"MLFLOW_ALLOW_FILE_STORE": "true"},
+        ):
+            local = Path(directory)
+            uri = (local / "registry").as_uri()
+            mlflow.set_tracking_uri(uri)
+            mlflow.set_registry_uri(uri)
+            mlflow.set_experiment("synthetic-promotion-benchmark")
+            client = mlflow.MlflowClient(tracking_uri=uri, registry_uri=uri)
+            paths = iter((local, work))
+            return exercise_promotion(
+                scope, client, "isolated-triage", lambda model: log_local_model(model, X, next(paths)),
+                candidate, baseline, X, predictions,
+                replay_key=training_context["careflow_release_key"],
+                training_manifest=training_context["careflow_training_manifest"],
+            )
+    finally:
+        mlflow.set_tracking_uri(tracking_uri)
+        mlflow.set_registry_uri(registry_uri)
 
 
 def workspace_promotion(scope, candidate, baseline, X, predictions, validation_id, experiment_path):
@@ -236,15 +251,36 @@ def workspace_promotion(scope, candidate, baseline, X, predictions, validation_i
 
 def match_vital_revisions(evaluation, vitals, intake_predictions):
     keys = ["patient_id", "encounter_id"]
-    if evaluation[keys].isna().any().any() or evaluation.duplicated(keys).any():
-        raise ValueError("Synthetic evaluation encounters must have unique complete keys")
+    for frame, fields in ((evaluation, keys), (vitals, keys + ["event_id"])):
+        if any(not frame[field].map(lambda value: isinstance(value, str) and value
+                                    and value == value.strip()).all() for field in fields):
+            raise ValueError("Synthetic vital evidence requires complete canonical identities")
+    if evaluation.duplicated(keys).any() or vitals.duplicated("event_id").any():
+        raise ValueError("Synthetic evaluation encounters and vital events must have unique keys")
     if len(intake_predictions) != len(evaluation):
         raise ValueError("Intake prediction length differs from the evaluation cohort")
-    if vitals[keys + ["event_ts", "event_id"]].isna().any().any() or vitals.duplicated("event_id").any():
-        raise ValueError("Synthetic vital revisions must have complete unique event identities")
-    keyed = evaluation.assign(_intake_prediction=intake_predictions)
-    latest = vitals.sort_values(["event_ts", "event_id"]).drop_duplicates(keys, keep="last")
-    return keyed.merge(latest, on=keys, how="inner", validate="one_to_one", suffixes=("", "_updated"))
+
+    def as_utc(values):
+        offsets = values.map(lambda value: isinstance(value, str)
+                             and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T.+(?:Z|[+-][0-9]{2}:[0-9]{2})",
+                                              value) is not None)
+        if not offsets.all():
+            raise ValueError("Synthetic vital evidence requires timezone-aware event timestamps")
+        parsed = pd.to_datetime(values, format="ISO8601", errors="raise", utc=True)
+        if parsed.isna().any():
+            raise ValueError("Synthetic vital evidence contains an invalid event timestamp")
+        return parsed
+
+    keyed = evaluation.assign(_intake_prediction=np.asarray(intake_predictions))
+    keyed["_intake_timestamp"] = as_utc(keyed["event_ts"])
+    revisions = vitals.assign(_vital_timestamp=as_utc(vitals["event_ts"]))
+    eligible = revisions.merge(keyed[keys + ["_intake_timestamp"]], on=keys, validate="many_to_one")
+    eligible = eligible[eligible["_vital_timestamp"] > eligible["_intake_timestamp"]]
+    latest = eligible.sort_values(["_vital_timestamp", "event_id"]).drop_duplicates(keys, keep="last")
+    return keyed.drop(columns="_intake_timestamp").merge(
+        latest.drop(columns=["_intake_timestamp", "_vital_timestamp"]), on=keys, how="inner",
+        validate="one_to_one", suffixes=("", "_updated"),
+    )
 
 
 def evaluate(pinned_version, model_source=None, validation_id=None, experiment_path=None):
@@ -252,7 +288,8 @@ def evaluate(pinned_version, model_source=None, validation_id=None, experiment_p
     features = scope["features"]
     training = cohort("independent-eval-training-v1", 1400)
     evaluation, vitals = cohort("independent-eval-unseen-v1", 600, with_vitals=True)
-    assert not set(training.patient_id) & set(evaluation.patient_id)
+    if set(training.patient_id) & set(evaluation.patient_id):
+        raise RuntimeError("Synthetic benchmark requires patient-disjoint training and evaluation")
     X_train, y_train = training[features], training["triage_acuity"]
     X, labels = evaluation[features], evaluation["triage_acuity"]
     start = perf_counter()
@@ -263,9 +300,10 @@ def evaluate(pinned_version, model_source=None, validation_id=None, experiment_p
     candidate_metrics = metrics(labels, predictions)
     baseline_metrics = metrics(labels, baseline.predict(X))
     gate = {**candidate_metrics, **{f"dummy_{name}": value for name, value in baseline_metrics.items()}}
-    assert scope["beats_majority_baseline"](gate)
-    assert scope["candidate_wins_same_holdout"](candidate_metrics, baseline_metrics)
-    assert not scope["candidate_wins_same_holdout"](candidate_metrics, candidate_metrics)
+    if (not scope["beats_majority_baseline"](gate)
+            or not scope["candidate_wins_same_holdout"](candidate_metrics, baseline_metrics)
+            or scope["candidate_wins_same_holdout"](candidate_metrics, candidate_metrics)):
+        raise RuntimeError("Synthetic benchmark promotion checks failed")
     report = {
         "training_patients": len(training), "unseen_patients": len(evaluation),
         "patient_overlap": 0, "fit_seconds_local": fit_seconds,
@@ -279,11 +317,14 @@ def evaluate(pinned_version, model_source=None, validation_id=None, experiment_p
                                       min_samples_leaf=2,random_state=42,n_jobs=2))])
     alternative.fit(X_train,y_train)
     report["extra_trees_same_independent_cohort"]=metrics(labels,alternative.predict(X))
-    if pinned_version:
+    if pinned_version is not None:
+        if not re.fullmatch(r"[1-9][0-9]{0,19}", pinned_version):
+            raise ValueError("Pinned Champion version must be a positive decimal identity")
         model = "workspace.careflow360_gold.triage_acuity_model"
         remote = mlflow.MlflowClient(tracking_uri="databricks", registry_uri="databricks-uc")
         before = remote.get_model_version_by_alias(model, "Champion")
-        assert before.version == pinned_version, "Champion moved before evaluation"
+        if before.version != pinned_version or not isinstance(before.run_id, str) or not before.run_id:
+            raise RuntimeError("Pinned Champion identity differs from the current verified version")
         mlflow.set_tracking_uri("databricks")
         mlflow.set_registry_uri("databricks-uc")
         champion = mlflow.sklearn.load_model(f"models:/{model}/{pinned_version}")
@@ -298,14 +339,17 @@ def evaluate(pinned_version, model_source=None, validation_id=None, experiment_p
         for feature in ("heart_rate","spo2","systolic_bp","diastolic_bp","respiratory_rate","temperature_c"):
             revised[feature]=revised[feature+"_updated"]
         revised["shock_index"]=revised["heart_rate"]/revised["systolic_bp"]
-        revised_predictions=champion.predict(revised[features])
+        revised_predictions, _ = verified_probability_evidence(champion, revised[features])
         report["revised_vital_sensitivity"]={"encounters":len(revised),
             "unmatched_intake_encounters":len(evaluation)-len(revised),
             "class_changed_fraction":float(np.mean(revised["_intake_prediction"].to_numpy()!=revised_predictions)),
             "change_two_or_more_fraction":float(np.mean(abs(revised["_intake_prediction"].to_numpy()-revised_predictions)>=2)),
             "independent_post_vital_outcome_labels":0}
         second=cohort("independent-eval-second-seed",600)
-        report["second_seed_holdout"]=metrics(second.triage_acuity,champion.predict(second[features]))
+        if set(training.patient_id) & set(second.patient_id) or set(evaluation.patient_id) & set(second.patient_id):
+            raise RuntimeError("Second synthetic seed must be patient-disjoint")
+        second_predictions, _ = verified_probability_evidence(champion, second[features])
+        report["second_seed_holdout"] = metrics(second.triage_acuity, second_predictions)
         report["independent_uncertainty"]={
             "multiclass_brier":float(np.mean(np.sum((probs-(label_array[:,None]==champion.classes_[None,:]))**2,axis=1))),
             "mean_confidence":float(confidence.mean()),
@@ -331,8 +375,10 @@ def evaluate(pinned_version, model_source=None, validation_id=None, experiment_p
                 scope, candidate, baseline, X, predictions, Path(directory),
                 scope["training_release_manifest"](training, candidate, "force", datetime.now(timezone.utc)),
             )
-    if pinned_version:
-        assert remote.get_model_version_by_alias(model, "Champion").version == pinned_version
+    if pinned_version is not None:
+        after = remote.get_model_version_by_alias(model, "Champion")
+        if (after.version, after.run_id) != (before.version, before.run_id):
+            raise RuntimeError("Pinned Champion identity changed during synthetic evaluation")
 
     reference = training["heart_rate"]
     observed = evaluation["heart_rate"]
@@ -347,4 +393,4 @@ def evaluate(pinned_version, model_source=None, validation_id=None, experiment_p
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--read-champion-version", help="Read one approved UC version for cohort evaluation")
-    print(json.dumps(evaluate(parser.parse_args().read_champion_version), indent=2, sort_keys=True))
+    print(json.dumps(evaluate(parser.parse_args().read_champion_version), indent=2, sort_keys=True, allow_nan=False))

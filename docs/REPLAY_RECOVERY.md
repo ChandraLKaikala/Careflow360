@@ -15,7 +15,7 @@ Before committing a newly published run, the generator checks the complete desti
 
 ## Static policy chunks
 
-The first run creates the Delta table through SQL with Change Data Feed enabled, then appends the synthetic policy chunks. Repairs preserve the table identity and merge source rows that changed.
+The first run creates the Delta table if absent with Change Data Feed enabled. Initialization and repair reconcile the reviewed chunks through the same idempotent merge. The publisher rejects unsupported table formats, incompatible types and malformed stored keys. It updates only matching document/source identities and verifies the stored results before reporting success.
 
 ## Delta maintenance
 
