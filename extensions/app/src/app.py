@@ -59,7 +59,8 @@ def bounded_result(cursor, limit):
     rows = cursor.fetchmany(limit + 1)
     if len(rows) > limit or any(len(row) != len(columns) for row in rows):
         raise RuntimeError("Dashboard result exceeded its bound or has an invalid row")
-    return pd.DataFrame.from_records(rows, columns=columns)
+    # Preserve connector integers before nullable columns can force float inference.
+    return pd.DataFrame([tuple(row) for row in rows], columns=columns, dtype=object)
 
 
 @st.cache_data(ttl=CACHE_TTL_SECONDS, max_entries=32, show_spinner=False)
@@ -190,7 +191,7 @@ def verified_snapshot(data, now):
 def verified_census(data, latest):
     """Reject ambiguous patient counts and mismatched cached aggregates."""
     if latest is None or data["department"].duplicated().any() or not data["department"].map(
-            lambda value: isinstance(value, str) and bool(value.strip())).all():
+            lambda value: isinstance(value, str) and bool(value) and value == value.strip()).all():
         return None
     data = data.copy()
     data["patients"] = valid_chart_counts(data["patients"])
@@ -247,7 +248,7 @@ if census is not None:
 def hourly_chart_groups(data, group, count):
     keys = ["event_hour", group]
     if (data[[*keys, count]].isna().any().any() or data.duplicated(keys).any()
-            or not data[group].map(lambda value: isinstance(value, str) and bool(value.strip())).all()):
+            or not data[group].map(lambda value: isinstance(value, str) and bool(value) and value == value.strip()).all()):
         return None
     return data.pivot(index="event_hour", columns=group, values=count).sort_index()
 

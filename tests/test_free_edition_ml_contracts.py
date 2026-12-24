@@ -152,7 +152,6 @@ class FreeEditionMlTests(unittest.TestCase):
     def test_streamlit_optional_app_does_not_require_arrow(self):
         source = (ROOT / "extensions/app/src/app.py").read_text(encoding="utf-8")
         self.assertIn("cursor.fetchmany(limit + 1)", source)
-        self.assertIn("pd.DataFrame.from_records(", source)
         self.assertNotIn("fetchall_arrow(", source)
         self.assertNotIn("SELECT patient_id", source)
 

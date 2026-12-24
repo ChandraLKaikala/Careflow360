@@ -41,12 +41,12 @@ presentation or unified `gold_` table names.
 
 ## Dashboard behavior
 
-- The department chart checks each admitted patient against the full Patient 360 grain, including conflicting discharged rows and identities that differ only by surrounding spaces. It withholds ambiguous counts or totals that disagree with the latest available active, ED or ICU snapshot. An empty chart is reported as zero only when all three corresponding KPI counts are zero. Refresh on a mismatch. Matching aggregate counts cannot prove a shared database snapshot across independently cached queries.
+- The department chart checks each admitted patient against the full Patient 360 grain, including conflicting discharged rows and identities that differ only by surrounding spaces. It withholds ambiguous counts or totals that disagree with the latest available active, ED or ICU snapshot. An empty chart is reported as zero only when all three corresponding KPI counts are zero and admission status is known. Refresh on a mismatch. Matching aggregate counts cannot prove a shared database snapshot across independently cached queries.
 
 - SQL results are aggregate-only and explicitly limited. Missing or invalid KPI
   counts display **Unavailable**. A measured zero displays **0**.
 - When active admissions are known, the App checks that the available ED and ICU patient counts together fit within that total. It checks alert patients separately because they can also be in the ED or ICU. Contradictory counts hide the snapshot and department census. The independent hourly charts remain available.
-- Charts and their associated record tables are withheld when counts, group labels or hour coordinates are invalid. Counts use signed 64-bit integer values. Alert groups must satisfy falls ≤ alerts. Unknown counts remain unavailable.
+- Charts and their associated record tables are withheld when counts, group labels or hour coordinates are invalid. Counts use signed 64-bit integer values. Alert groups must satisfy falls ≤ alerts and require observed fall flags. ADT totals require one valid record per hour, event type and department. Unknown counts remain unavailable.
 - Alert and ADT flow queries read the last **7 days** of event timestamps,
   returning at most **100 hourly groups** per section. Charts represent the
   returned groups. Missing groups indicate unavailable observations.

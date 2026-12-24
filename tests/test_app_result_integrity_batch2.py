@@ -143,3 +143,71 @@ class AppIntegrityBatchTwo(TestCase):
                              "patients": [2**63 - 1, 2**63 - 1, 2]})
         invalid_active = {"active_patients": 0, "ed_patients": 0, "icu_patients": 0}
         self.assertIsNone(verify(data, invalid_active))
+
+    def test_app_transport_preserves_integer_precision_with_nullable_counts(self):
+        fetch = extract("bounded_result", pd=pd)
+        cursor = SimpleNamespace(description=[("count",)], fetchmany=lambda _: [(2**53 + 1,), (None,)])
+        frame = fetch(cursor, 100)
+        self.assertEqual(int(frame.iloc[0]["count"]), 2**53 + 1)
+        self.assertIsNone(frame.iloc[1]["count"])
+
+    def test_noncanonical_chart_labels_never_create_distinct_series(self):
+        chart = extract("hourly_chart_groups")
+        data = pd.DataFrame({"event_hour": [pd.Timestamp("2026-01-01")] * 2,
+                             "source": ["ADT", " ADT "], "count": [1, 2]})
+        self.assertIsNone(chart(data, "source", "count"))
+
+    def test_census_rejects_padded_department_before_reconciliation(self):
+        count = extract("patient_count")
+        verify = extract("verified_census", patient_count=count,
+                         valid_chart_counts=extract("valid_chart_counts", patient_count=count))
+        data = pd.DataFrame({"department": ["ICU "], "patients": [2]})
+        latest = {"active_patients": 2, "ed_patients": 0, "icu_patients": 0}
+        self.assertIsNone(verify(data, latest))
+
+    def test_census_with_missing_admission_status_cannot_report_verified_zero(self):
+        import sqlite3
+        settings = AppSettings.from_env(self.settings())
+        query = build_queries(settings).census.replace(settings.patient_360_table, "census")
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE census(patient_id, current_department, is_currently_admitted)")
+            db.execute("INSERT INTO census VALUES ('p', 'Emergency', NULL)")
+            self.assertEqual(db.execute(query).fetchall(), [(None, None)])
+
+    def test_unknown_fall_evidence_does_not_become_zero(self):
+        import sqlite3
+        settings = AppSettings.from_env(self.settings())
+        query = build_queries(settings).alerts.replace(settings.alerts_table, "alerts")
+        query = query.replace("CURRENT_TIMESTAMP() - INTERVAL 7 DAYS", "'2026-12-01'").replace("CURRENT_TIMESTAMP()", "'2026-12-08'")
+        with sqlite3.connect(":memory:") as db:
+            db.create_function("DATE_TRUNC", 2, lambda _, value: value)
+            db.execute("CREATE TABLE alerts(event_ts, source, fall_detected)")
+            db.executemany("INSERT INTO alerts VALUES ('2026-12-07', 'Synthetic', ?)", [(0,), (None,)])
+            self.assertEqual(db.execute(query).fetchall(), [("2026-12-07", "Synthetic", 2, None)])
+            db.execute("UPDATE alerts SET fall_detected=1 WHERE fall_detected IS NULL")
+            self.assertEqual(db.execute(query).fetchall(), [("2026-12-07", "Synthetic", 2, 1)])
+
+    def test_ambiguous_flow_department_grain_does_not_inflate_totals(self):
+        import sqlite3
+        settings = AppSettings.from_env(self.settings())
+        query = build_queries(settings).flow.replace(settings.flow_table, "flow")
+        query = query.replace("CURRENT_TIMESTAMP() - INTERVAL 7 DAYS", "'2026-12-01'").replace("CURRENT_TIMESTAMP()", "'2026-12-08'")
+        with sqlite3.connect(":memory:") as db:
+            db.create_function("DATE_TRUNC", 2, lambda _, value: value)
+            db.execute("CREATE TABLE flow(event_hour,event_type,event_count,department)")
+            db.executemany("INSERT INTO flow VALUES ('2026-12-07','A01_ADMIT',?,?)", [(4,"ED"),(5,"ICU")])
+            self.assertEqual(db.execute(query).fetchall(), [("2026-12-07", "A01_ADMIT", 9)])
+            db.execute("INSERT INTO flow VALUES ('2026-12-07','A01_ADMIT',4,'ED')")
+            self.assertEqual(db.execute(query).fetchall(), [("2026-12-07", "A01_ADMIT", None)])
+            db.execute("DELETE FROM flow WHERE rowid=3")
+            db.execute("UPDATE flow SET event_count=NULL WHERE department='ED'")
+            self.assertEqual(db.execute(query).fetchall(), [("2026-12-07", "A01_ADMIT", None)])
+
+    def test_missing_snapshot_timestamp_cannot_hide_beside_valid_snapshot(self):
+        import sqlite3
+        settings = AppSettings.from_env(self.settings())
+        query = build_queries(settings).kpi.replace(settings.command_center_table, "kpi")
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE kpi(active_patients,ed_patients,icu_patients,operational_alert_patients,snapshot_ts)")
+            db.executemany("INSERT INTO kpi VALUES (0,0,0,0,?)", [("2026-12-07",), (None,)])
+            self.assertEqual(len(db.execute(query).fetchall()), 2)
