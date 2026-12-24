@@ -123,7 +123,7 @@ Filtering the October 2–December 9 retrospective backtest to department days a
 
 The frozen model then scored 1,735 encounters from later, previously unseen patients through December 9. Macro-F1 was 0.720824, accuracy was 0.673775, multiclass Brier score was 0.402345 and ordinal mean absolute error was 0.344092. It correctly classified 170 of 533 synthetic class-4 encounters. These results measure retrospective generalization to later simulated encounters. Prospective occupancy evaluation still requires matched observations from future target dates.
 
-Retrying the completed training decision with fitting disabled recovered the recorded result. A deliberately incorrect probability vector exercised fallback to the verified incumbent in the isolated registry model. Production Champion remained version 19. To reproduce the bounded check, run [the manual validation script](../scripts/submit_temporal_training_check.py) against the synthetic workspace.
+Retrying the completed training decision with fitting disabled recovered the recorded result. A deliberately incorrect probability vector exercised fallback to the verified incumbent in the isolated registry model. Production Champion remained version 19. To reproduce the bounded check, set `DATABRICKS_HOST` to the bound CareFlow workspace and run [the manual validation script](../scripts/submit_temporal_training_check.py). The command validates the generated notebook before upload. Reported holdout rows must have observation and ingestion times after the training cutoff and no later than collection. Retry evidence compares a bounded inventory of exact run IDs.
 
 ### Prediction run trace and interrupted registration
 
