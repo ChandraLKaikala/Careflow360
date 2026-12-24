@@ -253,7 +253,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
             if not row:
                 return False
             progress = dict(row)
-            for field in ("latest_success", "prior_success"):
+            for field in ("observed_at", "latest_success", "prior_success"):
                 if progress[field] is not None:
                     progress[field] = datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(hours=progress[field])
             return any(q.startswith("VACUUM") for q in self.run_maintenance(progress, 1))
@@ -297,7 +297,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
         checked = datetime(2026, 12, 18, 2, tzinfo=timezone.utc)
         def observation(age):
             return {"state": "COMPLETED", "update_id": "refresh-A", "latest_age_hours": 20,
-                    "latest_success": checked - timedelta(hours=20),
+                    "observed_at": checked, "latest_success": checked - timedelta(hours=20),
                     "prior_success": checked - age, "prior_update_id": "refresh-Z",
                     "prior_age_hours": int(age.total_seconds() // 3600),
                     "completed_flows": 1, "latest_error": None}
@@ -309,6 +309,10 @@ class MaintenanceExecutionTests(unittest.TestCase):
             ({**within, "prior_age_hours": None}, False),
             ({**within, "prior_age_hours": 19}, False),
             ({**within, "prior_age_hours": 167.0}, False),
+            ({**within, "observed_at": checked + timedelta(seconds=2)}, False),
+            ({**within, "observed_at": None}, False),
+            ({**within, "latest_success": checked + timedelta(seconds=1)}, False),
+            ({**within, "completed_flows": True}, False),
         ]:
             with self.subTest(progress=progress):
                 statements = self.run_maintenance(progress, 32)
@@ -325,7 +329,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
     def test_pipeline_change_during_final_inventory_blocks_remaining_cleanup(self):
         now = datetime.now(timezone.utc)
         healthy = {"state": "COMPLETED", "update_id": "refresh-A", "latest_age_hours": 2,
-                   "latest_success": now - timedelta(hours=2), "prior_age_hours": 26,
+                   "observed_at": now, "latest_success": now - timedelta(hours=2), "prior_age_hours": 26,
                    "prior_success": now - timedelta(hours=26), "prior_update_id": "refresh-Z", "completed_flows": 2, "latest_error": None}
         names = ["workspace.careflow360.bronze_adt", "workspace.careflow360.silver_adt"]
         details = [{"format": "delta", "numFiles": 1, "id": f"00000000-0000-0000-0000-{i:012}"}
@@ -333,7 +337,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
         for change in ({"state": "RUNNING"}, {"update_id": "refresh-B"},
                        {"update_id": None}, {"update_id": " "}, {"prior_age_hours": 168},
                        {"prior_update_id": "changed"}, {"prior_update_id": "refresh-A"},
-                       {"latest_success": now - timedelta(hours=2, seconds=1)},
+                       {"observed_at": now, "latest_success": now - timedelta(hours=2, seconds=1)},
                        {"prior_success": now - timedelta(hours=26, seconds=1)}):
             with self.subTest(change=change):
                 current = healthy.copy()
@@ -354,7 +358,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
     def test_vacuum_requires_a_stable_nonempty_update_id(self):
         now = datetime.now(timezone.utc)
         healthy = {"state": "COMPLETED", "latest_age_hours": 2, "prior_age_hours": 26,
-                   "latest_success": now - timedelta(hours=2), "prior_success": now - timedelta(hours=26), "prior_update_id": "refresh-Z",
+                   "observed_at": now, "latest_success": now - timedelta(hours=2), "prior_success": now - timedelta(hours=26), "prior_update_id": "refresh-Z",
                    "completed_flows": 1, "latest_error": None}
         for invalid in (None, False, 1, "", "  ", "\t", " a "):
             with self.subTest(update_id=invalid):
@@ -364,7 +368,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
     def test_invalid_metadata_and_backlog_cannot_authorize_vacuum(self):
         now = datetime.now(timezone.utc)
         healthy = {"state": "COMPLETED", "update_id": "refresh-A", "latest_age_hours": 2, "prior_age_hours": 26,
-                   "latest_success": now, "prior_success": now - timedelta(days=1), "prior_update_id": "refresh-Z",
+                   "observed_at": now, "latest_success": now, "prior_success": now - timedelta(days=1), "prior_update_id": "refresh-Z",
                    "completed_flows": 1, "latest_error": None}
         for invalid in (-1, True, 3.5):
             with self.subTest(files=invalid), self.assertRaisesRegex(RuntimeError, "Delta file metadata"):
@@ -378,7 +382,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
     def test_vacuum_uses_health_and_optimize_uses_file_threshold(self):
         now = datetime.now(timezone.utc)
         healthy = {
-            "state": "COMPLETED", "update_id": "refresh-A", "latest_age_hours": 2, "prior_age_hours": 26, "latest_success": now,
+            "state": "COMPLETED", "update_id": "refresh-A", "latest_age_hours": 2, "prior_age_hours": 26, "observed_at": now, "latest_success": now,
             "prior_success": now - timedelta(days=1), "prior_update_id": "refresh-Z",
             "completed_flows": 1, "latest_error": None,
         }

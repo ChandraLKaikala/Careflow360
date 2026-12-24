@@ -115,6 +115,7 @@ def checkpoint_health(pipeline_table):
             AND timestamp >= current_timestamp() - INTERVAL 14 DAYS
         )
         SELECT boundary.state, boundary.update_id, boundary.prior_update_id,
+               current_timestamp() AS observed_at,
                timestampdiff(HOUR, boundary.timestamp, current_timestamp()) AS latest_age_hours,
                timestampdiff(HOUR, boundary.prior_success, current_timestamp()) AS prior_age_hours,
                boundary.prior_success,
@@ -128,6 +129,7 @@ def checkpoint_health(pipeline_table):
 
 
 def permits_vacuum(progress):
+    from datetime import datetime
     if (progress is None or progress["state"] != "COMPLETED"
             or any(not isinstance(value, str) or not value or value != value.strip()
                    for value in (progress["update_id"], progress["prior_update_id"]))
@@ -138,7 +140,12 @@ def permits_vacuum(progress):
             # Use whole hours from the same SQL clock, including on the final recheck.
             or type(progress["prior_age_hours"]) is not int
             or not progress["latest_age_hours"] <= progress["prior_age_hours"] < 168
-            or progress["prior_success"] is None
+            or any(not isinstance(progress[field], datetime)
+                   for field in ("observed_at", "prior_success", "latest_success"))
+            or not progress["prior_success"] < progress["latest_success"] <= progress["observed_at"]
+            or not 0 <= (progress["observed_at"] - progress["latest_success"]).total_seconds() < 36 * 3600
+            or not 0 < (progress["observed_at"] - progress["prior_success"]).total_seconds() < 168 * 3600
+            or type(progress["completed_flows"]) is not int
             or progress["completed_flows"] != sum(name.startswith(f"{PIPELINE}.") for name in TABLES)
             or (progress["latest_error"] is not None
                 and progress["latest_error"] >= progress["prior_success"])):

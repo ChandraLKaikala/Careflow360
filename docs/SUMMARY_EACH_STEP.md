@@ -40,7 +40,7 @@ Six fabricated policies become stable Delta chunks with source metadata and Chan
 
 ## Step 7 — Keep optional work outside the daily job
 
-Notebook 07 runs ordinary SQL, keyword groups and a moving-average baseline. Notebook 09 compares small CPU models without promotion. Notebook 11 optionally classifies at most 50 complaints when the workspace permits the function. The app and Genie are separately managed extensions. These do not justify claiming every Databricks AI feature has been deployed or tested.
+Notebook 07 runs ordinary SQL, keyword groups and a moving-average baseline. Its UTC forecast origin uses the six most recent closed hours. Missing or invalid admission counts yield unknown demand. A transfer-only hour does not certify zero admissions. The executive aggregate requires a nonempty snapshot with one canonical patient per row and known admission status. Notebook 09 compares small CPU models without promotion. Notebook 11 optionally classifies at most 50 complaints when the workspace permits the function. The app and Genie are separately managed extensions. These do not justify claiming every Databricks AI feature has been deployed or tested.
 
 ## Step 8 — Reconcile before calling a run accepted
 

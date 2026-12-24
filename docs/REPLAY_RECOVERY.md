@@ -274,3 +274,5 @@ The isolated acceptance tools require each latest update to identify the request
 The protocol compares candidate verification receipts with the preflight namespace, pipeline specification and reviewed source digests before recording either candidate update as verified. Mutation requests accept only the four reviewed fully qualified Bronze targets or an empty candidate selection, and their polling budget stops new read requests when it expires. Retained streams must have distinct physical IDs, and each returned candidate producer must confirm its own name.
 
 Lifecycle preparation requires the native protocol receipt to follow both parity checks and fall within the last hour. Candidate alias inventory must be complete and specific to the candidate schema. Existing relation names are compared case-insensitively to match Unity Catalog name resolution.
+
+The maintenance gate compares the native warehouse observation timestamp with both Lakeflow completions. Missing clock evidence, contradictory future timestamps or expired retention block VACUUM even if the separately reported whole-hour summaries appear valid.
