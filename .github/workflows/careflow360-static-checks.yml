@@ -64,6 +64,18 @@ jobs:
         run: python tests/static_validate.py
       - name: Execute synthetic output and DAB contract unit tests
         run: python -m unittest discover -s tests -p 'test_*.py' -v
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - name: Verify public history with the pinned Parquet dependency
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          python -m pip --isolated install --disable-pip-version-check --require-hashes \
+            --only-binary=:all: --no-deps --index-url=https://pypi.org/simple \
+            -r public_data/history-requirements.txt
+          python -c 'import duckdb'
+          python -m unittest discover -s tests -p test_public_hospital_history.py -v
 
   deploy-databricks:
     name: ${{ inputs.operation == 'status' && 'Read Databricks schedule status' || 'Deploy Databricks jobs and pipelines' }}
