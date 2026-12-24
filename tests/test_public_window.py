@@ -60,7 +60,7 @@ class PublicWindowTests(unittest.TestCase):
         expected = [["1", "1", "1", "true"]]
         snapshot = runner.digest(runner.pack(rows))
         for observed in (snapshot, "incorrect"):
-            proof = [[snapshot, observed, SHA, now]]
+            proof = [[snapshot, observed, SHA, now, runner.source.SOURCE_NAME, runner.source.SOURCE_URL]]
             with patch.object(runner, "install"), patch.object(runner, "statement",
                     side_effect=[expected, [], expected, proof]) as sql:
                 if observed == snapshot:
@@ -104,3 +104,59 @@ class PublicWindowTests(unittest.TestCase):
             query = "".join(ds["queryLines"]).replace("`", "")
             self.assertIn(runner.SCHEMA + ".gold", query)
             self.assertTrue(query.startswith("SELECT "))
+
+    def test_marked_external_objects_and_duplicate_inventory_are_rejected(self):
+        marker = runner.MARKER
+        candidates = [
+            [["snapshots", marker, "EXTERNAL", "DELTA"]],
+            [["snapshots", marker, "MANAGED", "PARQUET"]],
+            [["snapshots", marker, "MANAGED", "DELTA"]] * 2,
+            [["gold", marker + " " + runner.digest(runner.definitions(runner.SCHEMA + ".")["gold"]),
+              "MANAGED", "DELTA"]],
+        ]
+        for inventory in candidates:
+            with self.subTest(inventory=inventory), patch.object(runner, "statement", side_effect=[[], [[marker]], inventory]) as sql:
+                with self.assertRaises(ValueError):
+                    runner.install()
+                self.assertEqual(sql.call_count, 3)
+
+    def test_public_refresh_rejects_missing_or_invalid_attribution(self):
+        now = datetime.now(timezone.utc).isoformat()
+        snapshot = runner.digest(runner.pack(ROWS))
+        valid = [snapshot, snapshot, SHA, now, runner.source.SOURCE_NAME, runner.source.SOURCE_URL]
+        for receipt in (valid[:4], [*valid[:2], "wrong", *valid[3:]],
+                        [*valid[:3], "invalid-time", *valid[4:]],
+                        [*valid[:4], "foreign", valid[-1]], [*valid[:-1], "https://example.invalid"]):
+            with self.subTest(receipt=receipt), patch.object(runner, "install"), patch.object(
+                    runner, "statement", side_effect=[OK, [], OK, [receipt]]):
+                with self.assertRaisesRegex(ValueError, "readback"):
+                    runner.publish(ROWS, now, SHA)
+
+    def test_current_managed_table_and_reviewed_views_are_reused(self):
+        inventory = [["snapshots", runner.MARKER, "MANAGED", "DELTA"]]
+        inventory.extend([key, runner.MARKER + " " + runner.digest(query), "VIEW", "UNKNOWN_DATA_SOURCE_FORMAT"]
+                         for key, query in runner.definitions(runner.SCHEMA + ".").items())
+        with patch.object(runner, "statement", side_effect=[[], [[runner.MARKER]], inventory]) as sql:
+            runner.install()
+        self.assertEqual(sql.call_count, 3)
+
+    def test_identical_content_replay_keeps_its_original_audit_time_and_revision(self):
+        now = datetime.now(timezone.utc)
+        old = (now - timedelta(days=5)).isoformat()
+        snapshot = runner.digest(runner.pack(ROWS))
+        receipt = [[snapshot, snapshot, "b" * 40, old, runner.source.SOURCE_NAME, runner.source.SOURCE_URL]]
+        with patch.object(runner, "install"), patch.object(runner, "statement", side_effect=[OK, [], OK, receipt]):
+            runner.publish(ROWS, now.isoformat(), SHA)
+
+    def test_duplicate_staged_observation_cannot_match_normalized_digest(self):
+        fixture = '{"code":"wrong","code":"a"}'
+        observed = datetime.now(timezone.utc).isoformat()
+        digest = runner.digest(runner.pack([ROWS[0]]))
+        stage = f'[{json.dumps(observed)},[{fixture}],{json.dumps(SHA)},{json.dumps(digest)}]'
+        with TemporaryDirectory() as scratch, patch.dict(os.environ, {
+                "RUNNER_TEMP": scratch, "GITHUB_SHA": SHA, "GITHUB_REF": "refs/heads/main",
+        }), patch.object(runner, "publish") as publish:
+            (Path(scratch) / "public-window.json").write_text(stage)
+            with self.assertRaisesRegex(ValueError, "Duplicate JSON field"):
+                runner.main("publish")
+            publish.assert_not_called()

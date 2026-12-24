@@ -142,10 +142,16 @@ def publish(path, revision, expected_digest):
     remote = f"/Volumes/{catalog}/{namespace}/{VOLUME}/{attempt}-{expected_digest}.parquet"
     staging = f"read_files('{remote}', format => 'parquet')"
     files_request("PUT", remote, path)
-    result = sql(f"SELECT count(*), count(DISTINCT {primary_key}), min(length(trim(CAST({primary_key} AS STRING)))) FROM {staging}")
-    if (len(result) != 1 or not 0 < int(result[0][0]) <= MAX_ROWS
-            or result[0][0] != result[0][1] or int(result[0][2]) < 1):
-        raise ValueError("History batch keys are missing, duplicated or oversized")
+    result = sql(f"""SELECT count(*), count(DISTINCT {primary_key}),
+min(length(trim(CAST({primary_key} AS STRING)))),
+count_if(CAST({primary_key} AS STRING) <> trim(CAST({primary_key} AS STRING)))
+FROM {staging}""")
+    if (len(result) != 1 or len(result[0]) != 4
+            or any(not isinstance(cell, str) or not re.fullmatch(r"0|[1-9][0-9]{0,8}", cell)
+                   for cell in result[0])
+            or not 0 < int(result[0][0]) <= MAX_ROWS or result[0][0] != result[0][1]
+            or int(result[0][2]) < 1 or result[0][3] != "0"):
+        raise ValueError("History batch keys are missing, duplicated, noncanonical or oversized")
     if table_info:
         matches = sql(f"""SELECT count(*), count(DISTINCT src.{primary_key})
 FROM {staging} src

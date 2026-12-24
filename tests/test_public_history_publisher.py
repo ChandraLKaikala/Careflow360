@@ -117,7 +117,7 @@ class HistoryPublicationTest(unittest.TestCase):
             with self.subTest(matches=matches), tempfile.TemporaryDirectory() as directory:
                 responses = [
                     [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
-                    [["1", "1", "5"]], matches, [], [["1", "1", "0"]],
+                    [["1", "1", "5", "0"]], matches, [], [["1", "1", "0"]],
                 ]
                 batch = Path(directory) / "batch.parquet"
                 batch.write_bytes(b"PAR1fixturePAR1")
@@ -145,3 +145,17 @@ class HistoryPublicationTest(unittest.TestCase):
         with patch.dict(os.environ, {"DATABRICKS_HOST": "https://example.invalid", "DATABRICKS_TOKEN": "test"}):
             with self.assertRaisesRegex(ValueError, "authorized workspace"):
                 publisher.files_request("PUT", "/Volumes/example/project/staging/a.parquet", Path("not-opened"))
+
+    def test_noncanonical_history_keys_are_rejected_before_merge(self):
+        for bad_count in ("1", None, True):
+            with self.subTest(count=bad_count), tempfile.TemporaryDirectory() as directory:
+                batch = Path(directory) / "batch.parquet"
+                batch.write_bytes(b"PAR1fixturePAR1")
+                digest = publisher.file_digest(batch)
+                marker = publisher.MARKER
+                with patch.object(publisher.refresh, "statement", side_effect=[[], [[marker]], [],
+                        [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]], [["1", "1", "5", bad_count]]]) as sql, patch.object(
+                        publisher, "files_request"), patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}):
+                    with self.assertRaisesRegex(ValueError, "keys"):
+                        publisher.publish(batch, "a" * 40, digest)
+                    self.assertEqual(sql.call_count, 6)

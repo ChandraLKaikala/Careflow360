@@ -52,12 +52,25 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON field")
+        result[key] = value
+    return result
+
+
+def invalid_constant(_):
+    raise ValueError("Non-finite JSON constant")
+
+
 def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS):
     with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
         data = response.read(limit + 1)
         if response.status != 200 or len(data) > limit:
             raise ValueError("Unexpected response status or size")
-        return json.loads(data)
+        return json.loads(data, object_pairs_hook=unique_fields, parse_constant=invalid_constant)
 
 
 def fetch(url):
@@ -82,6 +95,36 @@ def pack(rows):
     return payload
 
 
+def statement_rows(envelope):
+    def valid_int(container, key, allowed):
+        value = container.get(key)
+        return key not in container or (type(value) is int and value in allowed)
+
+    manifest = envelope.get("manifest", {})
+    data = envelope.get("result", {})
+    if not isinstance(manifest, dict) or not isinstance(data, dict) or manifest.get("truncated", False) is not False:
+        raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
+    rows = data.get("data_array", [])
+    if not isinstance(rows, list) or any(not isinstance(row, list) for row in rows) or len(rows) > 20:
+        raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
+    chunks = manifest.get("chunks")
+    if chunks is not None:
+        if not isinstance(chunks, list) or len(chunks) != int(bool(rows)):
+            raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
+        if chunks and (not isinstance(chunks[0], dict)
+                       or any(type(chunks[0].get(key)) is not int or chunks[0][key] != value
+                              for key, value in (("row_count", len(rows)), ("row_offset", 0), ("chunk_index", 0)))):
+            raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
+    if (not valid_int(manifest, "total_row_count", {len(rows)})
+            or not valid_int(manifest, "total_chunk_count", {int(bool(rows))})
+            or not valid_int(data, "row_count", {len(rows)})
+            or not valid_int(data, "row_offset", {0})
+            or not valid_int(data, "chunk_index", {0})
+            or any(data.get(key) is not None for key in ("next_chunk_index", "next_chunk_internal_link", "external_links"))):
+        raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
+    return rows
+
+
 def statement(sql, params=None):
     if os.environ.get("DATABRICKS_HOST", "").rstrip("/") != WORKSPACE or not os.getenv("DATABRICKS_TOKEN"):
         raise ValueError("Expected the bound workspace and its protected credentials")
@@ -95,8 +138,8 @@ def statement(sql, params=None):
     result = api("", {"warehouse_id": WAREHOUSE, "statement": sql,
                       "parameters": [{"name": key, "value": value} for key, value in (params or {}).items()],
                       "wait_timeout": "20s", "on_wait_timeout": "CONTINUE", "row_limit": 20})
-    sid = result["statement_id"]
-    if not re.fullmatch("[0-9a-f-]{36}", sid):
+    sid = result.get("statement_id") if isinstance(result, dict) else None
+    if not isinstance(sid, str) or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", sid):
         raise ValueError("Unexpected statement ID")
     terminal = False
     try:
@@ -110,6 +153,8 @@ def statement(sql, params=None):
             if remaining <= 0:
                 break
             result = api("/" + sid, timeout=min(remaining, SQL_REQUEST_TIMEOUT_SECONDS))
+            if not isinstance(result, dict) or result.get("statement_id") != sid:
+                raise RuntimeError("Warehouse polling returned a different statement identity")
         state = result["status"]["state"]
         terminal = state in {"SUCCEEDED", "FAILED", "CANCELED", "CLOSED"}
         if not terminal:
@@ -129,9 +174,9 @@ def statement(sql, params=None):
             except (OSError, ValueError):
                 print(f"Could not confirm cancellation request for statement {sid}", file=sys.stderr)
     print("Warehouse statement", sid, state, flush=True)
-    if state != "SUCCEEDED" or result.get("manifest", {}).get("truncated"):
+    if state != "SUCCEEDED":
         raise RuntimeError("Warehouse execution failed or incomplete. Inspect the statement in query history.")
-    return result.get("result", {}).get("data_array", [])
+    return statement_rows(result)
 
 
 def definitions(prefix):
@@ -164,20 +209,27 @@ def install():
     if owner != [[MARKER]]:
         raise ValueError("Public schema ownership marker missing")
     objects = definitions(SCHEMA + ".")
-    expected = {"snapshots": MARKER}
-    expected.update({key: MARKER + " " + digest(query) for key, query in objects.items()})
-    current = statement("SELECT table_name, comment FROM workspace.information_schema.tables WHERE table_schema = :schema",
-                        {"schema": SCHEMA.split(".")[1]})
-    if any(name not in expected or expected[name] != tag for name, tag in current):
-        raise ValueError("Unrecognized object or view revision. Review migration before publishing.")
-    if "snapshots" not in dict(current):
+    expected = {"snapshots": [MARKER, "MANAGED", "DELTA"]}
+    expected.update({key: [MARKER + " " + digest(query), "VIEW", "UNKNOWN_DATA_SOURCE_FORMAT"]
+                     for key, query in objects.items()})
+    inventory = statement(
+        "SELECT table_name, comment, table_type, data_source_format FROM workspace.information_schema.tables "
+        "WHERE table_schema = :schema", {"schema": SCHEMA.split(".")[1]},
+    )
+    current = set()
+    for row in inventory:
+        if len(row) != 4 or not isinstance(row[0], str) or row[0] in current or expected.get(row[0]) != row[1:]:
+            raise ValueError("Unrecognized object or view revision. Review migration before publishing.")
+        current.add(row[0])
+    if "snapshots" not in current:
         statement(f"""CREATE TABLE {SCHEMA}.snapshots (
             snapshot_id STRING NOT NULL, observed_at TIMESTAMP NOT NULL, payload STRING NOT NULL,
             source_name STRING NOT NULL, source_url STRING NOT NULL, source_revision STRING NOT NULL
         ) USING DELTA COMMENT '{MARKER}'""")
     for key, query in objects.items():
-        if key not in dict(current):
-            statement(f"CREATE VIEW {SCHEMA}.{key} COMMENT '{expected[key]}' AS {query}")
+        if key not in current:
+            marker = expected[key][0]
+            statement(f"CREATE VIEW {SCHEMA}.{key} COMMENT '{marker}' AS {query}")
 
 
 def parameters(rows, observed, revision):
@@ -207,10 +259,19 @@ def publish(rows, observed, revision):
         )""", params)
     after = statement(QUALITY.format(p=SCHEMA + "."))
     verify(after, len(rows))
-    receipt = statement(f"""SELECT snapshot_id, sha2(payload, 256), source_revision, observed_at
+    receipt = statement(f"""SELECT snapshot_id, sha2(payload, 256), source_revision, observed_at, source_name, source_url
         FROM {SCHEMA}.snapshots ORDER BY observed_at DESC, snapshot_id DESC LIMIT 1""")
-    if after != before or len(receipt) != 1 or receipt[0][:2] != [params["id"]] * 2:
+    if (after != before or len(receipt) != 1 or len(receipt[0]) != 6
+            or receipt[0][:2] != [params["id"]] * 2
+            or not isinstance(receipt[0][2], str) or not re.fullmatch(r"[0-9a-f]{40}", receipt[0][2])
+            or receipt[0][4:] != [source.SOURCE_NAME, source.SOURCE_URL]):
         raise ValueError("Current snapshot readback did not match the validated window")
+    try:
+        recorded_at = datetime.fromisoformat(receipt[0][3])
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Current snapshot readback has an invalid origin timestamp") from exc
+    if recorded_at.utcoffset() != timedelta(0) or recorded_at > instant:
+        raise ValueError("Current snapshot readback has an invalid origin timestamp")
     print(SCHEMA, "snapshot", params["id"], "origin", receipt[0][2], receipt[0][3],
           "Bronze / Silver / Gold", *after[0][:3])
 
@@ -232,7 +293,9 @@ def main(command):
             staged = input_file.read(2 * MAX_SIZE + 201)
         if len(staged) > 2 * MAX_SIZE + 200:
             raise ValueError("Oversized staged public CDC snapshot")
-        observed, rows, revision, fingerprint = json.loads(staged)
+        observed, rows, revision, fingerprint = json.loads(
+            staged, object_pairs_hook=unique_fields, parse_constant=invalid_constant,
+        )
         if revision != os.environ["GITHUB_SHA"] or os.environ["GITHUB_REF"] != "refs/heads/main":
             raise ValueError("Unexpected source revision or branch")
         if fingerprint != digest(pack(rows)):

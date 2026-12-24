@@ -74,3 +74,54 @@ class PublicSqlCancelTests(unittest.TestCase):
         self.assertEqual(gaps, [40, 40, 35])
         self.assertEqual(clock, 220)
         self.assertTrue(opener.return_value.open.call_args.args[0].full_url.endswith(f"/{ID}/cancel"))
+
+
+class PublicSqlEvidenceTests(unittest.TestCase):
+    def test_transport_rejects_duplicate_and_nonfinite_json(self):
+        for payload in (b'{"state":"FAILED","state":"SUCCEEDED"}', b'{"rows":NaN}', b'{"rows":Infinity}'):
+            with self.subTest(payload=payload), patch.object(refresh, "build_opener") as factory:
+                response = factory.return_value.open.return_value.__enter__.return_value
+                response.status = 200
+                response.read.return_value = payload
+                with self.assertRaises(ValueError):
+                    refresh.request_json(object(), 1024)
+
+    def test_noncanonical_initial_identifier_is_rejected(self):
+        with patch.dict(os.environ, {"DATABRICKS_HOST": refresh.WORKSPACE, "DATABRICKS_TOKEN": "fixture"}), patch.object(
+                refresh, "request_json", return_value={"statement_id": "-" * 36, "status": {"state": "SUCCEEDED"}}):
+            with self.assertRaisesRegex(ValueError, "statement ID"):
+                refresh.statement("SELECT 1")
+
+    def test_mismatched_or_missing_poll_identity_cannot_report_success(self):
+        for poll in ({"statement_id": "12345678-1234-1234-1234-123456789000"}, {}):
+            with self.subTest(poll=poll), patch.dict(os.environ, {
+                "DATABRICKS_HOST": refresh.WORKSPACE, "DATABRICKS_TOKEN": "fixture",
+            }), patch.object(refresh.time, "sleep"), patch.object(refresh, "build_opener") as opener, patch.object(
+                refresh, "request_json", side_effect=[{"statement_id": ID, "status": {"state": "RUNNING"}},
+                    {**poll, "status": {"state": "SUCCEEDED"}}],
+            ):
+                with self.assertRaisesRegex(RuntimeError, "statement identity"):
+                    refresh.statement("SELECT 1")
+                self.assertTrue(opener.return_value.open.call_args.args[0].full_url.endswith(f"/{ID}/cancel"))
+
+    def test_result_with_partial_or_contradictory_chunk_evidence_is_rejected(self):
+        good_rows = {"data_array": [["1"]], "chunk_index": 0, "row_offset": 0, "row_count": 1}
+        good_manifest = {"total_chunk_count": 1, "total_row_count": 1, "truncated": False,
+                         "chunks": [{"chunk_index": 0, "row_offset": 0, "row_count": 1}]}
+        for manifest, result in (
+            ({**good_manifest, "total_chunk_count": 2}, good_rows),
+            ({**good_manifest, "total_row_count": 2}, good_rows),
+            ({**good_manifest, "truncated": "false"}, good_rows),
+            ({**good_manifest, "chunks": [{"chunk_index": 1, "row_offset": 0, "row_count": 1}]}, good_rows),
+            (good_manifest, {**good_rows, "row_offset": 1}),
+            (good_manifest, {**good_rows, "row_count": True}),
+            (good_manifest, {**good_rows, "next_chunk_index": 1}),
+            (good_manifest, {**good_rows, "next_chunk_internal_link": "/ignored"}),
+            (good_manifest, {**good_rows, "data_array": ["1"]}),
+        ):
+            with self.subTest(manifest=manifest, result=result), patch.dict(os.environ, {
+                "DATABRICKS_HOST": refresh.WORKSPACE, "DATABRICKS_TOKEN": "fixture",
+            }), patch.object(refresh, "request_json", return_value={"statement_id": ID,
+                "status": {"state": "SUCCEEDED"}, "manifest": manifest, "result": result}):
+                with self.assertRaises(RuntimeError):
+                    refresh.statement("SELECT 1")
