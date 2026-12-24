@@ -72,7 +72,7 @@ def preparation_context():
             if args[1] == "get":
                 return {"pipeline_id": args[2], "state": "IDLE", "spec": copy.deepcopy(specs[role])}
             if args[1] == "list-updates":
-                return {"updates": [{"state": "COMPLETED", "full_refresh": False, "update_id": second[role + "_update_id"]}]}
+                return {"updates": [{"state": "COMPLETED", "full_refresh": False, "update_id": second[role + "_update_id"], "pipeline_id": args[2]}]}
             if args[1] == "get-update":
                 return {"update": copy.deepcopy(native["selected_update"])}
         if args[:2] == ("api", "get"):

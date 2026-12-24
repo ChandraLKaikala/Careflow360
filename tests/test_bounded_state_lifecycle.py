@@ -343,7 +343,7 @@ class BoundedLifecycleTests(unittest.TestCase):
         def cli(*command, payload=None):
             calls.append((command, payload))
             if command[1] == "get":
-                return {"pipeline_id": command[2], "state": "IDLE", "spec": {"continuous": False}}
+                return {"pipeline_id": command[2], "state": "IDLE", "spec": {"continuous": False, "serverless": True}}
             raise TimeoutError("generated lost response")
         with self.assertRaisesRegex(RuntimeError, "uncertain"):
             lifecycle.start_incremental(cli, lifecycle.LEGACY_PIPELINE_ID, ["workspace.careflow360.bronze_adt"],
@@ -358,7 +358,7 @@ class BoundedLifecycleTests(unittest.TestCase):
                 def cli(*command, payload=None):
                     commands.append(command)
                     if command[1] == "get":
-                        return {"pipeline_id": command[2], "state": "IDLE", "spec": {"continuous": False}}
+                        return {"pipeline_id": command[2], "state": "IDLE", "spec": {"continuous": False, "serverless": True}}
                     if command[1] == "start-update":
                         return {"update_id": "99999999-1111-1111-1111-111111111111"}
                     return {"update": {"pipeline_id": command[2], "update_id": command[3], "state": state,
@@ -366,6 +366,65 @@ class BoundedLifecycleTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     lifecycle.start_incremental(cli, lifecycle.LEGACY_PIPELINE_ID, [], lambda *a: None)
                 self.assertEqual(sum(c[1] == "start-update" for c in commands), 1)
+
+    def test_unsafe_refresh_selection_never_reaches_pipeline_or_transport(self):
+        client = SimpleNamespace(config=SimpleNamespace(host="https://synthetic.databricks.com"))
+        for selection in (["workspace.careflow360.silver_vitals"], [[1]],
+                          ["workspace.careflow360.bronze_adt", "Workspace.careflow360.bronze_adt"]):
+            with self.subTest(selection=selection):
+                with self.assertRaisesRegex(ValueError, "incremental selection"):
+                    lifecycle.start_incremental(lambda *a: self.fail("request"), lifecycle.LEGACY_PIPELINE_ID,
+                                                selection, lambda *a: self.fail("journal"))
+                with self.assertRaisesRegex(ValueError, "incremental selection"):
+                    lifecycle.single_update_post(client, lifecycle.LEGACY_PIPELINE_ID,
+                                                 {"full_refresh": False, "refresh_selection": selection},
+                                                 post=lambda *a, **k: self.fail("submission"))
+
+    def test_pipeline_poll_never_starts_at_expired_deadline(self):
+        calls, stages = [], []
+        now = [0]
+        def cli(group, action, identity, *extra, payload=None):
+            calls.append(action)
+            if action == "get":
+                return {"pipeline_id": identity, "state": "IDLE", "spec": {"continuous": False, "serverless": True}}
+            if action == "start-update":
+                return {"update_id": "99999999-1111-1111-1111-111111111111"}
+            return {"update": {"pipeline_id": identity, "update_id": extra[0],
+                               "state": "RUNNING", "full_refresh": False}}
+        def pause(seconds):
+            now[0] += seconds
+        with self.assertRaisesRegex(TimeoutError, "unresolved"):
+            lifecycle.start_incremental(cli, lifecycle.LEGACY_PIPELINE_ID, [],
+                                       lambda stage, data: stages.append(stage),
+                                       timeout=1, clock=lambda: now[0], pause=pause)
+        self.assertEqual(calls, ["get", "start-update", "get-update"])
+        self.assertEqual(stages[-1], "TIMEOUT")
+
+    def test_single_post_rejects_ambiguous_authority_before_authentication(self):
+        for host in ("https://synthetic.databricks.com:443", "https://synthetic.databricks.com?",
+                     "https://synthetic.databricks.com#"):
+            with self.subTest(host=host), self.assertRaisesRegex(ValueError, "destination"):
+                client = SimpleNamespace(config=SimpleNamespace(host=host))
+                lifecycle.single_update_post(client, lifecycle.LEGACY_PIPELINE_ID,
+                                             {"full_refresh": False, "refresh_selection": []},
+                                             post=lambda *a, **k: self.fail("submission"))
+
+    def test_candidate_readback_must_confirm_returned_producer_name(self):
+        plan = lifecycle.build_lifecycle_plan(*fixture(), now=NOW)
+        name = next(iter(plan["contract"]["candidate_outputs"]))
+        table = output_metadata(name)
+        table["full_name"] += "_elsewhere"
+        with self.assertRaisesRegex(ValueError, "requested name"):
+            lifecycle.verify_candidate_objects(lambda *a: table, lambda _: self.fail("SQL"),
+                                               plan["contract"])
+
+    def test_retained_stream_objects_must_have_distinct_physical_ids(self):
+        def cli(group, action, name):
+            return {**output_metadata(name), "table_type": "STREAMING_TABLE",
+                    "pipeline_id": lifecycle.LEGACY_PIPELINE_ID, "data_source_format": "DELTA",
+                    "table_id": "99999999-1111-1111-1111-111111111111"}
+        with self.assertRaisesRegex(ValueError, "identities are aliased"):
+            lifecycle.retained_state_snapshot(cli, lambda _: [["5"]], "workspace", "careflow360")
 
     def test_transport_does_not_follow_redirects_or_retry_uncertain_post(self):
         client = SimpleNamespace(config=SimpleNamespace(host="https://synthetic.databricks.com", authenticate=lambda: {}))
@@ -398,15 +457,23 @@ class BoundedLifecycleTests(unittest.TestCase):
         adapter.assert_not_called()
 
     def test_protocol_completes_two_bound_comparisons_and_stops_on_first_failure(self):
-        for fail_first in (False, True):
-            with self.subTest(fail_first=fail_first):
+        for invalid in (None, "status", "routing", "pipeline_spec"):
+            with self.subTest(invalid=invalid):
                 plan, native, job, _, _ = fixture()
                 first, second = plan["verifications"]
                 now = datetime.now(timezone.utc)
                 first["verified_at"] = (now - timedelta(minutes=2)).isoformat()
                 second["verified_at"] = (now - timedelta(minutes=1)).isoformat()
-                if fail_first:
+                if invalid == "status":
                     first["verification_status"] = "FAIL"
+                elif invalid == "routing":
+                    first["live_silver_schema"] = "different_silver"
+                    old = "workspace.careflow360_silver.patient_location_history"
+                    first["output_snapshots"]["workspace.different_silver.patient_location_history"] = (
+                        first["output_snapshots"].pop(old)
+                    )
+                elif invalid == "pipeline_spec":
+                    first["pipeline_spec_sha256"] = {**first["pipeline_spec_sha256"], "candidate": "9" * 64}
                 reference = {"catalog": "workspace", "live_schema": "careflow360", "live_silver_schema": "careflow360_silver",
                              "gold_schema": "careflow360_gold", "candidate_schema": first["candidate_schema"],
                              "candidate_pipeline_id": first["candidate_pipeline_id"]}
@@ -418,14 +485,18 @@ class BoundedLifecycleTests(unittest.TestCase):
                 def start(cli, pipeline, selection, record):
                     submitted.append((pipeline, selection))
                     return updates[len(submitted) - 1]
-                with patch.object(acceptance, "preflight", return_value={"deployed_sources": native["deployed_sources"]}), \
+                with patch.object(acceptance, "preflight", return_value={
+                         "deployed_sources": native["deployed_sources"],
+                         "pipeline_spec_sha256": second["pipeline_spec_sha256"],
+                         "reviewed_source_sha256": second["reviewed_source_sha256"],
+                     }), \
                      patch.object(acceptance, "source_snapshot", return_value=source), \
                      patch.object(acceptance, "retained_state_snapshot", return_value=native["retained_legacy_state_after"]), \
                      patch.object(acceptance, "selected_bronze_flows", return_value=native["selected_flow_names"]), \
                      patch.object(acceptance, "start_incremental", side_effect=start):
                     call = lambda: acceptance.run_protocol(None, None, reference,
                         lambda index, previous: (first, second)[index - 1], lambda stage, value: stages.append(stage))
-                    if fail_first:
+                    if invalid:
                         with self.assertRaises(ValueError):
                             call()
                         self.assertEqual(len(submitted), 2)

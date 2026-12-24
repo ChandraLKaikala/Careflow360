@@ -63,6 +63,8 @@ def retained_state_snapshot(cli, query, catalog, schema):
         result[full_name] = {"table_id": table_identity(table, full_name),
                              "version": checked_counts([rows[0][0]], ("version",))["version"],
                              "schema_sha256": canonical_digest(column_contract(table))}
+    if len({item["table_id"] for item in result.values()}) != len(result):
+        raise ValueError("Legacy streaming output identities are aliased")
     return result
 
 
@@ -113,18 +115,28 @@ def validate_update_evidence(update, pipeline_id, update_id, selection):
     return update
 
 
+def validate_refresh_selection(selection):
+    if (not isinstance(selection, list) or len(selection) > len(STREAMS)
+            or any(not isinstance(table, str) or not re.fullmatch(
+                r"[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\.bronze_(?:adt|triage|vitals|chief_complaints)",
+                table,
+            ) for table in selection)
+            or len({table.casefold() for table in selection}) != len(selection)):
+        raise ValueError("Invalid incremental selection")
+
+
 def start_incremental(cli, pipeline_id, selection, record, *, timeout=900,
                       clock=monotonic, pause=sleep):
     """Submit once. An uncertain acknowledgement is retained, never resubmitted."""
     if not isinstance(pipeline_id, str) or not UUID.fullmatch(pipeline_id):
         raise ValueError("Invalid approved pipeline identity")
-    if not isinstance(selection, list) or len(set(selection)) != len(selection):
-        raise ValueError("Invalid incremental selection")
+    validate_refresh_selection(selection)
     if type(timeout) not in (int, float) or not 0 < timeout <= 1800:
         raise ValueError("Invalid update time budget")
     before = cli("pipelines", "get", pipeline_id)
-    if (before.get("pipeline_id") != pipeline_id or before.get("state") != "IDLE"
-            or before.get("spec", {}).get("continuous") is not False):
+    spec = before.get("spec") if isinstance(before, dict) else None
+    if (not isinstance(spec, dict) or before.get("pipeline_id") != pipeline_id or before.get("state") != "IDLE"
+            or spec.get("continuous") is not False or spec.get("serverless") is not True):
         raise ValueError("Approved pipeline must be idle and triggered")
     request = {"full_refresh": False, "refresh_selection": selection}
     record("SUBMISSION_INTENT", {"pipeline_id": pipeline_id, "request": request})
@@ -141,6 +153,9 @@ def start_incremental(cli, pipeline_id, selection, record, *, timeout=900,
     active = {"QUEUED", "CREATED", "WAITING_FOR_RESOURCES", "INITIALIZING", "RESETTING",
               "SETTING_UP_TABLES", "RUNNING", "STOPPING"}
     while True:
+        if clock() >= deadline:
+            record("TIMEOUT", {"pipeline_id": pipeline_id, "update_id": update_id})
+            raise TimeoutError("Update is still unresolved; do not submit a replacement")
         update = checked_update(cli, pipeline_id, update_id, selection)
         state = update.get("state")
         if state == "COMPLETED":
@@ -149,9 +164,6 @@ def start_incremental(cli, pipeline_id, selection, record, *, timeout=900,
         if state not in active or state == "RESETTING":
             record("FAILED", update)
             raise RuntimeError("Incremental update failed, reset state, or returned an unknown state")
-        if clock() >= deadline:
-            record("TIMEOUT", {"pipeline_id": pipeline_id, "update_id": update_id})
-            raise TimeoutError("Update is still unresolved; do not submit a replacement")
         pause(min(5, max(0, deadline - clock())))
 
 
@@ -159,7 +171,8 @@ def consumer_fingerprint(table, grants):
     if (not isinstance(table, dict) or table.get("table_type") != "VIEW"
             or not UUID.fullmatch(str(table.get("table_id", "")))
             or not isinstance(table.get("owner"), str) or not table["owner"]
-            or not isinstance(table.get("view_definition"), str)):
+            or not isinstance(table.get("view_definition"), str) or not table["view_definition"].strip()
+            or not isinstance(table.get("full_name"), str) or not table["full_name"]):
         raise ValueError("Missing persistent consumer identity")
     return {"view": table["full_name"], "table_id": table["table_id"],
             "owner_sha256": canonical_digest(table["owner"]),
@@ -180,6 +193,8 @@ def verify_candidate_objects(cli, query, contract):
     versions = {}
     for name, expected in contract["candidate_outputs"].items():
         table = cli("tables", "get", name)
+        if not isinstance(table, dict) or table.get("full_name") != name:
+            raise ValueError("Candidate producer readback did not confirm the requested name")
         actual = {"table_id": table.get("table_id"), "table_type": table.get("table_type"),
                   "pipeline_id": table.get("pipeline_id"), "schema_sha256": canonical_digest(column_contract(table))}
         if actual != {key: value for key, value in expected.items() if key != "version"}:
@@ -264,7 +279,7 @@ def verify_deployed_sources(cli, bindings):
 
 
 def validate_contract(contract):
-    if (not isinstance(contract, dict) or contract.get("format_version") != 1
+    if (not isinstance(contract, dict) or type(contract.get("format_version")) is not int or contract["format_version"] != 1
             or contract.get("job_id") != BOUND_JOB_ID or contract.get("legacy_pipeline_id") != LEGACY_PIPELINE_ID
             or not isinstance(contract.get("candidate_pipeline_id"), str)
             or not UUID.fullmatch(contract["candidate_pipeline_id"])
@@ -273,7 +288,8 @@ def validate_contract(contract):
     for key in ("catalog", "legacy_schema", "candidate_schema", "silver_schema", "gold_schema"):
         identifier(contract.get(key, ""))
     if (not contract["candidate_schema"].endswith("_state_v2")
-            or contract["candidate_schema"] == contract["legacy_schema"]):
+            or contract["candidate_schema"].casefold() in
+            {contract[key].casefold() for key in ("legacy_schema", "silver_schema", "gold_schema")}):
         raise ValueError("Lifecycle requires a distinct isolated candidate schema")
     if contract.get("reviewed_source_sha256") != reviewed_source_manifest():
         raise ValueError("Lifecycle binding no longer matches reviewed local source")
@@ -722,10 +738,12 @@ def single_update_post(client, pipeline_id, payload, *, post=None):
     host = client.config.host.rstrip("/")
     url = urlsplit(host)
     if (url.scheme != "https" or not url.hostname or url.username or url.password
-            or url.query or url.fragment or url.path or not UUID.fullmatch(pipeline_id)
+            or url.netloc != url.hostname or "?" in host or "#" in host or url.path
+            or not isinstance(pipeline_id, str) or not UUID.fullmatch(pipeline_id)
             or not isinstance(payload, dict) or set(payload) != {"full_refresh", "refresh_selection"}
             or payload["full_refresh"] is not False):
         raise ValueError("Invalid single-attempt update destination or request")
+    validate_refresh_selection(payload["refresh_selection"])
     try:
         response = post(host + "/api/2.0/pipelines/" + pipeline_id + "/updates",
                         json=payload, headers=client.config.authenticate(), timeout=(10, 45), allow_redirects=False)
