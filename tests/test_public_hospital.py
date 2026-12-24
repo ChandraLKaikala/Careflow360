@@ -80,6 +80,17 @@ class PublicHospitalSourceTests(unittest.TestCase):
         self.assertEqual(by_jurisdiction["WI"]["inpatient_occupancy_pct"], 76.8)
         self.assertEqual(by_jurisdiction["VA"]["inpatient_reporting_pct"], 95.2)
 
+    def test_rounds_to_the_target_decimal_and_rejects_values_that_cannot_fit(self):
+        rows = source.feed(lambda url: [report(
+            pctinptbedsocc="77.12345", numinptbedsperchosprep="100.001",
+            numicubedsperchosprep="99.995")], TODAY)
+        self.assertEqual(rows[0]["inpatient_occupancy_pct"], 77.1235)
+        self.assertIsNone(rows[0]["inpatient_beds_reporting_pct"])
+        self.assertEqual(rows[0]["icu_beds_reporting_pct"], 100.0)
+        for fields in ({"pctinptbedsocc": "99999999.99995"}, {"numinptbedsperchosprep": "9999.995"}):
+            with self.subTest(fields=fields), self.assertRaisesRegex(ValueError, "invalid percentage"):
+                source.feed(lambda url: [report(**fields)], TODAY)
+
     def test_gold_uses_latest_week_and_only_comparable_observations(self):
         payload = [
             report(totalconfc19newadm="12", totalconfc19newadmhosprep="90",

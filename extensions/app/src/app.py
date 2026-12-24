@@ -6,8 +6,11 @@ are fetched; this demo is not clinical decision support.
 
 from __future__ import annotations
 
+from datetime import datetime
 import logging
+from numbers import Number
 import os
+import re
 
 import pandas as pd
 import streamlit as st
@@ -96,17 +99,20 @@ def load_section(name: str, statement: str) -> pd.DataFrame | None:
 
 def patient_count(value: object) -> int | None:
     """Keep missing/invalid counts distinct from a genuine observed zero."""
-    if value is None or pd.api.types.is_bool(value):
+    if pd.api.types.is_bool(value):
+        return None
+    if isinstance(value, str):
+        if re.fullmatch(r"[0-9]{1,19}", value) is None:
+            return None
+    elif not isinstance(value, Number):
         return None
     try:
-        if pd.isna(value):
-            return None
         number = int(value)
         if not isinstance(value, str) and number != value:
             return None
     except (TypeError, ValueError, OverflowError):
         return None
-    return number if number >= 0 else None
+    return number if 0 <= number <= 2**63 - 1 else None
 
 
 def count_label(value: object) -> str:
@@ -116,9 +122,37 @@ def count_label(value: object) -> str:
 
 def valid_chart_counts(values):
     """Unknown, negative or fractional event counts cannot become chart zeros."""
-    numeric = pd.to_numeric(values, errors="coerce")
-    invalid = numeric.isna() | (numeric < 0) | (numeric % 1 != 0) | values.map(pd.api.types.is_bool)
-    return numeric.mask(invalid)
+    return pd.Series(pd.array([patient_count(value) for value in values], dtype="Int64"),
+                     index=values.index)
+
+
+def aggregate_timestamp(value):
+    """Accept datetimes and ISO timestamps; reject numeric epochs and date-only values."""
+    if isinstance(value, str):
+        iso_timestamp = (r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}"
+                         r"(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:?[0-9]{2})?")
+        if re.fullmatch(iso_timestamp, value) is None:
+            return pd.NaT
+    elif not isinstance(value, datetime):
+        return pd.NaT
+    return pd.to_datetime(value, errors="coerce", utc=True)
+
+
+def verified_hourly_data(data, group, count, now, subset_count=None):
+    """Validate every returned row before displaying either its table or chart."""
+    data = data.copy()
+    hours = data["event_hour"].map(aggregate_timestamp)
+    data["event_hour"] = hours
+    data[count] = valid_chart_counts(data[count])
+    if (hours.isna().any() or not hours.eq(hours.dt.floor("h")).all()
+            or (hours > now.floor("h")).any() or (hours < now.floor("h") - pd.Timedelta(days=LOOKBACK_DAYS)).any()):
+        return None
+    if subset_count is not None:
+        data[subset_count] = valid_chart_counts(data[subset_count])
+        if data[subset_count].isna().any() or (data[subset_count] > data[count]).any():
+            return None
+    chart = hourly_chart_groups(data, group, count)
+    return None if chart is None else (data, chart)
 
 
 top_left, top_right = st.columns([4, 1])
@@ -138,7 +172,7 @@ def verified_snapshot(data, now):
     if len(data) != 1:
         raise ValueError("Expected one unambiguous operational snapshot.")
     latest = data.iloc[0]
-    snapshot = pd.to_datetime(latest.get("snapshot_ts"), errors="coerce", utc=True)
+    snapshot = aggregate_timestamp(latest.get("snapshot_ts"))
     if pd.isna(snapshot) or snapshot > now:
         raise ValueError("Operational snapshot timestamp is missing, invalid or in the future.")
     # ED and ICU are disjoint current departments. Patients with alerts can
@@ -162,16 +196,11 @@ def verified_census(data, latest):
     data["patients"] = valid_chart_counts(data["patients"])
     if data["patients"].isna().any() or (data["patients"] <= 0).any():
         return None
-    totals = {"active_patients": data["patients"].sum(),
-              "ed_patients": data.loc[data["department"] == "Emergency", "patients"].sum(),
-              "icu_patients": data.loc[data["department"] == "ICU", "patients"].sum()}
+    totals = {"active_patients": sum(map(int, data["patients"])),
+              "ed_patients": sum(map(int, data.loc[data["department"] == "Emergency", "patients"])),
+              "icu_patients": sum(map(int, data.loc[data["department"] == "ICU", "patients"]))}
     for name, total in totals.items():
-        value = latest.get(name)
-        if isinstance(value, str):
-            if not value.isascii() or not value.isdigit() or len(value) > 19:
-                return None
-            value = int(value)
-        if pd.api.types.is_bool(value) or pd.isna(value) or value != total:
+        if patient_count(latest.get(name)) != total:
             return None
     return data
 
@@ -232,20 +261,14 @@ with left:
         if alerts.empty:
             st.info("No synthetic alert records in the selected time window.")
         else:
-            alerts = alerts.copy()
-            alerts["event_hour"] = pd.to_datetime(
-                alerts["event_hour"], errors="coerce", utc=True
-            )
-            alerts["alert_records"] = valid_chart_counts(alerts["alert_records"])
-            # The query caps groups, not complete hours. Plot the returned
-            # source groups separately rather than claiming complete totals.
-            hourly = hourly_chart_groups(alerts, "source", "alert_records")
-            if hourly is None:
-                st.warning("Alert groups contain missing or duplicate values. The chart is unavailable.")
-            elif not hourly.empty:
-                st.line_chart(hourly)
-            with st.expander("View aggregated alert records"):
-                st.dataframe(alerts, width="stretch", hide_index=True)
+            verified = verified_hourly_data(alerts, "source", "alert_records", pd.Timestamp.now(tz="UTC"), subset_count="fall_records")
+            if verified is None:
+                st.warning("Alert groups contain invalid or duplicate values. The section is unavailable.")
+            else:
+                records, chart = verified
+                st.line_chart(chart)
+                with st.expander("View aggregated alert records"):
+                    st.dataframe(records, width="stretch", hide_index=True)
 
 with right:
     st.subheader("ADT patient flow")
@@ -255,19 +278,14 @@ with right:
         if flow.empty:
             st.info("No ADT flow records in the selected time window.")
         else:
-            flow = flow.copy()
-            flow["event_hour"] = pd.to_datetime(
-                flow["event_hour"], errors="coerce", utc=True
-            )
-            flow["events"] = valid_chart_counts(flow["events"])
-            # Missing groups may have been truncated by the SQL limit.
-            hourly_flow = hourly_chart_groups(flow, "event_type", "events")
-            if hourly_flow is None:
-                st.warning("Flow groups contain missing or duplicate values. The chart is unavailable.")
-            elif not hourly_flow.empty:
-                st.bar_chart(hourly_flow)
-            with st.expander("View aggregated flow records"):
-                st.dataframe(flow, width="stretch", hide_index=True)
+            verified = verified_hourly_data(flow, "event_type", "events", pd.Timestamp.now(tz="UTC"))
+            if verified is None:
+                st.warning("Flow groups contain invalid or duplicate values. The section is unavailable.")
+            else:
+                records, chart = verified
+                st.bar_chart(chart)
+                with st.expander("View aggregated flow records"):
+                    st.dataframe(records, width="stretch", hide_index=True)
 
 st.divider()
 st.caption(

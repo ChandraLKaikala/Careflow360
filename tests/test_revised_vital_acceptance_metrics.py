@@ -1,6 +1,7 @@
 """Generated paired-evaluation contracts; these fixtures are not observed model evidence."""
 import csv
 import hashlib
+import io
 import json
 from pathlib import Path
 import runpy
@@ -13,7 +14,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/evaluate_revised_vital_labels.py"
-EVALUATE = runpy.run_path(str(SCRIPT))["evaluate"]
+EVALUATOR = runpy.run_path(str(SCRIPT))
+EVALUATE = EVALUATOR["evaluate"]
 
 
 def pair(patient="evaluation-only", event="vital-1"):
@@ -187,6 +189,26 @@ class RevisedVitalAcceptanceMetrics(unittest.TestCase):
                      "intake_model_run_id": "other-run", "revision_model_run_id": "other-run"}
         report = EVALUATE([original, different], [label(original)])["by_model"]
         self.assertEqual([(r["model_version"], r["reviewed_events"]) for r in report], [("19", 1), ("20", 0)])
+
+    def test_csv_evidence_rejects_headers_and_records_that_lose_fields(self):
+        read = EVALUATOR["csv_rows"]
+        self.assertEqual(list(read(io.StringIO('patient_id,review\np,"valid,quoted"\n'), {"patient_id"})),
+                         [{"patient_id": "p", "review": "valid,quoted"}])
+        for invalid in ("patient_id,\np,value", "patient_id, review\np,value",
+                        "patient_id,review\np", "patient_id,review\np,value,extra"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                list(read(io.StringIO(invalid), {"patient_id"}))
+        with self.assertRaises(csv.Error):
+            list(read(io.StringIO('patient_id,review\np,"unfinished'), {"patient_id"}))
+
+    def test_padding_cannot_alias_an_independent_review_identity(self):
+        with self.assertRaisesRegex(ValueError, "noncanonical"):
+            EVALUATE([pair()], [{**label(pair()), "patient_id": " evaluation-only"}])
+
+    def test_partial_provenance_cannot_place_vitals_after_the_feature_snapshot(self):
+        bad_pair = {**pair(), "intake_feature_snapshot_ts": "", "latest_vital_ts": "2026-11-01T12:01:00Z"}
+        with self.assertRaisesRegex(ValueError, "contributing events"):
+            EVALUATE([bad_pair], [])
 
     def test_cli_binds_exact_csv_inputs_without_exposing_patient_rows(self):
         with TemporaryDirectory() as directory:

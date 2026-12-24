@@ -66,9 +66,10 @@ def warehouse_hostname(host: str) -> str:
         or parsed.username is not None
         or parsed.password is not None
         or port not in (None, 443)
+        or parsed.netloc.endswith(":")
         or parsed.path not in ("", "/")
-        or parsed.query
-        or parsed.fragment
+        or "?" in host
+        or "#" in host
     ):
         raise ValueError("Expected a plain HTTPS Databricks workspace URL")
     hostname = parsed.hostname
@@ -114,14 +115,15 @@ def build_queries(
         """,
         census=f"""
             WITH keyed AS (
-                SELECT current_department, is_currently_admitted,
-                       COUNT(*) OVER (PARTITION BY patient_id) AS occurrences,
+                SELECT current_department, is_currently_admitted, patient_id,
+                       COUNT(*) OVER (PARTITION BY TRIM(patient_id)) AS occurrences,
                        NULLIF(TRIM(patient_id), '') AS identity_key
                 FROM {settings.patient_360_table}
             ), grouped AS (
                 SELECT COALESCE(current_department, 'Unknown') AS department,
                        COUNT(*) AS patients,
-                       MAX(CASE WHEN occurrences <> 1 OR identity_key IS NULL THEN 1 ELSE 0 END) AS invalid
+                       MAX(CASE WHEN occurrences <> 1 OR identity_key IS NULL OR patient_id <> identity_key
+                                THEN 1 ELSE 0 END) AS invalid
                 FROM keyed
                 WHERE is_currently_admitted = TRUE
                 GROUP BY COALESCE(current_department, 'Unknown')

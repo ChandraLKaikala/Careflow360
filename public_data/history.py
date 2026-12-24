@@ -1,6 +1,7 @@
 """Build the full comparable CDC NHSN hospital history as typed Parquet."""
 
 from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
 from urllib.parse import urlencode
 
 if __package__:
@@ -126,8 +127,9 @@ def _records(read, today, vintage, dataset_id):
             # Preserve percentages outside 0–100 in the published record and flag them.
             values = {field: source._number(row.get(cdc_field), cdc_field, sql_type)
                       for field, (cdc_field, sql_type) in source._FIELDS.items()}
-            out_of_range = any(field.endswith("_pct") and value is not None and value > 100
-                               for field, value in values.items())
+            out_of_range = any(field.endswith("_pct") and values[field] is not None
+                               and Decimal(str(row[cdc_field])) > 100
+                               for field, (cdc_field, _) in source._FIELDS.items())
             rows.append((f"{vintage}|{week}|{jurisdiction}", vintage, dataset_id, resource,
                          week, week - timedelta(days=3), jurisdiction, _jurisdiction_level(jurisdiction),
                          out_of_range, *values.values()))

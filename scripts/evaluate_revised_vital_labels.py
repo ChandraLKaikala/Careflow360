@@ -19,9 +19,9 @@ PROVENANCE_TIMES = ("intake_feature_snapshot_ts", "intake_feature_inputs_ingeste
 
 
 def key(row):
-    identifiers = tuple(row.get(field, "").strip() for field in EVENT)
-    if not all(identifiers):
-        raise ValueError("Missing synthetic event identity")
+    identifiers = tuple(row.get(field) for field in EVENT)
+    if any(not isinstance(value, str) or not value or value != value.strip() for value in identifiers):
+        raise ValueError("Missing or noncanonical synthetic event identity")
     return identifiers
 
 
@@ -82,6 +82,9 @@ def pair_provenance(row):
     if all(field in times for field in ("intake_scored_at", "revision_scored_at")):
         if times["intake_scored_at"] > times["revision_scored_at"]:
             raise ValueError("Original intake prediction was scored after the vital revision")
+    if ("latest_vital_ts" in times and "feature_snapshot_ts" in times
+            and times["latest_vital_ts"] > times["feature_snapshot_ts"]):
+        raise ValueError("Revision feature timestamp does not match its contributing events")
     if all(field in times for field in ("intake_feature_snapshot_ts", "latest_vital_ts", "feature_snapshot_ts")):
         if times["feature_snapshot_ts"] != max(times["intake_feature_snapshot_ts"], times["latest_vital_ts"]):
             raise ValueError("Revision feature timestamp does not match its contributing events")
@@ -213,11 +216,19 @@ def evaluate(pairs, labels, training_rows=None):
 
 
 def csv_rows(stream, required):
-    reader = csv.DictReader(stream)
+    reader = csv.DictReader(stream, strict=True)
     names = reader.fieldnames or []
-    if len(names) != len(set(names)) or not set(required).issubset(names):
-        raise ValueError("Missing or duplicate CSV column names")
-    return reader
+    if (not all(name and name == name.strip() for name in names)
+            or len(names) != len(set(names)) or not set(required).issubset(names)):
+        raise ValueError("Missing, malformed or duplicate CSV column names")
+    return validated_csv_rows(reader)
+
+
+def validated_csv_rows(reader):
+    for row in reader:
+        if None in row or any(value is None for value in row.values()):
+            raise ValueError(f"Invalid CSV field count at line {reader.line_num}")
+        yield row
 
 
 if __name__ == "__main__":

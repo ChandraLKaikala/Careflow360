@@ -14,3 +14,5 @@ As checked on December 20, 2026, the API listed 110 weeks through December 12, 2
 The build reads the two datasets in bounded 52-week date partitions, reconciles row counts to CDC, checks week and geographic coverage, and fails on duplicate keys or changes in CDC’s dataset update timestamp during collection. DuckDB writes a typed Parquet artifact for publication. The historical series uses its own Databricks schema and leaves the [latest-week hospital reporting track](README.md) and synthetic workload independent.
 
 The history publisher accepts only a managed Delta observations table. It validates the protected main revision before fetching and accepts only a small receipt with one revision and one digest. Invalid run attempts or column contracts stop before any warehouse request.
+
+The historical adapter parses percentages with decimal arithmetic and verifies that values fit their target type after rounding. Its anomaly flag compares the original source percentage with 100%, so rounding to 100.00 cannot erase a source coverage anomaly.

@@ -220,16 +220,23 @@ def main(command):
         now = datetime.now(timezone.utc)
         rows = source.feed(fetch, now.date())
         payload = pack(rows)
-        print(source.SOURCE_NAME, len(rows), "validated records", digest(payload))
+        fingerprint = digest(payload)
+        print(source.SOURCE_NAME, len(rows), "validated records", fingerprint)
         if os.getenv("RUNNER_TEMP"):
             path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
             with path.open("x", encoding="utf-8") as output:
-                output.write(encode([now.isoformat(), rows, os.environ["GITHUB_SHA"]]))
+                output.write(encode([now.isoformat(), rows, os.environ["GITHUB_SHA"], fingerprint]))
     elif command == "publish":
         path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
-        observed, rows, revision = json.loads(path.read_text(encoding="utf-8"))
+        with path.open("rb") as input_file:
+            staged = input_file.read(2 * MAX_SIZE + 201)
+        if len(staged) > 2 * MAX_SIZE + 200:
+            raise ValueError("Oversized staged public CDC snapshot")
+        observed, rows, revision, fingerprint = json.loads(staged)
         if revision != os.environ["GITHUB_SHA"] or os.environ["GITHUB_REF"] != "refs/heads/main":
             raise ValueError("Unexpected source revision or branch")
+        if fingerprint != digest(pack(rows)):
+            raise ValueError("Staged public CDC snapshot does not match its validation digest")
         publish(rows, observed, revision)
     else:
         raise ValueError("Specify fetch or publish")

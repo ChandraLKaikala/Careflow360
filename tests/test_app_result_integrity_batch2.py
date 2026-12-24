@@ -1,5 +1,8 @@
 """Additional offline checks for safe aggregate app display."""
 import ast
+from datetime import datetime
+from numbers import Number
+import re
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest import TestCase
@@ -14,7 +17,9 @@ def extract(name, **scope):
     source = HELPERS.with_name("app.py").read_text(encoding="utf-8")
     node = next(n for n in ast.parse(source).body
                 if isinstance(n, ast.FunctionDef) and n.name == name)
-    exec(compile(ast.Module(body=[node], type_ignores=[]), "<app>", "exec"), scope)
+    bindings = {"pd": pd, "datetime": datetime, "Number": Number, "re": re, **scope}
+    exec(compile(ast.Module(body=[node], type_ignores=[]), "<app>", "exec"), bindings)
+    scope = bindings
     return scope[name]
 
 
@@ -58,7 +63,7 @@ class AppIntegrityBatchTwo(TestCase):
         self.assertIs(fn("Department census", "query"), frame)
 
     def test_boolean_chart_counts_are_not_numbers(self):
-        fn = extract("valid_chart_counts", pd=pd)
+        fn = extract("valid_chart_counts", patient_count=extract("patient_count"))
         result = fn(pd.Series([True, False, 0, 2], dtype=object))
         self.assertTrue(result.iloc[:2].isna().all())
         self.assertEqual(result.iloc[2:].tolist(), [0, 2])
@@ -79,14 +84,17 @@ class AppIntegrityBatchTwo(TestCase):
             db.executemany("INSERT INTO census VALUES (?, ?, ?)", [("p", "ICU", 1), ("q", "ICU", 1)])
             self.assertEqual(db.execute(query).fetchall(), [("ICU", 2)])
             for key, department, admitted in (("p", "ICU", 1), ("p", "Emergency", 1),
-                                              ("p", "ICU", 0), (" ", "ICU", 1), (None, "ICU", 1)):
+                                              ("p", "ICU", 0), (" ", "ICU", 1), (None, "ICU", 1),
+                                              ("p ", "Emergency", 0), (" padded", "ICU", 1)):
                 with self.subTest(key=key, department=department, admitted=admitted):
                     db.execute("INSERT INTO census VALUES (?, ?, ?)", (key, department, admitted))
                     self.assertTrue(any(row[1] is None for row in db.execute(query)))
                     db.execute("DELETE FROM census WHERE rowid > 2")
 
     def test_cached_census_needs_verified_and_matching_kpis(self):
-        verify = extract("verified_census", pd=pd, valid_chart_counts=extract("valid_chart_counts", pd=pd))
+        patient_count = extract("patient_count")
+        verify = extract("verified_census", patient_count=patient_count,
+                         valid_chart_counts=extract("valid_chart_counts", patient_count=patient_count))
         latest = {"active_patients": 3, "ed_patients": 1, "icu_patients": 2}
         data = pd.DataFrame({"department": ["Emergency", "ICU"], "patients": [1, 2]})
         self.assertEqual(verify(data, latest).patients.tolist(), [1, 2])
@@ -102,3 +110,36 @@ class AppIntegrityBatchTwo(TestCase):
                                 (data.assign(patients=[2, 1]), latest)):
             with self.subTest(snapshot=snapshot):
                 self.assertIsNone(verify(frame, snapshot))
+
+    def test_exact_chart_counts_and_hour_coordinates(self):
+        counts = extract("valid_chart_counts", patient_count=extract("patient_count"))
+        raw = pd.Series([2**53 + 1, 2**63, " 1", None], dtype=object)
+        self.assertEqual(counts(raw).iloc[0], 2**53 + 1)
+        self.assertTrue(counts(raw).iloc[1:].isna().all())
+        hours = extract("verified_hourly_data", valid_chart_counts=counts,
+                        aggregate_timestamp=extract("aggregate_timestamp"),
+                        hourly_chart_groups=extract("hourly_chart_groups"), LOOKBACK_DAYS=7)
+        now = pd.Timestamp("2026-12-14T10:30:00Z")
+        frame = pd.DataFrame({"event_hour": ["2026-12-14 10:00:00"], "source": ["ADT"],
+                              "alert_records": [4], "fall_records": [2]})
+        records, chart = hours(frame, "source", "alert_records", now, "fall_records")
+        self.assertEqual(records["fall_records"].tolist(), [2])
+        self.assertEqual(chart["ADT"].tolist(), [4])
+        for bad in (frame.assign(event_hour=0), frame.assign(event_hour="2026-12-14"),
+                    frame.assign(event_hour="2026-12-14T10:01:00Z"),
+                    frame.assign(event_hour="2026-12-14T11:00:00Z"),
+                    frame.assign(event_hour="2026-12-07T09:00:00Z"),
+                    frame.assign(fall_records=None), frame.assign(fall_records=5),
+                    frame.assign(fall_records=-1), frame.assign(alert_records=2.5),
+                    pd.concat([frame, frame])):
+            with self.subTest(values=bad.to_dict()):
+                self.assertIsNone(hours(bad, "source", "alert_records", now, "fall_records"))
+
+    def test_signed_bigint_census_sum_never_wraps_into_available_count(self):
+        patient_count = extract("patient_count")
+        verify = extract("verified_census", patient_count=patient_count,
+                         valid_chart_counts=extract("valid_chart_counts", patient_count=patient_count))
+        data = pd.DataFrame({"department": ["A", "B", "C"],
+                             "patients": [2**63 - 1, 2**63 - 1, 2]})
+        invalid_active = {"active_patients": 0, "ed_patients": 0, "icu_patients": 0}
+        self.assertIsNone(verify(data, invalid_active))

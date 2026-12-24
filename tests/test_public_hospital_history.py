@@ -71,9 +71,18 @@ class CarePublicHistoryTests(unittest.TestCase):
         self.assertEqual(us["source_dataset_id"], "rhwp-grxi")
         self.assertEqual(us["occupancy_observation_date"], date(2024, 11, 6))
         self.assertTrue(us["has_out_of_range_percentage"])
-        self.assertEqual(us["inpatient_beds_reporting_pct"], 100.68)
+        self.assertEqual(us["inpatient_beds_reporting_pct"], Decimal("100.68"))
         self.assertEqual(us["covid_admissions"], 0)
         self.assertIsNone(us["influenza_admissions"])
+
+    def test_flags_original_coverage_even_when_target_rounding_would_hide_the_anomaly(self):
+        initial = reports(FIRST, history._STATE_AND_NATIONAL)
+        national = next(row for row in initial if row["jurisdiction"] == "USA")
+        national["numinptbedsperchosprep"] = "100.001"
+        rows = history._records(FakeCDC({"rhwp-grxi": initial}), SECOND, "initial_release", "rhwp-grxi")
+        us = next(dict(zip(history.COLUMNS, row)) for row in rows if row[0].endswith("|USA"))
+        self.assertTrue(us["has_out_of_range_percentage"])
+        self.assertEqual(us["inpatient_beds_reporting_pct"], Decimal("100.00"))
 
     def test_rejects_gaps_incomplete_partitions_duplicates_and_source_changes(self):
         third = SECOND + timedelta(weeks=1)

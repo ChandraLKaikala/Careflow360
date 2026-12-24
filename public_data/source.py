@@ -1,7 +1,8 @@
 """CDC NHSN weekly hospital capacity and admissions by jurisdiction."""
 
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import re
 from urllib.parse import urlencode
 
 HOST = "data.cdc.gov"
@@ -53,18 +54,23 @@ def _number(value, field, sql_type):
         if number != number.to_integral_value() or number > 2**63 - 1:
             raise ValueError(f"CDC NHSN returned an invalid count for {field}")
         return int(number)
-    if number >= 10**8:
+    precision, scale = map(int, re.fullmatch(r"DECIMAL\(([0-9]+), ([0-9]+)\)", sql_type).groups())
+    limit = 10 ** (precision - scale)
+    if number >= limit:
         raise ValueError(f"CDC NHSN returned an invalid percentage for {field}")
-    return float(number)
+    rounded = number.quantize(Decimal(10) ** -scale, rounding=ROUND_HALF_UP)
+    if rounded >= limit:
+        raise ValueError(f"CDC NHSN returned an invalid percentage for {field}")
+    return rounded
 
 
 def _snapshot_value(value, field, sql_type):
     # CDC can publish reporting coverage slightly above 100%. Keep the
     # jurisdiction's other measures and display unavailable coverage.
     number = _number(value, field, sql_type)
-    if field.endswith("_reporting_pct") and number is not None and number > 100:
+    if field.endswith("_reporting_pct") and number is not None and Decimal(str(value)) > 100:
         return None
-    return number
+    return float(number) if isinstance(number, Decimal) else number
 
 
 def feed(fetch, today):

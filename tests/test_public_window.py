@@ -4,6 +4,7 @@ import os
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from public_data import refresh as runner
@@ -71,6 +72,27 @@ class PublicWindowTests(unittest.TestCase):
                 self.assertNotIn("SELECT 9", insert)
                 self.assertEqual(parameters["id"], snapshot)
                 self.assertEqual(json.loads(json.loads(parameters["payload"])[0]), rows[0])
+
+    def test_publish_rechecks_staged_size_and_fetch_payload_digest(self):
+        with (
+            TemporaryDirectory() as scratch,
+            patch.dict(os.environ, {"RUNNER_TEMP": scratch, "GITHUB_SHA": SHA, "GITHUB_REF": "refs/heads/main"}),
+            patch.object(runner.source, "feed", return_value=ROWS),
+            patch.object(runner, "publish") as publish,
+        ):
+            runner.main("fetch")
+            path = Path(scratch) / "public-window.json"
+            content = path.read_text()
+            runner.main("publish")
+            publish.assert_called_once()
+            publish.reset_mock()
+            path.write_text(content.replace('"code":"a"', '"code":"different"'))
+            with self.assertRaisesRegex(ValueError, "validation digest"):
+                runner.main("publish")
+            path.write_text(" " * (2 * runner.MAX_SIZE + 201))
+            with self.assertRaisesRegex(ValueError, "Oversized staged"):
+                runner.main("publish")
+            publish.assert_not_called()
 
     def test_dashboard_sources_are_local_public_views(self):
         paths = [path for path in Path(runner.__file__).parent.glob("*.lvdash.json")
