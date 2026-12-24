@@ -257,3 +257,29 @@ class RevisedVitalAcceptanceMetrics(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VitalEvidenceStrictness(unittest.TestCase):
+    def test_nonnumeric_model_version_and_padded_run_are_rejected(self):
+        for fields in ({'intake_model_version':'Champion','revision_model_version':'Champion'},
+                       {'intake_model_run_id':' padded ','revision_model_run_id':' padded '}):
+            with self.subTest(fields=fields), self.assertRaisesRegex(ValueError, 'model lineage'):
+                EVALUATE([{**pair(), **fields}], [])
+
+    def test_padded_intake_events_cannot_become_complete_provenance(self):
+        with self.assertRaisesRegex(ValueError, 'intake feature event'):
+            EVALUATE([{**pair(), 'intake_event_id':' intake-1 '}], [])
+
+    def test_impossibly_small_five_class_max_probability_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'confidence'):
+            EVALUATE([{**pair(), 'intake_raw_max_probability':'0.19'}], [])
+
+    def test_metrics_require_equal_length_supported_labels(self):
+        metric = EVALUATOR['classification_metrics']
+        for expected, observed in (([1,2],[1]), ([8],[1]), ([1],[False])):
+            with self.subTest(observed=observed), self.assertRaises(ValueError):
+                metric(expected, observed)
+
+    def test_padded_review_attribution_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'independent review'):
+            EVALUATE([pair()], [{**label(pair()), 'review_id':' reviewer '}])
