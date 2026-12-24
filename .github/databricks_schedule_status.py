@@ -1,13 +1,12 @@
 """Inspect a bounded window of scheduled runs without starting any workloads."""
 
 from datetime import datetime, time, timedelta, timezone
-import json
 import re
 import subprocess
 import sys
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from databricks_release_check import PROTECTED_RESOURCES, databricks_get
+from databricks_release_check import PROTECTED_RESOURCES, databricks_get, parse_release_json
 
 
 DAILY_CRON = re.compile(r"0 ([0-9]{1,2}) ([0-9]{1,2}) \* \* \?")
@@ -15,6 +14,11 @@ ACTIVE_STATES = {"PENDING", "RUNNING", "TERMINATING", "WAITING_FOR_RETRY", "QUEU
 HISTORY_LIMIT = 25
 GRACE = timedelta(hours=2)
 TERMINAL_STATES = {"TERMINATED", "SKIPPED", "INTERNAL_ERROR"}
+
+TRIGGERS = {"PERIODIC", "ONE_TIME", "RETRY", "RUN_JOB_TASK", "FILE_ARRIVAL", "CONTINUOUS",
+            "TABLE", "CONTINUOUS_RESTART", "MODEL", "JOB_COMPLETION"}
+RESULTS = {"SUCCESS", "FAILED", "TIMEDOUT", "CANCELED", "MAXIMUM_CONCURRENT_RUNS_REACHED", "EXCLUDED",
+           "SUCCESS_WITH_FAILURES", "UPSTREAM_FAILED", "UPSTREAM_CANCELED", "DISABLED"}
 
 
 def latest_daily_tick(schedule, now):
@@ -61,7 +65,7 @@ def validated_history(runs, now, history_limit):
         if (type(identity) is not int or identity <= 0 or identity in seen
                 or type(stamp) is not int or stamp <= 0
                 or not isinstance(state, dict)
-                or not isinstance(run.get("trigger"), str) or not run["trigger"].strip()
+                or not isinstance(run.get("trigger"), str) or run["trigger"] not in TRIGGERS
                 or not isinstance(state.get("life_cycle_state"), str)
                 or not state["life_cycle_state"].strip()):
             return None
@@ -100,7 +104,8 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
         run for run in scheduled
         if run.get("state", {}).get("life_cycle_state") in TERMINAL_STATES
         and run["state"].get("result_state") != "SUCCESS"
-        and (run["state"]["life_cycle_state"] != "TERMINATED" or run["state"].get("result_state") is not None)
+        and (run["state"].get("result_state") in RESULTS
+             or (run["state"]["life_cycle_state"] != "TERMINATED" and run["state"].get("result_state") is None))
     ]
     by_start_and_id = lambda run: (start_time(run), run["run_id"])
     snapshot = {
@@ -131,9 +136,8 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
                 if any(run in failed for run in expected_window)
                 else "SUCCEEDED"
             )
-        elif result.get("life_cycle_state") in TERMINAL_STATES:
-            status = ("RUN_STATE_NOT_EVALUATED" if result["life_cycle_state"] == "TERMINATED"
-                      and result.get("result_state") is None else "UNSUCCESSFUL")
+        elif expected_window[0] in failed:
+            status = "UNSUCCESSFUL"
         else:
             status = "RUN_STATE_NOT_EVALUATED"
         return {"status": status, **snapshot}
@@ -161,7 +165,7 @@ def recent_runs(job_id, now):
             text=True,
             timeout=30,
         )
-        data = json.loads(call.stdout)
+        data = parse_release_json('{"runs":' + call.stdout + '}')["runs"]
         if not isinstance(data, list) or any(
             not isinstance(run, dict) or type(run.get("job_id")) is not int
             or str(run["job_id"]) != job_id
@@ -181,7 +185,7 @@ def scheduled_task_timings(job_id, reference):
             ["databricks", "jobs", "get-run", str(run_id), "-o", "json"],
             check=True, capture_output=True, text=True, timeout=20,
         )
-        detail = json.loads(call.stdout)
+        detail = parse_release_json(call.stdout)
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
     if (not isinstance(detail, dict)
@@ -209,7 +213,9 @@ def scheduled_task_timings(job_id, reference):
             return None
         seen.add(key)
         if not terminal_success_from_detail(result):
-            continue
+            if result.get("life_cycle_state") == "SKIPPED" and result.get("result_state") in (None, "EXCLUDED", "DISABLED"):
+                continue
+            return None
         if type(duration) is not int or duration < 0:
             return None
         rows[key] = duration

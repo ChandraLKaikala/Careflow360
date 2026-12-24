@@ -310,21 +310,29 @@ def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, ti
         if state != "SUCCEEDED":
             raise RuntimeError("Read-only verification statement did not succeed")
         result = response.get("result")
-        rows = result.get("data_array") if isinstance(result, dict) else None
-        if not isinstance(rows, list):
-            raise RuntimeError("Missing inline verification rows")
         manifest = response.get("manifest")
-        if (not isinstance(manifest, dict) or manifest.get("truncated") is not False
+        if not isinstance(result, dict):
+            raise RuntimeError("Missing inline verification result")
+        if not isinstance(manifest, dict):
+            raise RuntimeError("Incomplete migration verification result")
+        rows = result.get("data_array", [])
+        if not isinstance(rows, list) or any(not isinstance(row, list) for row in rows):
+            raise RuntimeError("Incomplete migration verification result")
+        expected = {"chunk_index": 0, "row_offset": 0, "row_count": len(rows)}
+        chunks = manifest.get("chunks")
+        if (manifest.get("truncated") is not False
                 or type(manifest.get("total_row_count")) is not int
                 or manifest["total_row_count"] != len(rows)
                 or type(manifest.get("total_chunk_count")) is not int
-                or manifest["total_chunk_count"] != 1
-                or result.get("chunk_index", 0) != 0 or result.get("row_offset", 0) != 0
-                or type(result.get("row_count", len(rows))) is not int
-                or result.get("row_count", len(rows)) != len(rows)
-                or result.get("next_chunk_index") is not None
-                or result.get("next_chunk_internal_link") is not None
-                or any(not isinstance(row, list) for row in rows)):
+                or manifest["total_chunk_count"] != int(bool(rows))
+                or any(key in result and (type(result[key]) is not int or result[key] != value)
+                       for key, value in expected.items())
+                or any(result.get(key) is not None for key in
+                       ("next_chunk_index", "next_chunk_internal_link", "external_links"))):
+            raise RuntimeError("Incomplete migration verification result")
+        if chunks is not None and (not isinstance(chunks, list) or len(chunks) != int(bool(rows))
+                or any(not isinstance(chunk, dict) or any(type(chunk.get(key)) is not int or chunk[key] != value
+                                                         for key, value in expected.items()) for chunk in chunks)):
             raise RuntimeError("Incomplete migration verification result")
         return rows
     except Exception:

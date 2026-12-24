@@ -209,6 +209,14 @@ def verify_candidate_objects(cli, query, contract):
     return versions
 
 
+def canonical_workspace_path(value):
+    if (not isinstance(value, str) or not value.startswith("/Workspace/")
+            or any(part in {"", ".", ".."} or part != part.strip() for part in value.split("/")[2:])
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+        raise ValueError("Expected a canonical deployed workspace path")
+    return value
+
+
 def source_bindings(cli, spec, local_paths):
     """Resolve reviewed pipeline files without accepting an unrelated exported copy."""
     libraries = spec.get("libraries")
@@ -222,16 +230,20 @@ def source_bindings(cli, spec, local_paths):
         if not isinstance(value, dict):
             raise ValueError("Invalid source library")
         if kind in {"file", "notebook"} and set(value) == {"path"}:
-            resolved.append((value["path"], "SOURCE" if kind == "notebook" else "RAW"))
+            resolved.append((canonical_workspace_path(value["path"]), "SOURCE" if kind == "notebook" else "RAW"))
         elif kind == "glob" and set(value) == {"include"} and str(value["include"]).endswith("/src/pipelines/**"):
-            folder = value["include"][:-3]
+            folder = canonical_workspace_path(value["include"][:-3])
             listing = cli("api", "get", "/api/2.0/workspace/list?path=" + quote_path(folder))
             objects = listing.get("objects") if isinstance(listing, dict) else None
-            if (not isinstance(objects, list) or listing.get("next_page_token")
+            if (not isinstance(objects, list) or listing.get("next_page_token") or listing.get("has_more")
                     or any(not isinstance(item, dict) or item.get("object_type") not in {"FILE", "NOTEBOOK"}
                            for item in objects)):
                 raise ValueError("Pipeline glob cannot be resolved to a complete reviewed file set")
-            resolved.extend((item.get("path"), "SOURCE" if item["object_type"] == "NOTEBOOK" else "RAW") for item in objects)
+            for item in objects:
+                path = canonical_workspace_path(item.get("path"))
+                if path.rsplit("/", 1)[0] != folder:
+                    raise ValueError("Pipeline glob inventory returned a foreign path")
+                resolved.append((path, "SOURCE" if item["object_type"] == "NOTEBOOK" else "RAW"))
         else:
             raise ValueError("Pipeline has an unreviewed library or glob")
     result = []
@@ -259,11 +271,11 @@ def verify_deployed_sources(cli, bindings):
     for binding in bindings:
         if (binding["local_path"] not in {"src/pipelines/01_bronze.py", "src/pipelines/02_silver.py",
                                          "src/pipelines/03_gold.py", "src/notebooks/03_create_views.py"}
-                or binding["format"] not in {"RAW", "SOURCE"}
-                or not binding["workspace_path"].startswith("/Workspace/")):
+                or binding["format"] not in {"RAW", "SOURCE"}):
             raise ValueError("Unsupported deployed source binding")
+        workspace_path = canonical_workspace_path(binding.get("workspace_path"))
         local = (local_root / binding["local_path"]).read_bytes()
-        response = cli("api", "get", "/api/2.0/workspace/export?path=" + quote_path(binding["workspace_path"])
+        response = cli("api", "get", "/api/2.0/workspace/export?path=" + quote_path(workspace_path)
                        + "&format=" + binding["format"])
         content = response.get("content") if isinstance(response, dict) else None
         if not isinstance(content, str) or len(content) > 2097152:

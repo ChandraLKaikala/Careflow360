@@ -221,5 +221,42 @@ class ScheduleStatusTests(unittest.TestCase):
                 self.assertEqual(summarize(self.schedule, [run], self.now)["status"],
                                  "HISTORY_NOT_EVALUATED")
 
+
+class ScheduleEvidenceStrictness(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 12, 10, 5, tzinfo=UTC)
+        self.tick = self.now - timedelta(hours=3)
+        self.schedule = {"quartz_cron_expression": "0 0 2 * * ?", "timezone_id": "UTC", "pause_status": "UNPAUSED"}
+
+    def test_unknown_triggers_prevent_false_absence(self):
+        for trigger in (" PERIODIC ", "Unrecognized"):
+            with self.subTest(trigger=trigger):
+                run = fake_run(42, self.tick, trigger=trigger)
+                self.assertEqual(summarize(self.schedule, [run], self.now)["status"], "HISTORY_NOT_EVALUATED")
+
+    def test_unknown_terminal_result_is_not_labeled_observed_failure(self):
+        run = fake_run(101, self.tick, result="NEW_UNRECOGNIZED_RESULT")
+        report = summarize(self.schedule, [run], self.now)
+        self.assertIsNone(report["last_failure"])
+        self.assertEqual(report["status"], "RUN_STATE_NOT_EVALUATED")
+
+    @patch("databricks_schedule_status.subprocess.run")
+    def test_completed_parent_with_active_task_cannot_certify_timings(self, cli):
+        selected = fake_run(101, self.tick)
+        detail = {**selected, "job_id": 42, "tasks": [
+            {"task_key": "generate", "state": {"life_cycle_state": "TERMINATED", "result_state": "SUCCESS"}, "execution_duration": 10},
+            {"task_key": "validate", "state": {"life_cycle_state": "RUNNING"}},
+        ]}
+        cli.return_value = SimpleNamespace(stdout=json.dumps(detail))
+        self.assertIsNone(scheduled_task_timings("42", selected))
+
+    @patch("databricks_schedule_status.subprocess.run")
+    def test_duplicate_job_history_json_does_not_hide_original_trigger(self, cli):
+        run = {**fake_run(101, self.tick), "job_id": 42}
+        cli.return_value = SimpleNamespace(stdout=json.dumps([run]).replace('"trigger": "PERIODIC"', '"trigger": "ONE_TIME", "trigger": "PERIODIC"'))
+        with self.assertRaises(SystemExit):
+            recent_runs("42", self.now)
+
+
 if __name__ == "__main__":
     unittest.main()

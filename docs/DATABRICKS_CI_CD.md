@@ -300,3 +300,5 @@ The saved deployment plan must use the supported integer schema version and obje
 
 The credential check validates one bounded Jobs API response. Error-shaped payloads, ambiguous JSON, and malformed job identities cannot certify authentication.
 The public refresh checks the push run and attempt again just before credentialed publication. If GitHub starts a rerun during validation, publication waits for evidence from the new attempt within the existing time budget.
+
+The schedule diagnostic checks recognized trigger and terminal-result evidence. Unknown trigger values cannot establish an absent run, and a successful job with a contradictory task state yields no task timings.

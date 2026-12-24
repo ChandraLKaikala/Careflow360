@@ -276,3 +276,5 @@ The protocol compares candidate verification receipts with the preflight namespa
 Lifecycle preparation requires the native protocol receipt to follow both parity checks and fall within the last hour. Candidate alias inventory must be complete and specific to the candidate schema. Existing relation names are compared case-insensitively to match Unity Catalog name resolution.
 
 The maintenance gate compares the native warehouse observation timestamp with both Lakeflow completions. Missing clock evidence, contradictory future timestamps or expired retention block VACUUM even if the separately reported whole-hour summaries appear valid.
+
+The native migration verifier distinguishes an explicit zero-row SQL result from missing inline evidence. Nonzero results require complete chunk and offset evidence. The source binding checks canonical workspace paths and complete membership in any reviewed pipeline glob before reading exports.

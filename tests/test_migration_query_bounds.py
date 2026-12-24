@@ -135,6 +135,24 @@ class QueryBounds(unittest.TestCase):
                 response = {"statement_id": ID, "status": {"state": "SUCCEEDED"}, "result": result, "manifest": manifest}
                 MODULE.read_query(lambda *args, **kwargs: response, "fixture", "SELECT 1")
 
+    def test_native_zero_rows_are_distinct_from_missing_inline_metadata(self):
+        zero = {"statement_id": ID, "status": {"state": "SUCCEEDED"}, "result": {},
+                "manifest": {"total_row_count": 0, "total_chunk_count": 0, "truncated": False}}
+        self.assertEqual(MODULE.read_query(lambda *a, **k: zero, "fixture", "SELECT 1 WHERE FALSE"), [])
+
+    def test_exact_chunk_descriptor_and_inline_coordinates_must_agree(self):
+        manifest = {"total_row_count": 1, "total_chunk_count": 1, "truncated": False,
+                    "chunks": [{"chunk_index": 0, "row_offset": 0, "row_count": 1}]}
+        for manifest_delta, result_delta in (
+                ({"chunks": []}, {}), ({"chunks": [{"chunk_index": 1, "row_offset": 0, "row_count": 1}]}, {}),
+                ({}, {"row_offset": False}), ({}, {"chunk_index": False}),
+                ({}, {"external_links": [{"external_link": "unused"}]})):
+            response = {"statement_id": ID, "status": {"state": "SUCCEEDED"},
+                        "manifest": {**manifest, **manifest_delta},
+                        "result": {"data_array": [["1"]], **result_delta}}
+            with self.subTest(response=response), self.assertRaisesRegex(RuntimeError, "Incomplete"):
+                MODULE.read_query(lambda *a, **k: response, "fixture", "SELECT 1")
+
     def test_counts_require_nonnegative_exact_integers_and_shape(self):
         self.assertEqual(MODULE.checked_counts(["0", 2], ("a", "b")), {"a": 0, "b": 2})
         for values in ([1], [True, 1], [-1, 1], [1.5, 1], ["1.5", 1], [None, 1]):

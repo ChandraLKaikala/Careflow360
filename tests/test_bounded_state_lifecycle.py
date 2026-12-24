@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import uuid
 
 import yaml
@@ -472,6 +472,36 @@ class BoundedLifecycleTests(unittest.TestCase):
             lifecycle.verify_deployed_sources(lambda *a: {"content": base64.b64encode(source + b"\n# drift").decode()}, bindings)
         with self.assertRaises(ValueError):
             lifecycle.source_bindings(lambda *a: None, {"libraries": spec["libraries"] * 2}, [path])
+
+    def test_library_paths_must_be_canonical_and_glob_listing_complete(self):
+        local = "src/pipelines/02_silver.py"
+        base = "/Workspace/Users/operator/candidate/"
+        for path in (base + "../candidate/" + local, base + "/" + local, base + "private\n/" + local):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                lifecycle.source_bindings(lambda *a: None, {"libraries": [{"file": {"path": path}}]}, [local])
+        spec = {"libraries": [{"glob": {"include": base + "src/pipelines/**"}}]}
+        response = {"has_more": True, "objects": [{"path": base + local, "object_type": "FILE"}]}
+        with self.assertRaises(ValueError):
+            lifecycle.source_bindings(lambda *a: response, spec, [local])
+
+    def test_library_glob_must_return_members_of_its_own_folder(self):
+        local = "src/pipelines/02_silver.py"
+        base = "/Workspace/Users/operator/candidate/"
+        spec = {"libraries": [{"glob": {"include": base + "src/pipelines/**"}}]}
+        response = {"objects": [{"path": "/Workspace/Users/operator/foreign/" + local, "object_type": "FILE"}]}
+        with self.assertRaises(ValueError):
+            lifecycle.source_bindings(lambda *a: response, spec, [local])
+
+    def test_export_path_is_rechecked_before_workspace_call(self):
+        local = "src/pipelines/02_silver.py"
+        data = (ROOT / local).read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        binding = {"local_path": local, "workspace_path": "/Workspace/Users/../user/project/" + local,
+                   "format": "RAW", "sha256": digest}
+        cli = Mock(return_value={"content":base64.b64encode(data).decode()})
+        with self.assertRaises(ValueError):
+            lifecycle.verify_deployed_sources(cli, [binding])
+        cli.assert_not_called()
 
     def test_default_native_runner_makes_no_workspace_call(self):
         with patch.object(sys, "argv", ["acceptance"]), patch.object(acceptance, "command_adapter") as adapter:
