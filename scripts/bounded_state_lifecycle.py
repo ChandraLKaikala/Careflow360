@@ -618,7 +618,8 @@ def build_lifecycle_plan(cutover, native, job, bronze_vitals, existing_candidate
     validate_bound_job(job, BOUND_JOB_ID, second["candidate_pipeline_id"], expected_presentation=cutover["presentation_binding"])
     if canonical_digest(job["settings"]) != cutover["bound_job_settings_sha256"]:
         raise ValueError("Bound job settings changed since cutover preparation")
-    if (not isinstance(native, dict) or native.get("format_version") != 1
+    if (not isinstance(native, dict) or type(native.get("format_version")) is not int
+            or native["format_version"] != 1
             or native.get("status") != "PASS_NATIVE_PROTOCOL"
             or native.get("source_table_ids") != second["source_table_ids"]
             or native.get("source_versions") != second["source_versions"]
@@ -627,6 +628,14 @@ def build_lifecycle_plan(cutover, native, job, bronze_vitals, existing_candidate
             or native.get("candidate_pipeline_id") != second["candidate_pipeline_id"]
             or native.get("legacy_pipeline_id") != LEGACY_PIPELINE_ID):
         raise ValueError("Current native acceptance evidence is required for lifecycle preparation")
+    try:
+        observed_now = now or datetime.now(timezone.utc)
+        verified_at = datetime.fromisoformat(native["verified_at"])
+        second_at = datetime.fromisoformat(second["verified_at"])
+        if not second_at <= verified_at <= observed_now or (observed_now - verified_at).total_seconds() > 3600:
+            raise ValueError("Native evidence outside the verified interval")
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("Native acceptance timestamp must follow both parity checks and be recent") from None
     if native.get("sha256") != canonical_digest({k: v for k, v in native.items() if k != "sha256"}):
         raise ValueError("Native acceptance receipt checksum mismatch")
     selection = [f"{second['catalog']}.{second['live_schema']}.bronze_{stream}" for stream in STREAMS]
@@ -639,7 +648,11 @@ def build_lifecycle_plan(cutover, native, job, bronze_vitals, existing_candidate
     alias = f"{second['catalog']}.{second['candidate_schema']}.bronze_vitals"
     if not isinstance(existing_candidate_names, list) or any(not isinstance(v, str) for v in existing_candidate_names):
         raise ValueError("Missing candidate alias collision inventory")
-    if alias in existing_candidate_names:
+    namespace = f"{second['catalog']}.{second['candidate_schema']}.".casefold()
+    folded_names = [name.casefold() for name in existing_candidate_names]
+    if any(not name.startswith(namespace) for name in folded_names) or len(set(folded_names)) != len(folded_names):
+        raise ValueError("Candidate alias inventory has foreign or duplicate relation names")
+    if alias.casefold() in folded_names:
         raise ValueError("Candidate Bronze-vitals alias already exists; inspect it without replacing it")
     source_name = f"{second['catalog']}.{second['live_schema']}.bronze_vitals"
     if table_identity(bronze_vitals, source_name) != second["source_table_ids"]["vitals"]:

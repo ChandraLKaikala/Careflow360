@@ -291,6 +291,28 @@ class BoundedLifecycleTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     lifecycle.build_lifecycle_plan(*args, now=NOW)
 
+    def test_native_protocol_timestamp_cannot_predate_parity_or_be_future_or_naive(self):
+        for instant in (NOW - timedelta(minutes=2), NOW + timedelta(seconds=1), NOW.replace(tzinfo=None)):
+            with self.subTest(instant=instant):
+                args = list(fixture())
+                native = args[1]
+                native["verified_at"] = instant.isoformat()
+                native["sha256"] = lifecycle.canonical_digest({k: v for k, v in native.items() if k != "sha256"})
+                with self.assertRaisesRegex(ValueError, "timestamp"):
+                    lifecycle.build_lifecycle_plan(*args, now=NOW)
+
+    def test_catalog_case_fold_matches_alias_collision_and_rejects_ambiguous_inventory(self):
+        alias = "workspace.careflow_probe_state_v2.bronze_vitals"
+        for rows, message in (([alias.upper()], "already exists"),
+                              (["workspace.unrelated.silver_adt"], "foreign"),
+                              ([alias.replace("bronze", "silver"), alias.upper().replace("BRONZE", "SILVER")],
+                               "duplicate")):
+            with self.subTest(rows=rows):
+                args = list(fixture())
+                args[-1] = rows
+                with self.assertRaisesRegex(ValueError, message):
+                    lifecycle.build_lifecycle_plan(*args, now=NOW)
+
     def test_alias_collision_or_global_routing_override_blocks_plan(self):
         for collision in (True, False):
             with self.subTest(collision=collision):
