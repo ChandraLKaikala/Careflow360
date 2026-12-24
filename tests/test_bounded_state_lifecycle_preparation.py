@@ -110,6 +110,16 @@ class LifecyclePreparationTests(unittest.TestCase):
                 self.assertEqual(calls.count(["grants", "get", "table", name]), 2)
         self.assertEqual(result["inverse_views"], [c["rollback_sql"] for c in reversed(plan["changes"])])
 
+    def test_candidate_inventory_with_unresolved_page_is_rejected(self):
+        plan, native, _, _, _, _, _, cli, query, _ = preparation_context()
+        def incomplete(*args, **kwargs):
+            response = cli(*args, **kwargs)
+            if args[:2] == ("api", "get") and "/unity-catalog/tables?" in args[2]:
+                response["has_more"] = True
+            return response
+        with self.assertRaisesRegex(ValueError, "Incomplete candidate alias"):
+            preparer.prepare(incomplete, query, plan, native)
+
     def test_every_consumer_is_revalidated_after_the_first_read(self):
         for target in (change["view"] for change in fixture()[0]["changes"]):
             with self.subTest(view=target):

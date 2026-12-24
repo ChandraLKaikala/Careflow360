@@ -5,6 +5,7 @@ import copy
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import re
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -502,6 +503,45 @@ class BoundedLifecycleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             lifecycle.verify_deployed_sources(cli, [binding])
         cli.assert_not_called()
+
+    def test_selected_flow_ignores_only_known_status_free_executor_telemetry(self):
+        import sqlite3
+        class Maximum:
+            def __init__(self):
+                self.values = []
+
+            def step(self, value):
+                if value is not None:
+                    self.values.append(value)
+
+            def finalize(self):
+                return max(self.values, default=None)
+
+        run = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        flows = sorted(f"workspace.careflow360.bronze_{s}" for s in lifecycle.STREAMS)
+        metrics = '{"flow_progress":{"metrics":{"executor_time_ms":140,"executor_cpu_time_ms":96}}}'
+        complete = '{"flow_progress":{"status":"COMPLETED"}}'
+        with sqlite3.connect(":memory:") as db:
+            db.create_function("regexp", 2, lambda pattern, value: bool(value and re.search(pattern, value)))
+            db.create_aggregate("max", 1, Maximum)
+            db.execute("CREATE TABLE events(flow_name,update_id,event_type,details,level,timestamp)")
+            for flow in flows:
+                db.execute("INSERT INTO events VALUES (?, ?, 'flow_progress', ?, 'INFO', 1)", (flow, run, complete))
+                db.execute("INSERT INTO events VALUES (?, ?, 'flow_progress', ?, 'METRICS', 2)", (flow, run, metrics))
+            def query(statement):
+                sql = statement.replace("event_log(TABLE(workspace.careflow360.bronze_adt))", "events AS origin")
+                return db.execute(sql.replace("get_json_object", "json_extract").replace(" RLIKE ", " REGEXP ")).fetchall()
+            self.assertEqual(lifecycle.selected_bronze_flows(query, "workspace", "careflow360", run), flows)
+            db.execute("UPDATE events SET details=? WHERE timestamp=2", ('{"flow_progress":{"status":"FAILED"}}',))
+            with self.assertRaises(ValueError):
+                lifecycle.selected_bronze_flows(query, "workspace", "careflow360", run)
+
+    def test_incremental_update_rejects_nonboolean_safety_flags(self):
+        identifier = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        base = {"pipeline_id": lifecycle.LEGACY_PIPELINE_ID, "update_id": identifier, "full_refresh": False}
+        for flags in ({"test_only": None}, {"validate_only":0}, {"test_only":""}):
+            with self.subTest(flags=flags), self.assertRaises(ValueError):
+                lifecycle.validate_update_evidence({**base, **flags}, lifecycle.LEGACY_PIPELINE_ID, identifier, [])
 
     def test_default_native_runner_makes_no_workspace_call(self):
         with patch.object(sys, "argv", ["acceptance"]), patch.object(acceptance, "command_adapter") as adapter:

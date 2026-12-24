@@ -73,6 +73,13 @@ def selected_bronze_flows(query, catalog, schema, update_id):
     if not isinstance(update_id, str) or not UUID.fullmatch(update_id):
         raise ValueError("Invalid selected-update identity")
     root = f"{identifier(catalog)}.{identifier(schema)}"
+    # Lakeflow records a status-free executor metric after COMPLETED. Ignore
+    # only the known metrics payload, matching the maintenance continuity gate.
+    milliseconds = r'(?:0|[1-9][0-9]{0,17})'
+    executor_times = (
+        r'^[{]"flow_progress":[{]"metrics":[{]"executor_time_ms":' + milliseconds
+        + r',"executor_cpu_time_ms":' + milliseconds + r'[}][}][}]$'
+    )
     rows = query(f"""
         WITH heads AS (
           SELECT origin.flow_name AS flow_name,
@@ -80,6 +87,7 @@ def selected_bronze_flows(query, catalog, schema, update_id):
                  dense_rank() OVER (PARTITION BY origin.flow_name ORDER BY timestamp DESC) AS rank
           FROM event_log(TABLE({root}.bronze_adt))
           WHERE origin.update_id = '{update_id}' AND event_type = 'flow_progress'
+            AND NOT coalesce(level = 'METRICS' AND details RLIKE '{executor_times}', false)
         )
         SELECT flow_name, max(status), count(*) FROM heads WHERE rank = 1 GROUP BY flow_name
     """)
@@ -110,7 +118,7 @@ def validate_update_evidence(update, pipeline_id, update_id, selection):
             or "parameters" in update and update["parameters"] != {}
             or update.get("mode") not in (None, "DEFAULT")
             or update.get("refresh_selection", []) != selection
-            or update.get("validate_only") or update.get("test_only")):
+            or update.get("validate_only", False) is not False or update.get("test_only", False) is not False):
         raise ValueError("Native update does not match the approved incremental selection")
     return update
 
