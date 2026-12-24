@@ -415,12 +415,31 @@ def check_job_entrypoints(observed, expected, resource, *, saved_plan=False, res
             return binding[1]
         return pipeline_id
 
+    def parameter_defaults(job):
+        declarations = job.get("parameters", [])
+        if not isinstance(declarations, list):
+            mismatch()
+        defaults = {}
+        for item in declarations:
+            if (not isinstance(item, dict) or set(item) != {"name", "default"}
+                    or not isinstance(item["name"], str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", item["name"])
+                    or not isinstance(item["default"], str) or item["name"] in defaults):
+                mismatch()
+            defaults[item["name"]] = item["default"]
+        return defaults
+
     target_tasks, actual_tasks = index_tasks(expected), index_tasks(observed)
-    if target_tasks.keys() != actual_tasks.keys():
+    if (target_tasks.keys() != actual_tasks.keys()
+            or parameter_defaults(observed) != parameter_defaults(expected)
+            or any(job.get("job_clusters") or job.get("git_source") for job in (expected, observed))):
         mismatch()
     check_job_environments(observed, expected, resource, saved_plan=saved_plan)
     for key, target in target_tasks.items():
         actual = actual_tasks[key]
+        if any(task.get("libraries") or any(task.get(field) is not None for field in
+                                           ("existing_cluster_id", "new_cluster", "job_cluster_key", "cluster_id"))
+               for task in (target, actual)):
+            mismatch(key)
         kinds = {name for name in target if name.endswith("_task") and target[name] is not None}
         actual_kinds = {name for name in actual if name.endswith("_task") and actual[name] is not None}
         if kinds != actual_kinds or len(kinds) != 1 or target.get("environment_key") != actual.get("environment_key"):
@@ -450,7 +469,11 @@ def check_job_entrypoints(observed, expected, resource, *, saved_plan=False, res
             actual_id = actual_entry.get("pipeline_id")
             if saved_plan:
                 actual_id = resolve_pipeline(actual_id, key)
-            if actual_id != target_id or actual_entry.get("full_refresh", False) is not target_entry.get("full_refresh", False):
+            target_refresh, actual_refresh = target_entry.get("full_refresh", False), actual_entry.get("full_refresh", False)
+            comparable = set(target_entry) | set(actual_entry)
+            comparable -= {"pipeline_id", "full_refresh"}
+            if (actual_id != target_id or type(target_refresh) is not bool or actual_refresh is not target_refresh
+                    or any(target_entry.get(field) != actual_entry.get(field) for field in comparable)):
                 mismatch(key)
         else:
             mismatch(key)

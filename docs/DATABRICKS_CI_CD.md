@@ -302,3 +302,5 @@ The credential check validates one bounded Jobs API response. Error-shaped paylo
 The public refresh checks the push run and attempt again just before credentialed publication. If GitHub starts a rerun during validation, publication waits for evidence from the new attempt within the existing time budget.
 
 The schedule diagnostic checks recognized trigger and terminal-result evidence. Unknown trigger values cannot establish an absent run, and a successful job with a contradictory task state yields no task timings.
+
+The job guard checks inherited job parameter defaults, task and job compute overrides, and extra pipeline-task options before apply and during readback. A serverless notebook cannot be certified from its path alone if the execution settings differ.

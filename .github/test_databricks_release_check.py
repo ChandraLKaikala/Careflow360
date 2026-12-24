@@ -337,6 +337,39 @@ class ProtectedTaskEntryPointTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def test_live_job_parameter_metadata_cannot_override_reviewed_bindings(self):
+        for parameters in ([{"name":"catalog", "default":"foreign"}],
+                           [{"name":"force", "default":"true"}],
+                           [{"name":"catalog", "default":"a"}] * 2):
+            live = {**self.live, "parameters":parameters}
+            with self.subTest(parameters=parameters), self.assertRaisesRegex(SystemExit, "entry point"):
+                check_job_entrypoints(live, self.target, "jobs.example")
+
+    def test_live_task_cannot_choose_classic_compute_with_same_notebook(self):
+        for field, value in (("existing_cluster_id","classic"), ("new_cluster", {}),
+                             ("job_cluster_key","classic"), ("libraries",[{"pypi":{"package":"test"}}])):
+            live = copy.deepcopy(self.live)
+            live["tasks"][0][field] = value
+            with self.subTest(field=field), self.assertRaises(SystemExit):
+                check_job_entrypoints(live, self.target, "jobs.example")
+
+    def test_live_pipeline_options_match_full_reviewed_task_contract(self):
+        target = copy.deepcopy(self.target)
+        target["tasks"][1]["pipeline_task"]["parameters"] = {"schema":"reviewed"}
+        for change in ({}, {"schema":"foreign"}):
+            live = copy.deepcopy(self.live)
+            live["tasks"][1]["pipeline_task"]["parameters"] = change
+            with self.subTest(change=change), self.assertRaises(SystemExit):
+                check_job_entrypoints(live, target, "jobs.example")
+
+    def test_live_compute_overrides_are_rejected_even_if_plan_matches(self):
+        for job_field, value in (("job_clusters", [{"job_cluster_key":"classic"}]),
+                                 ("git_source", {"git_url":"https://example.invalid/source"})):
+            target = {**self.target, job_field:value}
+            live = {**self.live, job_field:value}
+            with self.subTest(job_field=job_field), self.assertRaises(SystemExit):
+                check_job_entrypoints(live, target, "jobs.example")
+
     def test_environment_drift_is_rejected_in_saved_and_live_payloads(self):
         for entrypoint in ("live", "update", "skip"):
             original = self.target if entrypoint == "update" else self.live
