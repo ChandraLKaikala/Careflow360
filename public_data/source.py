@@ -42,7 +42,7 @@ for metric, cdc_field, group, _, sql_type in _MEASURES:
 def _number(value, field, sql_type):
     if value is None or value == "":
         return None
-    if type(value) not in (str, int, float) or len(str(value)) > 40:
+    if type(value) not in (str, int, float, Decimal) or len(str(value)) > 40:
         raise ValueError(f"CDC NHSN returned an invalid number for {field}")
     try:
         number = Decimal(str(value))
@@ -73,6 +73,14 @@ def _snapshot_value(value, field, sql_type):
     return float(number) if isinstance(number, Decimal) else number
 
 
+def reporting_timestamp(value):
+    """Parse CDC's local midnight values without accepting date-only shorthands."""
+    if not isinstance(value, str) or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?", value):
+        raise ValueError("CDC NHSN returned an invalid reporting date")
+    return datetime.fromisoformat(value)
+
+
 def feed(fetch, today):
     """Return at most eight completed CDC reporting weeks, including revisions."""
     earliest = max(today - timedelta(weeks=_WEEKS), _FIRST_COMPARABLE_WEEK)
@@ -101,7 +109,7 @@ def feed(fetch, today):
         if jurisdiction not in _JURISDICTIONS:
             raise ValueError("CDC NHSN returned an unexpected jurisdiction")
         try:
-            timestamp = datetime.fromisoformat(row.get("weekendingdate", ""))
+            timestamp = reporting_timestamp(row.get("weekendingdate"))
         except (TypeError, ValueError) as exc:
             raise ValueError("CDC NHSN returned an invalid reporting date") from exc
         week_ending = timestamp.date()

@@ -6,6 +6,7 @@ import re
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -65,12 +66,12 @@ def invalid_constant(_):
     raise ValueError("Non-finite JSON constant")
 
 
-def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS):
+def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS, parse_float=float):
     with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
         data = response.read(limit + 1)
         if response.status != 200 or len(data) > limit:
             raise ValueError("Unexpected response status or size")
-        return json.loads(data, object_pairs_hook=unique_fields, parse_constant=invalid_constant)
+        return json.loads(data, object_pairs_hook=unique_fields, parse_constant=invalid_constant, parse_float=parse_float)
 
 
 def fetch(url):
@@ -80,7 +81,7 @@ def fetch(url):
     return request_json(Request(url, headers={
         "User-Agent": "DatabricksFreeEditionStudy/1.0 (github.com/ChandraLKaikala/Careflow360)",
         "Accept": "application/json",
-    }), 8_000_000)
+    }), 8_000_000, parse_float=Decimal)
 
 
 def pack(rows):

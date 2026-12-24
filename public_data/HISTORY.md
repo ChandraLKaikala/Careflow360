@@ -22,3 +22,5 @@ The refresh stages the current snapshot and history in separate GitHub Actions s
 Before merging into an existing table, the publisher checks that each staged key matches at most one target row. A duplicate match stops publication before the observations table is modified. The post-merge readback still verifies the committed rows.
 
 The publisher checks staged source keys for uniqueness, nonempty values and canonical spacing before merging. Databricks SQL evidence must describe the same statement and a complete result.
+
+The history fetch reports the number of source rows used to build Parquet. Both CDC adapters validate the provider’s full local midnight timestamp and parse JSON decimal metrics before rounding to the published scale.

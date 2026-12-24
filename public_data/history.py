@@ -85,7 +85,7 @@ def _page(read, resource, start, stop):
 
 def _week_ending(row, start, stop):
     try:
-        timestamp = datetime.fromisoformat(row.get("weekendingdate", ""))
+        timestamp = source.reporting_timestamp(row.get("weekendingdate"))
     except (TypeError, ValueError) as exc:
         raise ValueError("CDC NHSN returned an invalid reporting date") from exc
     week = timestamp.date()
@@ -163,3 +163,4 @@ def build(path):
         db.execute(f"CREATE TABLE history ({definitions})")
         db.executemany(f"INSERT INTO history VALUES ({placeholders})", rows)
         db.execute("COPY (SELECT * FROM history ORDER BY source_key) TO ? (FORMAT PARQUET, COMPRESSION ZSTD)", [str(path)])
+    return {"rows": len(rows)}

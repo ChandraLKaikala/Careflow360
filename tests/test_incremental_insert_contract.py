@@ -79,6 +79,14 @@ class FakeTable:
         self.columns = ["patient_id", "encounter_id", "predicted_triage_acuity"]
 
     def where(self, predicate):
+        if isinstance(predicate, str):
+            import sqlite3
+            with sqlite3.connect(":memory:") as db:
+                db.execute("CREATE TABLE pairs (patient_id TEXT, encounter_id TEXT)")
+                db.executemany("INSERT INTO pairs VALUES (?, ?)",
+                               [(row.get("patient_id"), row.get("encounter_id")) for row in self.rows])
+                matched = db.execute(f"SELECT rowid FROM pairs WHERE {predicate}")
+                return FakeTable([self.rows[index - 1] for index, in matched])
         operation, column, value = predicate
         if operation == "prefix":
             return FakeTable([r for r in self.rows if r[column].startswith(value)])
@@ -346,6 +354,12 @@ class PredictionPairGrainTests(unittest.TestCase):
             {"patient_id": None, "encounter_id": "E9", "predicted_triage_acuity": 3},
         ]
         self.assertTrue(any("null" in f for f in self.check(rows)))
+
+
+    def test_blank_or_padded_pair_keys_cannot_pass(self):
+        for patient, encounter in (("", "E1"), ("P1", "   "), (" P1", "E1"), ("P1", "E1 ")):
+            with self.subTest(patient=patient, encounter=encounter):
+                self.assertTrue(self.check([{"patient_id": patient, "encounter_id": encounter}]))
 
 
 if __name__ == "__main__":

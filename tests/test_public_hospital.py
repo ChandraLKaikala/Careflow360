@@ -137,6 +137,15 @@ class PublicHospitalSourceTests(unittest.TestCase):
         self.assertAlmostEqual(national["inpatient_occupancy_change_pp"], 0.30)
         self.assertIsNone(result["CA"]["previous_week_ending"])
 
+    def test_date_only_row_is_not_a_provider_timestamp(self):
+        with self.assertRaisesRegex(ValueError, "reporting date"):
+            source.feed(lambda _: [{"weekendingdate": WEEK, "jurisdiction": "USA"}], TODAY)
+
+    def test_exact_cdc_metrics_allow_decimal_inputs_without_binary_rounding(self):
+        from decimal import Decimal
+        self.assertEqual(source._number(Decimal("77.123449999999999999"), "occupancy", "DECIMAL(12, 4)"),
+                         Decimal("77.1234"))
+
 
 if __name__ == "__main__":
     unittest.main()

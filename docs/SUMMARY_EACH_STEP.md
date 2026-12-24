@@ -46,6 +46,8 @@ Notebook 07 runs ordinary SQL, keyword groups and a moving-average baseline. Its
 
 The seven-task job generates, refreshes, creates views, runs model/policy tasks, validates and performs guarded maintenance. Validate the immutable manifest through Bronze, Silver, Patient 360 and current-run predictions. Individual Delta commits do not make all outputs atomic: a downstream failure can leave partial visible updates. Repair using the original evidence and repeat affected consumer checks.
 
+The validation task checks the committed generator manifest version, UTC timestamp, batch names and digests before trusting row counts. It requires exactly one generated ADT encounter per patient and rejects blank or padded prediction keys.
+
 ## Step 9 — Preserve recovery and governance
 
 Nine checkpoint-owned streams disallow full refresh. Thirteen owned tables have guarded weekly maintenance; retention cleanup requires explicit consumer approval and fresh flow/backlog evidence. No source audit authorizes a checkpoint reset, data deletion, alias rollback, sharing change or deployment.

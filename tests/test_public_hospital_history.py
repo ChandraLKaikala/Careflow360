@@ -123,3 +123,19 @@ class CarePublicHistoryTests(unittest.TestCase):
             self.assertEqual(database.execute("SELECT max(inpatient_occupancy_pct) FROM history").fetchone(), (Decimal("77.1234"),))
             trend = database.execute(history.DASHBOARD_SQL.format(history="history")).fetchall()
             self.assertEqual([row[0] for row in trend], [FIRST])
+
+    def test_history_rows_must_start_on_complete_saturday_boundaries(self):
+        with self.assertRaisesRegex(ValueError, "reporting date"):
+            history._week_ending({"weekendingdate":"2024-11-09"}, FIRST, SECOND)
+
+    def test_history_publishes_source_row_count_for_traceable_build(self):
+        from unittest.mock import Mock
+        import sys
+        database = Mock()
+        connection = Mock()
+        connection.__enter__ = Mock(return_value=database)
+        connection.__exit__ = Mock(return_value=False)
+        fake_duckdb = Mock()
+        fake_duckdb.connect.return_value = connection
+        with patch.dict(sys.modules, {"duckdb": fake_duckdb}), patch.object(history, "_records", return_value=[("fixture",)]):
+            self.assertEqual(history.build(Path("fixture.parquet")), {"rows": 2})

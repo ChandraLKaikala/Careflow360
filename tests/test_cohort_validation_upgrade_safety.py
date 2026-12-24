@@ -35,7 +35,7 @@ class Evidence(TestCase):
 
     def test_lifecycle_rejects_invalid_counts_and_binds_prefix(self):
         spark=Mock()
-        spark.sql.return_value.first.return_value={"total":50,"invalid":False}
+        spark.sql.return_value.first.return_value={"total":50,"unique_patients":50,"invalid":False}
         fn=load("06_validate.py","validate_replay_adt",dict(spark=spark,re=re))
         self.assertTrue(fn("workspace.silver.adt","run",50))
         self.assertEqual(spark.sql.call_args.kwargs["args"], {"prefix":"Prun-"})
@@ -102,3 +102,28 @@ class Evidence(TestCase):
             spec=NS(catalog="workspace",schema="careflow360",target=None,continuous=False,root_path=None,libraries=[NS(as_dict=lambda p=p:{"file":{"path":p}}) for p in paths])
             with self.assertRaises(RuntimeError):
                 fn(spec,root)
+
+    def test_manifest_cannot_certify_counts_from_a_malformed_batch_inventory(self):
+        from test_deployment_readiness_contract import generate_run, read_manifest
+        fs, dbutils = generate_run('daily-proof')
+        path = '/Volumes/workspace/careflow360/landing/manifests/daily-proof.json'
+        original = fs.files[path]
+        for field, value in [('format_version', None), ('generated_at_utc', 'invalid'),
+                             ('generated_at_utc', '2099-12-31T00:00:00Z'), ('num_batches', 0),
+                             ('seconds_between_batches', float('nan')), ('seconds_between_batches', 200),
+                             ('batches', {})]:
+            with self.subTest(field=field):
+                data = json.loads(original)
+                if field == 'format_version':
+                    data.pop(field)
+                else:
+                    data[field] = value
+                fs.files[path] = json.dumps(data)
+                with self.assertRaises(RuntimeError):
+                    read_manifest(dbutils, 'daily-proof')
+
+    def test_lifecycle_rejects_two_encounters_for_one_manifest_patient(self):
+        spark = Mock()
+        spark.sql.return_value.first.return_value = {"total": 2, "invalid": 0, "unique_patients": 1}
+        fn = load("06_validate.py", "validate_replay_adt", dict(spark=spark, re=re))
+        self.assertTrue(fn("workspace.silver.adt", "run", 2))
