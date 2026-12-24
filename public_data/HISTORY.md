@@ -16,4 +16,7 @@ The build reads the two datasets in bounded 52-week date partitions, reconciles 
 The history publisher accepts only a managed Delta observations table. It validates the protected main revision before fetching and accepts only a small receipt with one revision and one digest. Invalid run attempts or column contracts stop before any warehouse request.
 
 The historical adapter parses percentages with decimal arithmetic and verifies that values fit their target type after rounding. Its anomaly flag compares the original source percentage with 100%, so rounding to 100.00 cannot erase a source coverage anomaly.
+
 The refresh stages the current snapshot and history in separate GitHub Actions steps. Each input can publish only after its own fetch succeeds and the triggering main revision passes validation. If a fetch fails, the other input can still publish, and the workflow reports failure for the incomplete refresh.
+
+Before merging into an existing table, the publisher checks that each staged key matches at most one target row. A duplicate match stops publication before the observations table is modified. The post-merge readback still verifies the committed rows.
