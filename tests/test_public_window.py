@@ -213,3 +213,10 @@ class PublicWindowTests(unittest.TestCase):
         with patch.object(runner, "install"), patch.object(runner, "statement", side_effect=[OK, [], OK, receipt]):
             with self.assertRaisesRegex(ValueError, "origin revision"):
                 runner.publish(ROWS, now, SHA)
+
+    def test_fetch_supports_both_reviewed_cdc_history_feeds_and_metadata(self):
+        with patch.object(runner, "request_json", return_value=[]) as send:
+            for dataset in ("ua7e-t2fy", "rhwp-grxi"):
+                runner.fetch(f"https://data.cdc.gov/resource/{dataset}.json?%24limit=1")
+                runner.fetch(f"https://data.cdc.gov/api/views/{dataset}.json")
+        self.assertEqual(send.call_count, 4)

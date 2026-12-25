@@ -25,6 +25,10 @@ SQL_REQUEST_TIMEOUT_SECONDS = 40
 SQL_POLL_INTERVAL_SECONDS = 3
 MAX_ROWS = 456
 MAX_SIZE = 900_000
+CDC_PATHS = frozenset({
+    "/resource/ua7e-t2fy.json", "/resource/rhwp-grxi.json",
+    "/api/views/ua7e-t2fy.json", "/api/views/rhwp-grxi.json",
+})
 MARKER = "Public source window v1 " + source.HOST
 BRONZE = """
 SELECT explode(from_json(payload, 'array<string>')) AS record_json,
@@ -77,7 +81,7 @@ def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS, parse_f
 def fetch(url):
     parsed = urlsplit(url)
     if (parsed.scheme != "https" or parsed.netloc != source.HOST or parsed.fragment
-            or parsed.path != urlsplit(source._RESOURCE_URL).path):
+            or parsed.path not in CDC_PATHS):
         raise ValueError("Unexpected public endpoint")
     return request_json(Request(url, headers={
         "User-Agent": "DatabricksFreeEditionStudy/1.0 (github.com/ChandraLKaikala/Careflow360)",
