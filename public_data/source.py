@@ -68,12 +68,31 @@ def _number(value, field, sql_type):
 
 
 def _snapshot_value(value, field, sql_type):
-    # CDC can publish reporting coverage slightly above 100%. Keep the
-    # jurisdiction's other measures and display unavailable coverage.
+    # Check occupancy and coverage before rounding. Otherwise an out-of-range
+    # value just above 100 can become eligible for a weekly comparison.
     number = _number(value, field, sql_type)
-    if field.endswith("_reporting_pct") and number is not None and Decimal(str(value)) > 100:
+    if field.endswith("_pct") and number is not None and Decimal(str(value)) > 100:
         return None
     return float(number) if isinstance(number, Decimal) else number
+
+
+def verify_observations(rows):
+    """Keep staged data within the exact reviewed projection before SQL casts."""
+    expected = {"week_ending", "jurisdiction", *_FIELDS}
+    for row in rows:
+        if set(row) != expected:
+            raise ValueError("Unexpected CDC observation fields")
+        for field, (_, sql_type) in _FIELDS.items():
+            value = row[field]
+            if value is None:
+                continue
+            expected_type = int if sql_type == "BIGINT" else float
+            try:
+                valid = type(value) is expected_type and _snapshot_value(value, field, sql_type) == value
+            except ValueError as error:
+                raise ValueError("Invalid staged CDC observation") from error
+            if not valid:
+                raise ValueError("Invalid staged CDC observation")
 
 
 def reporting_timestamp(value):

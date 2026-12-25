@@ -45,6 +45,10 @@ Use `GET /healthz` or `HEAD /` to check worker liveness without starting SQL or 
 
 ## Dashboard behavior
 
+- Live alerts represent current observations for admitted patients, grouped by event hour. They are not a history of every alert. Within the selected window, SQL checks for a single alert per patient, nonblank unpadded patient and encounter keys, and a true alert flag. Only hourly aggregates reach the App.
+- Labels must be printable. Flow records must use one of the three ADT event types. Floating-point counts at or above 2⁵³ cannot establish exact totals. Integer results keep their signed 64-bit range.
+- A rejected activity result or invalid snapshot is evicted immediately. If the census disagrees with a valid snapshot, the next request reloads both. Other sections retain their normal cache lifetime.
+
 - The department chart checks each admitted patient against the full Patient 360 grain, including conflicting discharged rows and identities that differ only by surrounding spaces. It withholds ambiguous counts or totals that disagree with the latest available active, ED or ICU snapshot. An empty chart is reported as zero only when all three corresponding KPI counts are zero and admission status is known. Refresh on a mismatch. Matching aggregate counts cannot prove a shared database snapshot across independently cached queries.
 
 - SQL results are aggregate-only and explicitly limited. Missing or invalid KPI

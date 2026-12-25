@@ -186,8 +186,8 @@ class AppIntegrityBatchTwo(TestCase):
         query = query.replace("CURRENT_TIMESTAMP() - INTERVAL 7 DAYS", "'2026-12-01'").replace("CURRENT_TIMESTAMP()", "'2026-12-08'")
         with sqlite3.connect(":memory:") as db:
             db.create_function("DATE_TRUNC", 2, lambda _, value: value)
-            db.execute("CREATE TABLE alerts(event_ts, source, fall_detected)")
-            db.executemany("INSERT INTO alerts VALUES ('2026-12-07', 'Synthetic', ?)", [(0,), (None,)])
+            db.execute("CREATE TABLE alerts(event_ts, source, fall_detected, patient_id, encounter_id, operational_alert_flag)")
+            db.executemany("INSERT INTO alerts VALUES ('2026-12-07', 'Synthetic', ?, ?, 'e', 1)", [(0, 'p1'), (None, 'p2')])
             self.assertEqual(db.execute(query).fetchall(), [("2026-12-07", "Synthetic", 2, None)])
             db.execute("UPDATE alerts SET fall_detected=1 WHERE fall_detected IS NULL")
             self.assertEqual(db.execute(query).fetchall(), [("2026-12-07", "Synthetic", 2, 1)])
@@ -223,3 +223,22 @@ class AppIntegrityBatchTwo(TestCase):
             with self.subTest(offset=offset):
                 self.assertTrue(pd.isna(ts("2026-12-24T10:00:00" + offset)))
         self.assertEqual(ts("2026-12-24T10:00:00+05:30"), pd.Timestamp("2026-12-24T04:30:00Z"))
+
+    def test_duplicate_live_alerts_do_not_inflate_counts_across_sources(self):
+        import sqlite3
+        settings = AppSettings.from_env(self.settings())
+        query = build_queries(settings).alerts.replace(settings.alerts_table, "alerts")
+        query = query.replace("CURRENT_TIMESTAMP() - INTERVAL 7 DAYS", "'2026-12-01'").replace("CURRENT_TIMESTAMP()", "'2026-12-08'")
+        with sqlite3.connect(":memory:") as db:
+            db.create_function("DATE_TRUNC", 2, lambda _, value: value)
+            db.execute("CREATE TABLE alerts(event_ts, source, fall_detected, patient_id, encounter_id, operational_alert_flag)")
+            db.execute("INSERT INTO alerts VALUES ('2026-12-07', 'A', 0, 'p', 'e', 1)")
+            self.assertEqual(db.execute(query).fetchall(), [("2026-12-07", "A", 1, 0)])
+            db.execute("INSERT INTO alerts VALUES ('2026-12-06', 'B', 1, 'p', 'e', 1)")
+            self.assertTrue(all(row[2] is None for row in db.execute(query)))
+            db.execute("DELETE FROM alerts WHERE source = 'B'")
+            for col, value in (("patient_id", " "), ("encounter_id", None), ("operational_alert_flag", 0)):
+                with self.subTest(col=col):
+                    db.execute(f"UPDATE alerts SET {col} = ?", (value,))
+                    self.assertIsNone(db.execute(query).fetchone()[2])
+                    db.execute("UPDATE alerts SET patient_id='p', encounter_id='e', operational_alert_flag=1")
