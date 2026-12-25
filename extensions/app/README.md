@@ -45,6 +45,8 @@ Use `GET /healthz` or `HEAD /` to check worker liveness without starting SQL or 
 
 ## Dashboard behavior
 
+- Census totals are checked before applying the row limit. The chart stays unavailable if the limit would omit any department, even when a cached KPI matches the partial sum. SQL rejects surrounding whitespace including tabs and Unicode spaces on patient, encounter and flow department keys.
+
 - Live alerts represent current observations for admitted patients, grouped by event hour. They are not a history of every alert. Within the selected window, SQL checks for a single alert per patient, nonblank unpadded patient and encounter keys, and a true alert flag. Only hourly aggregates reach the App.
 - Labels must be printable. Flow records must use one of the three ADT event types. Floating-point counts at or above 2⁵³ cannot establish exact totals. Integer results keep their signed 64-bit range.
 - A rejected activity result or invalid snapshot is evicted immediately. If the census disagrees with a valid snapshot, the next request reloads both. Other sections retain their normal cache lifetime.

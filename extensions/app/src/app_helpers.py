@@ -108,6 +108,11 @@ def build_queries(
     if type(row_limit) is not int or not 1 <= row_limit <= 500:
         raise ValueError("row_limit must be an integer from 1 to 500")
 
+    # Spark TRIM removes ASCII spaces only. Reject rather than silently
+    # admitting padded keys, and detect collisions across the full census.
+    def clean(column):
+        return rf"regexp_replace({column}, r'(?U)^[\s\x1c-\x1f]+|[\s\x1c-\x1f]+\z', '')"
+
     return DashboardQueries(
         kpi=f"""
             SELECT active_patients, ed_patients, icu_patients,
@@ -120,8 +125,8 @@ def build_queries(
         census=f"""
             WITH keyed AS (
                 SELECT current_department, is_currently_admitted, patient_id,
-                       COUNT(*) OVER (PARTITION BY TRIM(patient_id)) AS occurrences,
-                       NULLIF(TRIM(patient_id), '') AS identity_key
+                       COUNT(*) OVER (PARTITION BY {clean('patient_id')}) AS occurrences,
+                       NULLIF({clean('patient_id')}, '') AS identity_key
                 FROM {settings.patient_360_table}
             ), grouped AS (
                 SELECT COALESCE(current_department, 'Unknown') AS department,
@@ -133,7 +138,7 @@ def build_queries(
                 GROUP BY COALESCE(current_department, 'Unknown')
             )
             SELECT department, patients FROM (
-                SELECT department, CASE WHEN invalid = 0 THEN patients END AS patients, invalid
+                SELECT department, CASE WHEN invalid = 0 AND COUNT(*) OVER () <= {row_limit} THEN patients END AS patients, invalid
                 FROM grouped
                 UNION ALL
                 SELECT NULL, NULL, 1 WHERE EXISTS (
@@ -147,15 +152,15 @@ def build_queries(
             WITH keyed AS (
                 SELECT event_ts, source, fall_detected, operational_alert_flag,
                        patient_id, encounter_id,
-                       COUNT(*) OVER (PARTITION BY TRIM(patient_id)) AS copies
+                       COUNT(*) OVER (PARTITION BY {clean('patient_id')}) AS copies
                 FROM {settings.alerts_table}
                 WHERE event_ts >= CURRENT_TIMESTAMP() - INTERVAL {lookback_days} DAYS
                   AND event_ts <= CURRENT_TIMESTAMP()
             )
             SELECT DATE_TRUNC('HOUR', event_ts) AS event_hour, source,
                    CASE WHEN MIN(CASE WHEN copies = 1 AND operational_alert_flag = TRUE
-                                   AND patient_id = TRIM(patient_id) AND patient_id <> ''
-                                   AND encounter_id = TRIM(encounter_id) AND encounter_id <> ''
+                                   AND patient_id = {clean('patient_id')} AND patient_id <> ''
+                                   AND encounter_id = {clean('encounter_id')} AND encounter_id <> ''
                                    THEN 1 ELSE 0 END) = 1 THEN COUNT(*) END AS alert_records,
                    CASE WHEN COUNT(fall_detected) = COUNT(*)
                         THEN SUM(CASE WHEN fall_detected THEN 1 ELSE 0 END) END AS fall_records
@@ -175,7 +180,7 @@ def build_queries(
             )
             SELECT event_hour, event_type,
                    CASE WHEN MAX(CASE WHEN copies <> 1 OR count_present <> 1 OR event_count <= 0
-                              OR department IS NULL OR trim(department) = '' OR department <> trim(department)
+                              OR department IS NULL OR {clean('department')} = '' OR department <> {clean('department')}
                               OR event_type IS NULL OR event_type NOT IN ('A01_ADMIT', 'A02_TRANSFER', 'A03_DISCHARGE')
                               THEN 1 ELSE 0 END) = 0 THEN SUM(event_count) END AS events
             FROM department_flow

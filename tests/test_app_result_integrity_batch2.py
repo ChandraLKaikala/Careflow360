@@ -24,6 +24,16 @@ def extract(name, **scope):
     return scope[name]
 
 
+def sqlite_fixture(db, query):
+    # Translate the Spark raw literal and Java regex syntax for SQLite.
+    def replace(value, pattern, replacement):
+        if value is None:
+            return None
+        return re.sub(pattern.replace("(?U)", "").replace(r"\z", r"\Z"), replacement, value)
+    db.create_function("regexp_replace", 3, replace)
+    return query.replace(", r'", ", '")
+
+
 class AppIntegrityBatchTwo(TestCase):
     def settings(self):
         case = AppDashboardContracts()
@@ -87,13 +97,13 @@ class AppIntegrityBatchTwo(TestCase):
         with sqlite3.connect(":memory:") as db:
             db.execute("CREATE TABLE census(patient_id, current_department, is_currently_admitted)")
             db.executemany("INSERT INTO census VALUES (?, ?, ?)", [("p", "ICU", 1), ("q", "ICU", 1)])
-            self.assertEqual(db.execute(query).fetchall(), [("ICU", 2)])
+            self.assertEqual(db.execute(sqlite_fixture(db, query)).fetchall(), [("ICU", 2)])
             for key, department, admitted in (("p", "ICU", 1), ("p", "Emergency", 1),
                                               ("p", "ICU", 0), (" ", "ICU", 1), (None, "ICU", 1),
                                               ("p ", "Emergency", 0), (" padded", "ICU", 1)):
                 with self.subTest(key=key, department=department, admitted=admitted):
                     db.execute("INSERT INTO census VALUES (?, ?, ?)", (key, department, admitted))
-                    self.assertTrue(any(row[1] is None for row in db.execute(query)))
+                    self.assertTrue(any(row[1] is None for row in db.execute(sqlite_fixture(db, query))))
                     db.execute("DELETE FROM census WHERE rowid > 2")
 
     def test_cached_census_needs_verified_and_matching_kpis(self):
@@ -177,7 +187,7 @@ class AppIntegrityBatchTwo(TestCase):
         with sqlite3.connect(":memory:") as db:
             db.execute("CREATE TABLE census(patient_id, current_department, is_currently_admitted)")
             db.execute("INSERT INTO census VALUES ('p', 'Emergency', NULL)")
-            self.assertEqual(db.execute(query).fetchall(), [(None, None)])
+            self.assertEqual(db.execute(sqlite_fixture(db, query)).fetchall(), [(None, None)])
 
     def test_unknown_fall_evidence_does_not_become_zero(self):
         import sqlite3
@@ -188,9 +198,9 @@ class AppIntegrityBatchTwo(TestCase):
             db.create_function("DATE_TRUNC", 2, lambda _, value: value)
             db.execute("CREATE TABLE alerts(event_ts, source, fall_detected, patient_id, encounter_id, operational_alert_flag)")
             db.executemany("INSERT INTO alerts VALUES ('2026-12-07', 'Synthetic', ?, ?, 'e', 1)", [(0, 'p1'), (None, 'p2')])
-            self.assertEqual(db.execute(query).fetchall(), [("2026-12-07", "Synthetic", 2, None)])
+            self.assertEqual(db.execute(sqlite_fixture(db, query)).fetchall(), [("2026-12-07", "Synthetic", 2, None)])
             db.execute("UPDATE alerts SET fall_detected=1 WHERE fall_detected IS NULL")
-            self.assertEqual(db.execute(query).fetchall(), [("2026-12-07", "Synthetic", 2, 1)])
+            self.assertEqual(db.execute(sqlite_fixture(db, query)).fetchall(), [("2026-12-07", "Synthetic", 2, 1)])
 
     def test_ambiguous_flow_department_grain_does_not_inflate_totals(self):
         import sqlite3
@@ -201,12 +211,12 @@ class AppIntegrityBatchTwo(TestCase):
             db.create_function("DATE_TRUNC", 2, lambda _, value: value)
             db.execute("CREATE TABLE flow(event_hour,event_type,event_count,department)")
             db.executemany("INSERT INTO flow VALUES ('2026-12-07','A01_ADMIT',?,?)", [(4,"ED"),(5,"ICU")])
-            self.assertEqual(db.execute(query).fetchall(), [("2026-12-07", "A01_ADMIT", 9)])
+            self.assertEqual(db.execute(sqlite_fixture(db, query)).fetchall(), [("2026-12-07", "A01_ADMIT", 9)])
             db.execute("INSERT INTO flow VALUES ('2026-12-07','A01_ADMIT',4,'ED')")
-            self.assertEqual(db.execute(query).fetchall(), [("2026-12-07", "A01_ADMIT", None)])
+            self.assertEqual(db.execute(sqlite_fixture(db, query)).fetchall(), [("2026-12-07", "A01_ADMIT", None)])
             db.execute("DELETE FROM flow WHERE rowid=3")
             db.execute("UPDATE flow SET event_count=NULL WHERE department='ED'")
-            self.assertEqual(db.execute(query).fetchall(), [("2026-12-07", "A01_ADMIT", None)])
+            self.assertEqual(db.execute(sqlite_fixture(db, query)).fetchall(), [("2026-12-07", "A01_ADMIT", None)])
 
     def test_missing_snapshot_timestamp_cannot_hide_beside_valid_snapshot(self):
         import sqlite3
@@ -215,7 +225,7 @@ class AppIntegrityBatchTwo(TestCase):
         with sqlite3.connect(":memory:") as db:
             db.execute("CREATE TABLE kpi(active_patients,ed_patients,icu_patients,operational_alert_patients,snapshot_ts)")
             db.executemany("INSERT INTO kpi VALUES (0,0,0,0,?)", [("2026-12-07",), (None,)])
-            self.assertEqual(len(db.execute(query).fetchall()), 2)
+            self.assertEqual(len(db.execute(sqlite_fixture(db, query)).fetchall()), 2)
 
     def test_malformed_offsets_are_not_normalized_into_valid_snapshot_times(self):
         ts = extract("aggregate_timestamp")
@@ -233,12 +243,53 @@ class AppIntegrityBatchTwo(TestCase):
             db.create_function("DATE_TRUNC", 2, lambda _, value: value)
             db.execute("CREATE TABLE alerts(event_ts, source, fall_detected, patient_id, encounter_id, operational_alert_flag)")
             db.execute("INSERT INTO alerts VALUES ('2026-12-07', 'A', 0, 'p', 'e', 1)")
-            self.assertEqual(db.execute(query).fetchall(), [("2026-12-07", "A", 1, 0)])
+            self.assertEqual(db.execute(sqlite_fixture(db, query)).fetchall(), [("2026-12-07", "A", 1, 0)])
             db.execute("INSERT INTO alerts VALUES ('2026-12-06', 'B', 1, 'p', 'e', 1)")
-            self.assertTrue(all(row[2] is None for row in db.execute(query)))
+            self.assertTrue(all(row[2] is None for row in db.execute(sqlite_fixture(db, query))))
             db.execute("DELETE FROM alerts WHERE source = 'B'")
             for col, value in (("patient_id", " "), ("encounter_id", None), ("operational_alert_flag", 0)):
                 with self.subTest(col=col):
                     db.execute(f"UPDATE alerts SET {col} = ?", (value,))
-                    self.assertIsNone(db.execute(query).fetchone()[2])
+                    self.assertIsNone(db.execute(sqlite_fixture(db, query)).fetchone()[2])
                     db.execute("UPDATE alerts SET patient_id='p', encounter_id='e', operational_alert_flag=1")
+
+    def test_census_never_certifies_a_truncated_population(self):
+        import sqlite3
+        settings = AppSettings.from_env(self.settings())
+        query = build_queries(settings, row_limit=1).census.replace(settings.patient_360_table, "census")
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE census(patient_id, current_department, is_currently_admitted)")
+            db.execute("INSERT INTO census VALUES ('p', 'Emergency', 1)")
+            self.assertEqual(db.execute(sqlite_fixture(db, query)).fetchall(), [("Emergency", 1)])
+            db.execute("INSERT INTO census VALUES ('q', 'Ward', 1)")
+            self.assertIsNone(db.execute(sqlite_fixture(db, query)).fetchone()[1])
+
+    def test_whitespace_identifiers_cannot_certify_aggregate_counts(self):
+        import sqlite3
+        settings = AppSettings.from_env(self.settings())
+        queries = build_queries(settings)
+        census = queries.census.replace(settings.patient_360_table, "census")
+        alerts = queries.alerts.replace(settings.alerts_table, "alerts")
+        flow = queries.flow.replace(settings.flow_table, "flow")
+        def dates(q):
+            return q.replace("CURRENT_TIMESTAMP() - INTERVAL 7 DAYS", "'2026-12-01'").replace("CURRENT_TIMESTAMP()", "'2026-12-08'")
+        with sqlite3.connect(":memory:") as db:
+            db.create_function("DATE_TRUNC", 2, lambda _, value: value)
+            db.execute("CREATE TABLE census(patient_id,current_department,is_currently_admitted)")
+            db.execute("INSERT INTO census VALUES ('p','ICU',1)")
+            db.execute("CREATE TABLE alerts(event_ts, source, fall_detected, patient_id, encounter_id, operational_alert_flag)")
+            db.execute("CREATE TABLE flow(event_hour,event_type,event_count,department)")
+            for pad in ("\t", "\n", "\u00a0", "\u2003"):
+                db.execute("DELETE FROM census WHERE is_currently_admitted=0")
+                db.execute("INSERT INTO census VALUES (?, 'ICU', 0)", (pad + "p",))
+                with self.subTest(census=pad):
+                    self.assertIsNone(db.execute(sqlite_fixture(db, census)).fetchone()[1])
+                for keys in ((pad, "e"), ("p", "e" + pad)):
+                    db.execute("DELETE FROM alerts")
+                    db.execute("INSERT INTO alerts VALUES ('2026-12-07','A',0,?,?,1)", keys)
+                    with self.subTest(alert=keys):
+                        self.assertIsNone(db.execute(sqlite_fixture(db, dates(alerts))).fetchone()[2])
+                db.execute("DELETE FROM flow")
+                db.execute("INSERT INTO flow VALUES ('2026-12-07','A01_ADMIT',2,?)", (pad + "ICU",))
+                with self.subTest(flow=pad):
+                    self.assertIsNone(db.execute(sqlite_fixture(db, dates(flow))).fetchone()[2])

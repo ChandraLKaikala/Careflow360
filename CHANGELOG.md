@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Withhold truncated census results and reject whitespace-padded identifiers in the optional aggregate App.
+
 - Block VACUUM when concurrent Lakeflow progress contradicts the latest completion.
 - Reconcile single-chunk warehouse byte counts and accept empty external-link metadata.
 
