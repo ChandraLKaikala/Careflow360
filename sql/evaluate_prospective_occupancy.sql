@@ -17,17 +17,23 @@ WITH capacities(department, expected_capacity) AS (
   FROM bounds
 ), counted AS (
   SELECT *, COUNT(*) OVER (
-    PARTITION BY origin_day, target_day, department, method
+    PARTITION BY origin_day, department, method
   ) AS key_rows
   FROM workspace.careflow360_gold.department_occupancy_errors
   CROSS JOIN review_window
-  WHERE status = 'READY' AND target_day >= start_day AND target_day < end_day
+  -- Use the same key as the insert-only MERGE. A conflicting target,
+  -- even outside the review window, must invalidate that issue.
+  WHERE status = 'READY' AND date_add(origin_day, 1) >= start_day
+    AND date_add(origin_day, 1) < end_day
     AND method IN ('persistence', 'trailing_three_days', 'same_weekday')
 ), eligible AS (
   SELECT counted.* FROM counted JOIN capacities USING (department) WHERE key_rows = 1
     AND actual_beds IS NOT NULL AND capacity = expected_capacity
     AND actual_beds BETWEEN 0 AND capacity
     AND forecast_beds BETWEEN 0 AND capacity
+    AND CASE WHEN method = 'trailing_three_days'
+             THEN abs(3 * forecast_beds - round(3 * forecast_beds, 0)) <= 0.000001
+             ELSE forecast_beds = round(forecast_beds, 0) END
     AND department IS NOT NULL AND length(trim(department)) > 0
     AND target_day = date_add(origin_day, 1)
     AND absolute_error >= 0

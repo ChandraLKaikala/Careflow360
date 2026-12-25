@@ -72,5 +72,32 @@ class ProspectiveSettingEvidence(unittest.TestCase):
             self.assertEqual(evaluate(db), [(None,None,None,0,None,None,None,"NO_ELIGIBLE_MATCHES")])
 
 
+    def test_issued_identity_cannot_hide_behind_a_different_target(self):
+        for target in (None, "2026-10-03", "2027-01-01", "2026-09-01"):
+            with self.subTest(target=target), sqlite3.connect(":memory:") as db:
+                self.seed(db)
+                db.execute("INSERT INTO department_occupancy_errors VALUES ('2026-10-01',?,'ICU','persistence',0,0,5,5,40)", (target,))
+                self.assertEqual(evaluate(db)[0][-1], "NO_ELIGIBLE_MATCHES")
+
+    def seed(self, db):
+        db.execute("""CREATE TABLE department_occupancy_errors (
+            origin_day text,target_day text,department text,method text,high_occupancy int,
+            absolute_error real,forecast_beds real,actual_beds int,capacity int)""")
+        for method in ("persistence", "same_weekday", "trailing_three_days"):
+            db.execute("INSERT INTO department_occupancy_errors VALUES ('2026-10-01','2026-10-02','ICU',?,0,0,5,5,40)", (method,))
+        self.assertEqual(len(evaluate(db)), 2)
+
+    def test_forecast_values_must_be_possible_for_the_issuing_method(self):
+        for method in ("persistence", "same_weekday", "trailing_three_days"):
+            with self.subTest(method=method), sqlite3.connect(":memory:") as db:
+                self.seed(db)
+                db.execute("UPDATE department_occupancy_errors SET forecast_beds=5.5, absolute_error=0.5 WHERE method=?", (method,))
+                self.assertEqual(len([r for r in evaluate(db) if r[-1]=="OBSERVED"]), 0 if method=="persistence" else 1)
+        with sqlite3.connect(":memory:") as db:
+            self.seed(db)
+            db.execute("UPDATE department_occupancy_errors SET forecast_beds=16.0/3, absolute_error=1.0/3 WHERE method='trailing_three_days'")
+            self.assertEqual(len(evaluate(db)), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

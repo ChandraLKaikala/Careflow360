@@ -17,5 +17,9 @@ class ForecastArithmetic(unittest.TestCase):
               ('2026-12-01','2026-12-03','Emergency','persistence',64,80,63,1,1),
               ('2026-12-01','2026-12-03','Emergency','same_weekday',64,80,62,2,1);
             """)
+            # Conflicting targets share the insert-only issue key. Neither
+            # target is certifiable until the conflict is removed.
+            self.assertEqual(evaluate(db), [(None,None,None,0,None,None,None,"NO_ELIGIBLE_MATCHES")])
+            db.execute("DELETE FROM department_occupancy_errors WHERE target_day='2026-12-03'")
             rows = evaluate(db)
         self.assertEqual(rows, [("Emergency", "trailing_three_days", 1, 1, 2.0, 1.0, -2.0, "OBSERVED")])
