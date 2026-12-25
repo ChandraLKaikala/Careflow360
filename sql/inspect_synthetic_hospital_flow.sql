@@ -4,7 +4,8 @@ WITH recent_encounters AS (
   SELECT patient_id, encounter_id, min(admitted_at) AS admitted_at,
          max(discharged_at) AS discharged_at,
          CASE WHEN max(discharged_at) BETWEEN min(admitted_at) AND current_timestamp()
-               AND abs(max(completed_stay_hours) * 60.0 - timestampdiff(MINUTE, min(admitted_at), max(discharged_at))) < 0.000001
+               -- The published division rounds hours; allow less than 0.01 seconds.
+               AND abs(max(completed_stay_hours) * 60.0 - timestampdiff(MINUTE, min(admitted_at), max(discharged_at))) <= 0.0001
               THEN max(completed_stay_hours) END AS completed_stay_hours
   FROM workspace.careflow360_gold.encounter_journeys
   WHERE admitted_at BETWEEN current_timestamp() - INTERVAL 14 DAYS AND current_timestamp()

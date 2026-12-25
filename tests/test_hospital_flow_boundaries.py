@@ -87,14 +87,16 @@ class HospitalFlowBoundaries(unittest.TestCase):
               INSERT INTO encounter_journeys VALUES
                   ('p','valid','2026-12-09 10:00','2026-12-09 12:00',2.0),
                   ('p','wrong-lo-s','2026-12-09 10:00','2026-12-09 12:00',9.0),
+                  ('p','rounded','2026-12-09 10:00','2026-12-09 10:01',0.016667),
                   ('p','dup-admit','2026-12-09 10:00','2026-12-09 12:00',2.0),
                   (' p','padded','2026-12-09 10:00','2026-12-09 12:00',2.0);
               INSERT INTO adt VALUES
                   ('p','valid','A01_ADMIT','2026-12-09 10:00','ED'),
                   ('p','wrong-lo-s','A01_ADMIT','2026-12-09 10:00','ED'),
+                  ('p','rounded','A01_ADMIT','2026-12-09 10:00','ED'),
                   ('p','dup-admit','A01_ADMIT','2026-12-09 10:00','ED'),
                   ('p','dup-admit','A01_ADMIT','2026-12-09 10:00','ED'),
                   (' p','padded','A01_ADMIT','2026-12-09 10:00','ED');
             """)
             result = db.execute(query).fetchall()
-        self.assertEqual(result, [(None,1,1,2.0,2.0,0,None,0,0),("ED",2,1,2.0,2.0,0,None,0,1)])
+        self.assertEqual(result, [(None,1,1,2.0,2.0,0,None,0,0),("ED",3,2,0.016667,0.016667,0,None,0,1)])
