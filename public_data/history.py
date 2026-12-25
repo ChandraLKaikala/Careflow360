@@ -2,6 +2,7 @@
 
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
+import re
 from urllib.parse import urlencode
 
 if __package__:
@@ -62,9 +63,12 @@ def _expected_count(read, resource, start, stop):
     if not isinstance(payload, list) or len(payload) != 1 or not isinstance(payload[0], dict):
         raise ValueError("CDC NHSN returned an invalid history count")
     count = payload[0].get("row_count")
-    if not isinstance(count, str) or not count.isascii() or not count.isdecimal():
+    if not isinstance(count, str) or not re.fullmatch(r"0|[1-9][0-9]{0,8}", count):
         raise ValueError("CDC NHSN returned an invalid history count")
-    return int(count)
+    parsed = int(count)
+    if parsed > (stop - start).days // 7 * len(_JURISDICTIONS):
+        raise ValueError("CDC NHSN returned an invalid history count")
+    return parsed
 
 
 def _page(read, resource, start, stop):
@@ -102,7 +106,9 @@ def _jurisdiction_level(jurisdiction):
     return "state_or_territory"
 
 
-def _records(read, today, vintage, dataset_id):
+def _records(read, today, vintage, dataset_id, *, revisions=None):
+    if not isinstance(vintage, str) or _DATASETS.get(vintage) != dataset_id:
+        raise ValueError("Unexpected CDC history source identity")
     # All page boundaries are Saturdays. Stop at the first uncompleted Saturday.
     end = today + timedelta(days=(5 - today.weekday()) % 7)
     resource = f"https://{HOST}/resource/{dataset_id}.json"
@@ -148,7 +154,15 @@ def _records(read, today, vintage, dataset_id):
         week += _WEEK
     if revision != _source_version(read, dataset_id):
         raise ValueError(f"CDC NHSN {vintage} changed while reading its history. Retry the ingest.")
+    if revisions is not None:
+        revisions[dataset_id] = revision
     return rows
+
+
+def verify_revisions(read, revisions):
+    for dataset_id, revision in revisions.items():
+        if _source_version(read, dataset_id) != revision:
+            raise ValueError(f"CDC NHSN dataset {dataset_id} changed before publication. Retry the ingest.")
 
 
 def build(path):
@@ -156,7 +170,10 @@ def build(path):
     import duckdb
 
     today = datetime.now(timezone.utc).date()
-    rows = [row for vintage, dataset_id in _DATASETS.items() for row in _records(fetch, today, vintage, dataset_id)]
+    revisions = {}
+    rows = [row for vintage, dataset_id in _DATASETS.items()
+            for row in _records(fetch, today, vintage, dataset_id, revisions=revisions)]
+    verify_revisions(fetch, revisions)
     definitions = ", ".join(f"{column} {sql_type}" for column, sql_type in _SCHEMA.items())
     placeholders = ", ".join("?" for _ in COLUMNS)
     with duckdb.connect() as db:
