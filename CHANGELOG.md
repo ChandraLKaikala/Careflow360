@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reject conflicting deployment bindings, incomplete API results, notification and execution policy changes, and impossible scheduled run durations.
 - Check live alert patient identities and flags before grouping. Isolate malformed dashboard records, retry invalid cached sections and avoid stale snapshot age overflow.
 - Check current CDC occupancy before rounding. Verify staged fields, numeric types, UTC receipts and historical metadata identities before accepting refresh evidence.
 

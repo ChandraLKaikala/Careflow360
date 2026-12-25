@@ -134,3 +134,5 @@ Read the [architecture](docs/ARCHITECTURE.md), [notebook explanations](docs/EVER
 This is a synthetic portfolio/demo project. See [LICENSE](LICENSE). Public third-party data requires separate permission/license review and a reviewed adapter; it is not downloaded or redistributed by this repository.
 
 See [isolated acceptance readback](docs/DATABRICKS_WORKSPACE_SYNC.md#isolated-acceptance-readback) for query limits and when to regenerate migration evidence.
+
+Release checks reject ambiguous resource IDs and partial API responses. See [workspace verification](docs/DATABRICKS_WORKSPACE_SYNC.md).
