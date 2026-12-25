@@ -768,7 +768,7 @@ class PolicyOutputTests(unittest.TestCase):
 
 
 class OptionalExtensionContractTests(unittest.TestCase):
-    def test_streamlit_app_uses_actual_gold_views(self):
+    def test_flask_app_uses_actual_gold_views(self):
         ext = ROOT / "extensions"
         bundle = yaml.safe_load((ext / "app" / "databricks.yml").read_text(encoding="utf-8"))
         self.assertEqual(bundle["variables"]["schema"]["default"], "careflow360_gold")

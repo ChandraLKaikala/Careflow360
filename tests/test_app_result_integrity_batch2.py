@@ -54,11 +54,11 @@ class AppIntegrityBatchTwo(TestCase):
 
     def test_unexpected_result_columns_never_reach_dashboard(self):
         frame = pd.DataFrame({"department": ["ED"], "patients": [1], "unexpected": ["hidden"]})
-        st = Mock()
+        g = Mock()
         fn = extract("load_section", pd=pd, query=lambda *args: frame,
-                     hostname="test", settings=SimpleNamespace(warehouse_id="test"), LOG=Mock(), st=st)
+                     hostname="test", settings=SimpleNamespace(warehouse_id="test"), LOG=Mock(), g=g)
         self.assertIsNone(fn("Department census", "query"))
-        st.warning.assert_called_once()
+        g.warnings.append.assert_called_once()
         frame.drop(columns=["unexpected"], inplace=True)
         self.assertIs(fn("Department census", "query"), frame)
 

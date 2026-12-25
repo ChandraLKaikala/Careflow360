@@ -13,7 +13,7 @@
 # MAGIC %md
 # MAGIC ## What the project does
 # MAGIC
-# MAGIC The generator publishes immutable, run-scoped JSON batches for triage, vital signs, admission/discharge/transfer events and complaints. Lakeflow Spark Declarative Pipelines incrementally ingest those files, validate and deduplicate events, retain rejection evidence and build operational aggregates. Presentation views expose stable names and explicit grains. A Random Forest model predicts the generator's synthetic acuity classes and records the model and source event used for each prediction. Dashboards, optional Genie configuration and a separate Streamlit app consume curated data.
+# MAGIC The generator publishes immutable, run-scoped JSON batches for triage, vital signs, admission/discharge/transfer events and complaints. Lakeflow Spark Declarative Pipelines incrementally ingest those files, validate and deduplicate events, retain rejection evidence and build operational aggregates. Presentation views expose stable names and explicit grains. A Random Forest model predicts the generator's synthetic acuity classes and records the model and source event used for each prediction. Dashboards, optional Genie configuration and a separate Flask app consume curated data.
 # MAGIC
 # MAGIC This demonstrates incremental processing, event history, data-quality investigation, reproducible model releases and source-to-consumer reconciliation. Synthetic performance and alert thresholds do not establish medical validity or hospital business benefit.
 
@@ -99,7 +99,7 @@
 # MAGIC
 # MAGIC Earlier documentation records a dashboard published with embedded credentials. Its current credentials, sharing scope and effective dataset permissions could not be inspected during this audit. Review those read-only before considering publication; no live access settings were changed.
 # MAGIC
-# MAGIC The optional [Streamlit app](../extensions/app/README.md) provides aggregate SQL queries with validated resource bindings, a two-minute cache and seven-day/100-group query bounds. Its service-principal access and deployment are separate from the core bundle. Never supply real patient information.
+# MAGIC The optional [Flask app](../extensions/app/README.md) provides aggregate SQL queries with validated resource bindings, a two-minute cache and seven-day/100-group query bounds. Its service-principal access and deployment are separate from the core bundle. Never supply real patient information.
 
 # COMMAND ----------
 
@@ -133,7 +133,7 @@
 # MAGIC | `src/notebooks/` | Eleven notebooks: preflight, generator, views, ML, policies, validation, examples, legacy upgrade, comparison, maintenance, optional classifier |
 # MAGIC | `sql/` | Seventeen SQL files for setup, consumption, reconciliation and monitoring; verify each script's schema |
 # MAGIC | `tests/`, `.github/` | Offline contracts, generated Spark checks and release/deployment guards |
-# MAGIC | `extensions/` | Optional Streamlit application and Genie configuration |
+# MAGIC | `extensions/` | Optional Flask application and Genie configuration |
 # MAGIC | `docs/`, `presentations/` | Architecture, notebook walkthroughs, operations and interview material |
 # MAGIC
 # MAGIC Read the [architecture](../docs/ARCHITECTURE.md), [notebook explanations](../docs/EVERY_NOTEBOOK_EXPLAINED.md), [step-by-step guide](../docs/SUMMARY_EACH_STEP.md), [change history](../CHANGELOG.md), and [end-to-end acceptance runbook](../docs/END_TO_END_VERIFICATION.md) for further detail.

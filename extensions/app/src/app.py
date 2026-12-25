@@ -13,7 +13,9 @@ import os
 import re
 
 import pandas as pd
-import streamlit as st
+from cachetools import TTLCache, cached
+from flask import Flask, g, render_template, request, abort
+from threading import RLock
 from databricks import sql
 from databricks.sdk.core import Config
 
@@ -25,17 +27,10 @@ CACHE_TTL_SECONDS = 120
 LOOKBACK_DAYS = 7
 ROW_LIMIT = 100
 
-st.set_page_config(
-    page_title="CareFlow360 | Command Center",
-    page_icon="🏥",
-    layout="wide",
-)
-st.title("CareFlow360")
-st.subheader("Hospital Operations Command Center")
-st.caption(
-    "Synthetic/public portfolio data only · Refreshed by a Databricks job, "
-    "not continuous monitoring · Not clinical decision support"
-)
+app = Flask(__name__)
+# One synchronous worker owns this bounded, process-local cache.
+cache = TTLCache(maxsize=32, ttl=CACHE_TTL_SECONDS)
+cache_lock = RLock()
 
 try:
     settings = AppSettings.from_env(os.environ)
@@ -43,11 +38,7 @@ try:
     cfg = Config(host=f"https://{hostname}", auth_type="oauth-m2m")
 except Exception as exc:
     LOG.warning("CareFlow360 App configuration failed (%s)", type(exc).__name__)
-    st.error(
-        "App resources or workspace authentication are not configured. "
-        "Check the app bindings and service-principal permissions."
-    )
-    st.stop()
+    raise RuntimeError("App resource or authentication configuration failed") from None
 
 queries = build_queries(settings, lookback_days=LOOKBACK_DAYS, row_limit=ROW_LIMIT)
 
@@ -63,7 +54,7 @@ def bounded_result(cursor, limit):
     return pd.DataFrame([tuple(row) for row in rows], columns=columns, dtype=object)
 
 
-@st.cache_data(ttl=CACHE_TTL_SECONDS, max_entries=32, show_spinner=False)
+@cached(cache, lock=cache_lock)
 def query(statement: str, server_hostname: str, warehouse_id: str) -> pd.DataFrame:
     """Cache bounded result data, never SQL connections or authentication objects."""
     with sql.connect(
@@ -91,7 +82,7 @@ def load_section(name: str, statement: str) -> pd.DataFrame | None:
         return frame
     except Exception as exc:
         LOG.warning("Failed to load dashboard section %s (%s)", name, type(exc).__name__)
-        st.warning(
+        g.warnings.append(
             f"{name} is temporarily unavailable. "
             "Check the SQL warehouse and bound table permissions."
         )
@@ -156,18 +147,6 @@ def verified_hourly_data(data, group, count, now, subset_count=None):
     return None if chart is None else (data, chart)
 
 
-top_left, top_right = st.columns([4, 1])
-with top_left:
-    st.caption(
-        f"Recent event windows: {LOOKBACK_DAYS} days · "
-        f"Up to {ROW_LIMIT} aggregated groups per section · "
-        f"SQL query cache: {CACHE_TTL_SECONDS} seconds"
-    )
-with top_right:
-    if st.button("Refresh dashboard", width="stretch"):
-        query.clear()
-        st.caption("Cached query results cleared.")
-
 def verified_snapshot(data, now):
     """A current snapshot must be one unambiguous, nonfuture observation."""
     if len(data) != 1:
@@ -206,45 +185,6 @@ def verified_census(data, latest):
     return data
 
 
-st.subheader("Current operational snapshot")
-latest = None
-kpi = load_section("Operational snapshot", queries.kpi)
-if kpi is not None and not kpi.empty:
-    try:
-        latest, snapshot = verified_snapshot(kpi, pd.Timestamp.now(tz="UTC"))
-    except ValueError as error:
-        st.warning(str(error))
-    else:
-        metrics = (
-            ("active_patients", "Active patients"),
-            ("ed_patients", "ED patients"),
-            ("icu_patients", "ICU patients"),
-            ("operational_alert_patients", "Operational alert patients"),
-        )
-        for col, (field, label) in zip(st.columns(4), metrics):
-            with col:
-                st.metric(label, count_label(latest.get(field)))
-        age_hours = (pd.Timestamp.now(tz="UTC") - snapshot).total_seconds() / 3600
-        st.caption(
-            f"Snapshot updated: {snapshot:%Y-%m-%d %H:%M UTC} "
-            f"({age_hours:.1f} hours ago)"
-        )
-        if age_hours > 30:
-            st.warning("KPI snapshot is over 30 hours old; values may be stale.")
-elif kpi is not None:
-    st.info("No operational KPI snapshot has been created yet.")
-
-st.subheader("Current department census")
-census = load_section("Department census", queries.census)
-if census is not None:
-    census = verified_census(census, latest)
-    if census is None:
-        st.warning("Department census is ambiguous or does not match the KPI snapshot. Refresh before comparing.")
-    elif census.empty:
-        st.info("No currently admitted patients in the synthetic dataset.")
-    else:
-        st.bar_chart(census.set_index("department")["patients"])
-
 def hourly_chart_groups(data, group, count):
     keys = ["event_hour", group]
     if (data[[*keys, count]].isna().any().any() or data.duplicated(keys).any()
@@ -253,43 +193,75 @@ def hourly_chart_groups(data, group, count):
     return data.pivot(index="event_hour", columns=group, values=count).sort_index()
 
 
-left, right = st.columns(2)
-with left:
-    st.subheader("Synthetic operational alerts")
-    st.caption(f"Latest {ROW_LIMIT} hourly/source groups in the past {LOOKBACK_DAYS} days; gaps indicate unavailable observations.")
-    alerts = load_section("Alert activity", queries.alerts)
-    if alerts is not None:
-        if alerts.empty:
-            st.info("No synthetic alert records in the selected time window.")
-        else:
-            verified = verified_hourly_data(alerts, "source", "alert_records", pd.Timestamp.now(tz="UTC"), subset_count="fall_records")
-            if verified is None:
-                st.warning("Alert groups contain invalid or duplicate values. The section is unavailable.")
-            else:
-                records, chart = verified
-                st.line_chart(chart)
-                with st.expander("View aggregated alert records"):
-                    st.dataframe(records, width="stretch", hide_index=True)
+def activity(name, statement, group, count, now, subset=None):
+    frame = load_section(name, statement)
+    if frame is None:
+        return None
+    if frame.empty:
+        return []
+    result = verified_hourly_data(frame, group, count, now, subset_count=subset)
+    if result is None:
+        g.warnings.append(f"{name} contains invalid or duplicate groups.")
+        return None
+    data, chart = result
+    # Use actual elapsed hours. Never connect observations across missing hours.
+    start, end = chart.index.min(), chart.index.max()
+    span = max(1, (end - start).total_seconds() / 3600)
+    peak = max(1, int(data[count].max()))
+    series = []
+    for label in chart:
+        points = []
+        for hour, value in chart[label].dropna().items():
+            x = 10 + 480 * (hour - start).total_seconds() / 3600 / span
+            y = 130 - 120 * int(value) / peak
+            previous = points[-1] if points and hour - points[-1]["hour"] == pd.Timedelta(hours=1) else None
+            points.append(dict(x=x, y=y, hour=hour, count=int(value), previous=previous))
+        series.append((label, points))
+    return dict(series=series, rows=data.itertuples(index=False, name=None),
+                columns=data.columns, start=start, end=end, peak=peak)
 
-with right:
-    st.subheader("ADT patient flow")
-    st.caption(f"Latest {ROW_LIMIT} hourly/event groups in the past {LOOKBACK_DAYS} days; gaps indicate unavailable observations.")
-    flow = load_section("ADT patient flow", queries.flow)
-    if flow is not None:
-        if flow.empty:
-            st.info("No ADT flow records in the selected time window.")
-        else:
-            verified = verified_hourly_data(flow, "event_type", "events", pd.Timestamp.now(tz="UTC"))
-            if verified is None:
-                st.warning("Flow groups contain invalid or duplicate values. The section is unavailable.")
-            else:
-                records, chart = verified
-                st.bar_chart(chart)
-                with st.expander("View aggregated flow records"):
-                    st.dataframe(records, width="stretch", hide_index=True)
 
-st.divider()
-st.caption(
-    "Portfolio demonstration only. Trends reflect the latest returned aggregate "
-    "groups, not an exhaustive clinical monitoring feed."
-)
+@app.after_request
+def protect(response):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@app.route("/", methods=["GET", "POST"])
+def dashboard():
+    if request.method == "POST":
+        if request.headers.get("Sec-Fetch-Site") != "same-origin":
+            abort(403)
+        with cache_lock:
+            cache.clear()
+    g.warnings = []
+    now = pd.Timestamp.now(tz="UTC")
+    latest = None
+    metrics = []
+    snapshot = None
+    kpi = load_section("Operational snapshot", queries.kpi)
+    if kpi is not None and not kpi.empty:
+        try:
+            latest, snapshot = verified_snapshot(kpi, now)
+        except ValueError as error:
+            g.warnings.append(str(error))
+        else:
+            metrics = [(label, count_label(latest.get(key))) for key, label in (
+                ("active_patients", "Active patients"), ("ed_patients", "ED patients"),
+                ("icu_patients", "ICU patients"), ("operational_alert_patients", "Operational alert patients"))]
+            if now - snapshot > pd.Timedelta(hours=30):
+                g.warnings.append("KPI snapshot is over 30 hours old. Values may be stale.")
+    elif kpi is not None:
+        g.warnings.append("No operational snapshot available.")
+    census = load_section("Department census", queries.census)
+    if census is not None:
+        census = verified_census(census, latest)
+        if census is None:
+            g.warnings.append("Department census is ambiguous or does not match the KPI snapshot.")
+    alerts = activity("Alert activity", queries.alerts, "source", "alert_records", now, "fall_records")
+    flow = activity("ADT patient flow", queries.flow, "event_type", "events", now)
+    return render_template("dashboard.html", metrics=metrics, snapshot=snapshot, census=census,
+                           alerts=alerts, flow=flow, days=LOOKBACK_DAYS, limit=ROW_LIMIT,
+                           ttl=CACHE_TTL_SECONDS, refreshed=request.method == "POST")

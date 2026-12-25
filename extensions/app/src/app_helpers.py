@@ -1,6 +1,6 @@
 """Validated configuration and bounded read-only SQL for the demo dashboard.
 
-This module has no Streamlit or Databricks dependencies so it can be tested
+This module has no Flask or Databricks dependencies so it can be tested
 offline. Only aggregate synthetic data is supported.
 """
 from __future__ import annotations

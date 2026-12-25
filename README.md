@@ -15,7 +15,7 @@ CareFlow360 demonstrates how to turn generated hospital events into a governed l
 
 ## What the project does
 
-The generator publishes immutable, run-scoped JSON batches for triage, vital signs, admission/discharge/transfer events and complaints. Lakeflow Spark Declarative Pipelines incrementally ingest those files, validate and deduplicate events, retain rejection evidence and build operational aggregates. Presentation views expose stable names and explicit grains. A Random Forest model predicts the generator's synthetic acuity classes and records the model and source event used for each prediction. Dashboards, optional Genie configuration and a separate Streamlit app consume curated data.
+The generator publishes immutable, run-scoped JSON batches for triage, vital signs, admission/discharge/transfer events and complaints. Lakeflow Spark Declarative Pipelines incrementally ingest those files, validate and deduplicate events, retain rejection evidence and build operational aggregates. Presentation views expose stable names and explicit grains. A Random Forest model predicts the generator's synthetic acuity classes and records the model and source event used for each prediction. Dashboards, optional Genie configuration and a separate Flask app consume curated data.
 
 This demonstrates incremental processing, event history, data-quality investigation, reproducible model releases and source-to-consumer reconciliation. Synthetic performance and alert thresholds do not establish medical validity or hospital business benefit.
 
@@ -97,7 +97,7 @@ The [Genie configuration](extensions/genie/careflow_space.json) references seven
 
 Earlier documentation records a dashboard published with embedded credentials. Its current credentials, sharing scope and effective dataset permissions could not be inspected during this audit. Review those read-only before considering publication; no live access settings were changed.
 
-The optional [Streamlit app](extensions/app/README.md) provides aggregate SQL queries with validated resource bindings, a two-minute cache and seven-day/100-group query bounds. The department chart requires unique admitted patients and agreement with the active, ED and ICU KPI counts. The App withholds the snapshot and census if alert patients or the combined ED and ICU count exceed active admissions. Its service-principal access and deployment are separate from the core bundle. Never supply real patient information.
+The optional [Flask app](extensions/app/README.md) provides aggregate SQL queries with validated resource bindings, a two-minute cache and seven-day/100-group query bounds. The department chart requires unique admitted patients and agreement with the active, ED and ICU KPI counts. The App withholds the snapshot and census if alert patients or the combined ED and ICU count exceed active admissions. Its service-principal access and deployment are separate from the core bundle. Never supply real patient information.
 
 ## Optional AI and policy scope
 
@@ -122,7 +122,7 @@ Free Edition quotas constrain concurrent tasks, pipeline instances, warehouses a
 | `src/notebooks/` | Eleven notebooks: preflight, generator, views, ML, policies, validation, examples, legacy upgrade, comparison, maintenance, optional classifier |
 | `sql/` | Seventeen SQL files for setup, consumption, reconciliation and monitoring; verify each script's schema |
 | `tests/`, `.github/` | Offline contracts, generated Spark checks and release/deployment guards |
-| `extensions/` | Optional Streamlit application and Genie configuration |
+| `extensions/` | Optional Flask application and Genie configuration |
 | `docs/`, `presentations/` | Architecture, notebook walkthroughs, operations and interview material |
 
 Read the [architecture](docs/ARCHITECTURE.md), [notebook explanations](docs/EVERY_NOTEBOOK_EXPLAINED.md), [step-by-step guide](docs/SUMMARY_EACH_STEP.md), [change history](CHANGELOG.md), and [end-to-end acceptance runbook](docs/END_TO_END_VERIFICATION.md) for further detail.

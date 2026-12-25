@@ -4,7 +4,7 @@ The app uses a [hash-locked dependency file](src/requirements.txt) for Linux
 and Python 3.11. See the [release guide](../../docs/DATABRICKS_CI_CD.md#app-dependency-updates)
 for dependency updates.
 
-A Streamlit synthetic hospital-operations dashboard backed by Databricks SQL
+A Flask synthetic hospital-operations dashboard backed by Databricks SQL
 Warehouse and App service-principal authentication. It displays aggregated
 KPI, department census, alert and patient-flow data. Snapshot and hourly offsets require valid hour and minute fields before conversion to UTC. **It is not clinical
 decision support or a continuous live-monitoring system. Do not use PHI.**
@@ -70,20 +70,20 @@ Offline tests cover SQL query construction, resource validation and repository
 contracts. They **do not** test Databricks deployment, live SQL permissions,
 warehouse performance or any clinical use case.
 
-### Optional Streamlit checks
+### Optional Flask checks
 
 From the repository root on Linux with Python 3.11, install the locked App
 packages into a separate environment and run the dashboard with generated
-aggregates. Streamlit is only required for these optional checks.
+aggregates. The [Databricks Apps runtime](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/app-runtime) supplies the port for a single Gunicorn worker. The worker caches aggregate results across authorized viewers. Use a same-origin browser POST to refresh. Restart the worker after changing resource bindings.
 
 ```bash
 app_env="$(mktemp -d)"
 python3.11 -m venv "$app_env"
 "$app_env/bin/python" -m pip install --require-hashes -r extensions/app/src/requirements.txt
-"$app_env/bin/python" extensions/app/check_streamlit.py -v
+"$app_env/bin/python" extensions/app/check_dashboard.py -v
 ```
 
-The checks use Streamlit's AppTest with a simulated SQL connector and
+The checks use Flask’s test client with a simulated SQL connector and
 authentication configuration. They exercise chart and metric output, cache
 reuse, refresh, warehouse changes, inconsistent counts, stale or future snapshots, and isolated
 section failures. No workspace credentials are needed. Verify native App

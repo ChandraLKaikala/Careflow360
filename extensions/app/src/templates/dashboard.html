@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CareFlow360 | Command Center</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+</head>
+<body><main>
+<header><strong>CareFlow360</strong><form method="post"><button>Refresh dashboard</button></form></header>
+<h1>Hospital Operations Command Center</h1>
+<p>Synthetic data · Scheduled updates · Not for clinical decisions</p>
+<p>Query cache {{ ttl }} seconds{% if refreshed %} · Cache cleared{% endif %}</p>
+{% for message in g.warnings %}<p role="alert">{{ message }}</p>{% endfor %}
+<section><h2>Current operational snapshot</h2>
+{% if metrics %}
+<div class="metrics">{% for label,value in metrics %}<div>{{ label }}<b>{{ value }}</b></div>{% endfor %}</div>
+<p>Snapshot updated {{ snapshot.strftime('%Y-%m-%d %H:%M UTC') }}</p>
+{% else %}<p>Snapshot unavailable</p>{% endif %}
+</section>
+<section><h2>Current department census</h2>
+{% if census is none %}<p>Census unavailable</p>
+{% elif census.empty %}<p>No currently admitted patients.</p>
+{% else %}<div class="chart">
+{% for row in census.itertuples() %}
+<label>{{ row.department }} <meter min="0" max="{{ census.patients.max() }}" value="{{ row.patients }}"></meter> {{ row.patients }}</label>
+{% endfor %}</div>{% endif %}
+</section>
+<div class="panels">
+{% for title, report in [('Synthetic operational alerts', alerts), ('ADT patient flow', flow)] %}
+<section><h2>{{ title }}</h2><p>Latest {{ limit }} groups over {{ days }} days · Gaps indicate missing observations</p>
+{% if report is none %}<p>Activity unavailable</p>
+{% elif not report %}<p>No records in this window.</p>
+{% else %}
+<div class="chart">
+<p>Hourly counts · Scale 0–{{ report.peak }} · Times in UTC</p>
+{% for label, points in report.series %}
+<strong>{{ label }}</strong>
+<svg viewBox="0 0 500 140" role="img" aria-label="{{ label }} hourly counts">
+{% for point in points %}
+{% if report is sameas alerts %}
+{% if point.previous %}
+<line x1="{{ point.previous.x }}" y1="{{ point.previous.y }}" x2="{{ point.x }}" y2="{{ point.y }}"/>
+{% endif %}
+<circle cx="{{ point.x }}" cy="{{ point.y }}" r="3">
+{% else %}
+<rect x="{{ point.x - 1.4 }}" width="2.8" y="{{ point.y }}" height="{{ 130 - point.y }}">
+{% endif %}
+<title>{{ point.hour }} · {{ point.count }}</title>
+{% if report is sameas alerts %}</circle>{% else %}</rect>{% endif %}
+{% endfor %}
+</svg>
+{% endfor %}
+<p>{{ report.start.strftime('%d %b %H:%M') }} – {{ report.end.strftime('%d %b %H:%M') }}</p>
+</div>
+<details><summary>View aggregated records</summary><table>
+<thead><tr>{% for col in report.columns %}<th>{{ col }}</th>{% endfor %}</tr></thead>
+<tbody>{% for row in report.rows %}<tr>{% for value in row %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table></details>
+{% endif %}
+</section>{% endfor %}
+</div></main></body></html>

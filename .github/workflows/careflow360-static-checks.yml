@@ -50,6 +50,13 @@ jobs:
       - name: Audit resolved test and app dependencies
         timeout-minutes: 3
         run: bash .github/audit_test_dependencies.sh .github/delta_acceptance_requirements.txt extensions/app/src/requirements.txt
+      - name: Exercise the locked command center with simulated SQL
+        timeout-minutes: 2
+        run: |
+          app_env=$(mktemp -d "$RUNNER_TEMP/dashboard.XXXXXX")
+          python -m venv "$app_env"
+          "$app_env/bin/python" -m pip install --only-binary=:all: --require-hashes -r extensions/app/src/requirements.txt
+          "$app_env/bin/python" extensions/app/check_dashboard.py -v
       - name: Exercise Delta installation and rollback
         timeout-minutes: 4
         shell: bash
