@@ -262,6 +262,10 @@ def parameters(rows, observed, revision):
                 name=source.SOURCE_NAME, url=source.SOURCE_URL)
 
 
+def staged_digest(observed, revision, payload):
+    return digest(encode([observed, revision, payload]))
+
+
 def publish(rows, observed, revision):
     instant = datetime.fromisoformat(observed)
     now = datetime.now(timezone.utc)
@@ -294,21 +298,28 @@ def publish(rows, observed, revision):
         raise ValueError("Current snapshot readback has an invalid origin timestamp") from exc
     if recorded_at.utcoffset() != timedelta(0) or recorded_at > instant:
         raise ValueError("Current snapshot readback has an invalid origin timestamp")
+    if recorded_at == instant and receipt[0][2] != revision:
+        raise ValueError("Current snapshot readback has an unexpected origin revision")
     print(SCHEMA, "snapshot", params["id"], "origin", receipt[0][2], receipt[0][3],
           "Bronze / Silver / Gold", *after[0][:3])
 
 
 def main(command):
     if command == "fetch":
+        stage_dir = os.getenv("RUNNER_TEMP")
+        revision = os.getenv("GITHUB_SHA", "")
+        if stage_dir and (os.getenv("GITHUB_REF") != "refs/heads/main"
+                          or not re.fullmatch(r"[0-9a-f]{40}", revision)):
+            raise ValueError("Unexpected source revision or branch")
         now = datetime.now(timezone.utc)
         rows = source.feed(fetch, now.date())
         payload = pack(rows)
-        fingerprint = digest(payload)
-        print(source.SOURCE_NAME, len(rows), "validated records", fingerprint)
-        if os.getenv("RUNNER_TEMP"):
-            path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
+        print(source.SOURCE_NAME, len(rows), "validated records", digest(payload))
+        if stage_dir:
+            path = Path(stage_dir) / "public-window.json"
+            observed = now.isoformat()
             with path.open("x", encoding="utf-8") as output:
-                output.write(encode([now.isoformat(), rows, os.environ["GITHUB_SHA"], fingerprint]))
+                output.write(encode([observed, rows, revision, staged_digest(observed, revision, payload)]))
     elif command == "publish":
         path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
         with path.open("rb") as input_file:
@@ -320,7 +331,7 @@ def main(command):
         )
         if revision != os.environ["GITHUB_SHA"] or os.environ["GITHUB_REF"] != "refs/heads/main":
             raise ValueError("Unexpected source revision or branch")
-        if fingerprint != digest(pack(rows)):
+        if fingerprint != staged_digest(observed, revision, pack(rows)):
             raise ValueError("Staged public CDC snapshot does not match its validation digest")
         publish(rows, observed, revision)
     else:

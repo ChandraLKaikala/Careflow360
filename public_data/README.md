@@ -19,7 +19,7 @@ Run `python3 -B public_data/refresh.py fetch` to exercise public-source acquisit
 
 ## Refresh and recovery
 
-The [public refresh](../.github/workflows/public-source-ingestion.yml) runs Fridays at 21:37 UTC and supports a manual dispatch on a validated main commit. GitHub fetches an allowlisted public endpoint without Databricks credentials. The protected publish step binds the validated records as SQL parameters on the existing Free Edition serverless warehouse. This avoids reliance on outbound internet access from Databricks. Refreshes depend on upstream availability, Actions scheduling and compute quotas.
+The [public refresh](../.github/workflows/public-source-ingestion.yml) runs Fridays at 21:37 UTC and supports a manual dispatch on a validated main commit. GitHub fetches an allowlisted public endpoint without Databricks credentials. The staged receipt binds its contents to the protected revision and the UTC observation timestamp. The protected publish step binds the validated records as SQL parameters on the existing Free Edition serverless warehouse. This avoids reliance on outbound internet access from Databricks. Refreshes depend on upstream availability, Actions scheduling and compute quotas.
 
 A successful refresh adds one content-identified window to the managed Delta table `workspace.careflow360_public.snapshots` if the content differs from the current window. The three views in that schema expose only the latest accepted window. Bronze expands the records, Silver applies types and Gold supplies the [dashboard draft](hospital_capacity.lvdash.json). Open it in the synchronized Databricks Git folder and select the existing serverless warehouse. The draft stays private to existing authorized viewers.
 

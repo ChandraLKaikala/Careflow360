@@ -184,3 +184,32 @@ class PublicWindowTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "public endpoint"):
                 runner.fetch("https://data.cdc.gov/resource/unreviewed.json")
             send.assert_not_called()
+
+    def test_snapshot_stage_requires_protected_ref_before_fetching(self):
+        with TemporaryDirectory() as scratch, patch.dict(os.environ, {
+                "RUNNER_TEMP": scratch, "GITHUB_SHA": SHA, "GITHUB_REF": "refs/heads/other",
+        }), patch.object(runner.source, "feed") as fetch:
+            with self.assertRaisesRegex(ValueError, "source revision or branch"):
+                runner.main("fetch")
+            fetch.assert_not_called()
+
+    def test_staged_timestamp_is_covered_by_the_digest(self):
+        with TemporaryDirectory() as scratch, patch.dict(os.environ, {
+                "RUNNER_TEMP": scratch, "GITHUB_SHA": SHA, "GITHUB_REF": "refs/heads/main",
+        }), patch.object(runner.source, "feed", return_value=ROWS), patch.object(runner, "publish") as publish:
+            runner.main("fetch")
+            path = Path(scratch) / "public-window.json"
+            envelope = json.loads(path.read_text())
+            envelope[0] = "2026-12-25T00:00:00+00:00"
+            path.write_text(json.dumps(envelope))
+            with self.assertRaisesRegex(ValueError, "validation digest"):
+                runner.main("publish")
+            publish.assert_not_called()
+
+    def test_new_snapshot_cannot_claim_an_unrelated_revision(self):
+        now = datetime.now(timezone.utc).isoformat()
+        snapshot = runner.digest(runner.pack(ROWS))
+        receipt = [[snapshot, snapshot, "b" * 40, now, runner.source.SOURCE_NAME, runner.source.SOURCE_URL]]
+        with patch.object(runner, "install"), patch.object(runner, "statement", side_effect=[OK, [], OK, receipt]):
+            with self.assertRaisesRegex(ValueError, "origin revision"):
+                runner.publish(ROWS, now, SHA)
