@@ -79,7 +79,8 @@
             "multilineTextboxSpec": {
               "lines": [
                 "## Hospital capacity and respiratory admissions\n",
-                "The latest published CDC NHSN week includes inpatient and ICU occupancy measured on Wednesday and respiratory admissions for the full Sunday–Saturday week. The charts use the CDC national row. States and territories have their own reporting coverage and overlap the national row.\n\n",
+                "The latest published CDC NHSN week includes inpatient and ICU occupancy measured on Wednesday and respiratory admissions for the full Sunday–Saturday week. The charts use the CDC national row. States and territories have their own reporting coverage and overlap the national row.\n",
+                "\n",
                 "Blank values indicate unavailable metrics or comparisons. Week-over-week changes require matching positive reporting counts and percentages for the measure. Bed count and occupancy columns have separate reporting percentages. CDC can revise prior weeks. [CDC data and definitions](https://data.cdc.gov/Public-Health-Surveillance/Weekly-Hospital-Respiratory-Data-HRD-Metrics-by-Ju/ua7e-t2fy/about_data)"
               ]
             }
