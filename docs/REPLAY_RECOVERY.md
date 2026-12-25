@@ -286,3 +286,5 @@ The shared freshness query requires the singleton Retail receipt to identify one
 Hospital-flow diagnostics require a single admission source row for department attribution and reconcile published stay hours to the actual admission/discharge timestamps. Encounter keys with noncanonical padding are excluded.
 
 Landing preflight rejects malformed resource IDs and reset flags before creating objects. The replay reader rejects nonfinite manifest numbers and a generation timestamp beyond the same clock tolerance used in validation.
+
+A VACUUM readback also requires whole-hour ages that agree with the warehouse completion timestamps and canonical physical Delta UUIDs. The flow summary reports open encounters separately from invalid discharge evidence.

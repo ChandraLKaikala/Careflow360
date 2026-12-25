@@ -67,8 +67,8 @@ class HospitalFlowBoundaries(unittest.TestCase):
             query = query.replace("timestampdiff(MINUTE, ", "minutes(")
             result = db.execute(query).fetchall()
         self.assertEqual(result, [
-            (None, 2, 0, None, None, 0, None),
-            ("ED", 4, 2, 1.0, 1.0, 1, 12.0),
+            (None, 2, 0, None, None, 0, None, 1, 1),
+            ("ED", 4, 2, 1.0, 1.0, 1, 12.0, 1, 1),
         ])
 
     def test_admission_grain_and_duration_consistency_are_required(self):
@@ -97,4 +97,4 @@ class HospitalFlowBoundaries(unittest.TestCase):
                   (' p','padded','A01_ADMIT','2026-12-09 10:00','ED');
             """)
             result = db.execute(query).fetchall()
-        self.assertEqual(result, [(None,1,1,2.0,2.0,0,None),("ED",2,1,2.0,2.0,0,None)])
+        self.assertEqual(result, [(None,1,1,2.0,2.0,0,None,0,0),("ED",2,1,2.0,2.0,0,None,0,1)])

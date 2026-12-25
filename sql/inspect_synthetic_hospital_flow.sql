@@ -22,7 +22,7 @@ WITH recent_encounters AS (
    AND a.event_type = 'A01_ADMIT' AND a.event_ts = j.admitted_at
   GROUP BY j.patient_id, j.encounter_id
 ), outcomes AS (
-  SELECT j.patient_id, j.encounter_id, j.admitted_at, j.completed_stay_hours,
+  SELECT j.patient_id, j.encounter_id, j.admitted_at, j.discharged_at, j.completed_stay_hours,
          a.admission_department, min(t.event_ts) AS first_triage_at
   FROM recent_encounters j
   JOIN admission_departments a
@@ -31,7 +31,7 @@ WITH recent_encounters AS (
     ON t.patient_id = j.patient_id AND t.encounter_id = j.encounter_id
    AND t.event_ts BETWEEN j.admitted_at AND coalesce(j.discharged_at, current_timestamp())
    AND t.event_ts <= current_timestamp()
-  GROUP BY j.patient_id, j.encounter_id, j.admitted_at, j.completed_stay_hours,
+  GROUP BY j.patient_id, j.encounter_id, j.admitted_at, j.discharged_at, j.completed_stay_hours,
            a.admission_department
 )
 SELECT admission_department,
@@ -40,5 +40,7 @@ SELECT admission_department,
        approx_percentile(completed_stay_hours, 0.5) AS median_completed_stay_hours,
        approx_percentile(completed_stay_hours, 0.9) AS p90_completed_stay_hours,
        count(first_triage_at) AS measured_admit_to_triage,
-       approx_percentile(timestampdiff(MINUTE, admitted_at, first_triage_at), 0.5) AS median_admit_to_triage_minutes
+       approx_percentile(timestampdiff(MINUTE, admitted_at, first_triage_at), 0.5) AS median_admit_to_triage_minutes,
+       SUM(CASE WHEN discharged_at IS NULL THEN 1 ELSE 0 END) AS open_encounters,
+       SUM(CASE WHEN discharged_at IS NOT NULL AND completed_stay_hours IS NULL THEN 1 ELSE 0 END) AS invalid_discharge_encounters
 FROM outcomes GROUP BY admission_department ORDER BY admission_department;

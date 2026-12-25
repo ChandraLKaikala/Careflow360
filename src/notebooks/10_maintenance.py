@@ -150,8 +150,10 @@ def permits_vacuum(progress):
             or (progress["latest_error"] is not None
                 and progress["latest_error"] >= progress["prior_success"])):
         return False
-    gap = progress["latest_success"] - progress["prior_success"]
-    return 0 < gap.total_seconds() < 168 * 3600
+    return all(
+        progress[age] == (progress["observed_at"] - progress[timestamp]).total_seconds() // 3600
+        for age, timestamp in (("latest_age_hours", "latest_success"), ("prior_age_hours", "prior_success"))
+    )
 
 
 def input_backlog():
@@ -208,9 +210,10 @@ def delta_detail(table_fqn):
     if row is None or row["format"] != "delta" or type(row["numFiles"]) is not int or row["numFiles"] < 0:
         raise RuntimeError(f"Maintenance requires Delta file metadata for {table_fqn}")
     try:
-        table_id = UUID(row["id"])
-        if not table_id.int:
-            raise ValueError("zero UUID")
+        raw_id = row["id"]
+        table_id = UUID(raw_id)
+        if not table_id.int or raw_id != str(table_id):
+            raise ValueError("noncanonical UUID")
     except (TypeError, ValueError, AttributeError, KeyError) as error:
         raise RuntimeError(f"Maintenance requires a physical Delta ID for {table_fqn}") from error
     return table_id, row["numFiles"]

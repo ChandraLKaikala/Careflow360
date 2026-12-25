@@ -174,6 +174,22 @@ class MaintenanceExecutionTests(unittest.TestCase):
         self.assertFalse(any("event_log(" in stmt or "cloud_files_state(" in stmt or
                              stmt.startswith(("OPTIMIZE", "VACUUM")) for stmt in statements))
 
+    def test_vacuum_cannot_ignore_invalid_checkpoint_metadata(self):
+        now = datetime(2026, 12, 18, 2, tzinfo=timezone.utc)
+        baseline = {"state":"COMPLETED","update_id":"refresh-A","prior_update_id":"refresh-Z",
+                    "observed_at":now,"latest_success":now-timedelta(hours=2),
+                    "prior_success":now-timedelta(hours=4),"latest_age_hours":2,
+                    "prior_age_hours":4,"completed_flows":1,"latest_error":None}
+        for override in ({"latest_age_hours":1}, {"prior_age_hours":7}):
+            with self.subTest(override=override):
+                statements = self.run_maintenance({**baseline, **override}, 32)
+                self.assertFalse(any(item.startswith("VACUUM") for item in statements))
+
+    def test_noncanonical_physical_delta_identity_stops_before_writes(self):
+        metadata = {"format":"delta","numFiles":32,"id":"00000000000000000000000000000001"}
+        with self.assertRaisesRegex(RuntimeError, "physical Delta ID"):
+            self.run_maintenance(None, 32, consumers=False, detail_rows=[metadata, metadata])
+
     def test_only_executor_telemetry_can_follow_completion_without_masking_it(self):
         # Exercise the actual flow-ranking CTEs with offline equivalents for
         # Spark's JSON accessor, RLIKE operator, struct fields and clock.
@@ -382,7 +398,7 @@ class MaintenanceExecutionTests(unittest.TestCase):
     def test_vacuum_uses_health_and_optimize_uses_file_threshold(self):
         now = datetime.now(timezone.utc)
         healthy = {
-            "state": "COMPLETED", "update_id": "refresh-A", "latest_age_hours": 2, "prior_age_hours": 26, "observed_at": now, "latest_success": now,
+            "state": "COMPLETED", "update_id": "refresh-A", "latest_age_hours": 0, "prior_age_hours": 24, "observed_at": now, "latest_success": now,
             "prior_success": now - timedelta(days=1), "prior_update_id": "refresh-Z",
             "completed_flows": 1, "latest_error": None,
         }
