@@ -287,8 +287,15 @@ def staged_digest(observed, revision, payload):
     return digest(encode([observed, revision, payload]))
 
 
+def utc_timestamp(value):
+    if not isinstance(value, str) or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|\+00:00)", value):
+        raise ValueError("Invalid UTC fetch timestamp")
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
 def publish(rows, observed, revision):
-    instant = datetime.fromisoformat(observed)
+    instant = utc_timestamp(observed)
     now = datetime.now(timezone.utc)
     if instant.utcoffset() != timedelta(0) or not now - timedelta(minutes=30) <= instant <= now:
         raise ValueError("Stale or invalid fetch timestamp")
@@ -315,7 +322,7 @@ def publish(rows, observed, revision):
             or receipt[0][4:] != [source.SOURCE_NAME, source.SOURCE_URL, "1"]):
         raise ValueError("Current snapshot readback did not match the validated window")
     try:
-        recorded_at = datetime.fromisoformat(receipt[0][3])
+        recorded_at = utc_timestamp(receipt[0][3])
     except (TypeError, ValueError) as exc:
         raise ValueError("Current snapshot readback has an invalid origin timestamp") from exc
     if recorded_at.utcoffset() != timedelta(0) or recorded_at > instant:
@@ -349,6 +356,7 @@ def main(command):
         now = datetime.now(timezone.utc)
         rows = source.feed(fetch, now.date())
         source.verify_window(rows, now.date())
+        source.verify_observations(rows)
         payload = pack(rows)
         print(source.SOURCE_NAME, len(rows), "validated records", digest(payload))
         if stage_dir:
@@ -371,10 +379,11 @@ def main(command):
             raise ValueError("Unexpected source revision or branch")
         if fingerprint != staged_digest(observed, revision, pack(rows)):
             raise ValueError("Staged public CDC snapshot does not match its validation digest")
-        observed_at = datetime.fromisoformat(observed)
+        observed_at = utc_timestamp(observed)
         if observed_at.utcoffset() != timedelta(0):
             raise ValueError("Invalid staged CDC observation timestamp")
         source.verify_window(rows, observed_at.date())
+        source.verify_observations(rows)
         verify_fetch(staged, "CDC_SNAPSHOT_DIGEST")
         publish(rows, observed, revision)
     else:

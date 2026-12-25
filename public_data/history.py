@@ -48,6 +48,8 @@ WHERE report_vintage = 'revised' AND jurisdiction = 'USA'
 def _source_version(read, dataset_id):
     metadata = read(f"https://{HOST}/api/views/{dataset_id}.json")
     revision = metadata.get("rowsUpdatedAt") if isinstance(metadata, dict) else None
+    if isinstance(metadata, dict) and metadata.get("id") != dataset_id:
+        raise ValueError("Unexpected CDC NHSN history metadata identity")
     if type(revision) is not int or revision < 1:
         raise ValueError(f"CDC NHSN dataset {dataset_id} did not provide its update time")
     return revision

@@ -36,7 +36,7 @@ class FakeCDC:
         if address.path.startswith("/api/views/"):
             calls = self.metadata_calls.get(dataset_id, 0) + 1
             self.metadata_calls[dataset_id] = calls
-            return {"rowsUpdatedAt": calls if self.changed else 100}
+            return {"id": dataset_id, "rowsUpdatedAt": calls if self.changed else 100}
         query = parse_qs(address.query)
         start, stop = re.findall(r"'[0-9]{4}-[0-9]{2}-[0-9]{2}T00:00:00\.000'", query["$where"][0])
         rows = [row for row in self.rows[dataset_id] if start[1:-1] <= row["weekendingdate"] < stop[1:-1]]
@@ -162,7 +162,7 @@ class CarePublicHistoryTests(unittest.TestCase):
         def read(url):
             response = fake(url)
             if "/api/views/ua7e-t2fy.json" in url and fake.metadata_calls["ua7e-t2fy"] == 3:
-                return {"rowsUpdatedAt": 101}
+                return {"id": "ua7e-t2fy", "rowsUpdatedAt": 101}
             return response
 
         with self.assertRaisesRegex(ValueError, "changed before publication"):

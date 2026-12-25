@@ -144,13 +144,22 @@ def build_queries(
             LIMIT {row_limit}
         """,
         alerts=f"""
-            SELECT DATE_TRUNC('HOUR', event_ts) AS event_hour,
-                   source, COUNT(*) AS alert_records,
+            WITH keyed AS (
+                SELECT event_ts, source, fall_detected, operational_alert_flag,
+                       patient_id, encounter_id,
+                       COUNT(*) OVER (PARTITION BY TRIM(patient_id)) AS copies
+                FROM {settings.alerts_table}
+                WHERE event_ts >= CURRENT_TIMESTAMP() - INTERVAL {lookback_days} DAYS
+                  AND event_ts <= CURRENT_TIMESTAMP()
+            )
+            SELECT DATE_TRUNC('HOUR', event_ts) AS event_hour, source,
+                   CASE WHEN MIN(CASE WHEN copies = 1 AND operational_alert_flag = TRUE
+                                   AND patient_id = TRIM(patient_id) AND patient_id <> ''
+                                   AND encounter_id = TRIM(encounter_id) AND encounter_id <> ''
+                                   THEN 1 ELSE 0 END) = 1 THEN COUNT(*) END AS alert_records,
                    CASE WHEN COUNT(fall_detected) = COUNT(*)
                         THEN SUM(CASE WHEN fall_detected THEN 1 ELSE 0 END) END AS fall_records
-            FROM {settings.alerts_table}
-            WHERE event_ts >= CURRENT_TIMESTAMP() - INTERVAL {lookback_days} DAYS
-              AND event_ts <= CURRENT_TIMESTAMP()
+            FROM keyed
             GROUP BY DATE_TRUNC('HOUR', event_ts), source
             ORDER BY event_hour DESC, source ASC
             LIMIT {row_limit}

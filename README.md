@@ -1,6 +1,6 @@
 # CareFlow360 — Hospital capacity and operations analytics
 
-**Public hospital reporting** analyzes observed CDC NHSN weekly bed capacity, occupancy and respiratory admissions by jurisdiction. The historical series begins November 9, 2024 and preserves both revised figures and figures as initially released. The current window requires complete weekly geography coverage through the latest available Saturday. Historical refreshes stop if previously ingested keys disappear. [Public-data guide](public_data/README.md) · [Historical data guide](public_data/HISTORY.md)
+**Public hospital reporting** analyzes observed CDC NHSN weekly bed capacity, occupancy and respiratory admissions by jurisdiction. The historical series begins November 9, 2024 and preserves both revised figures and figures as initially released. The current window requires complete weekly geography coverage through the latest available Saturday. Its publisher validates the staged metric types and leaves out-of-range occupancy and coverage unavailable before computing weekly changes. Historical refreshes stop if previously ingested keys disappear. [Public-data guide](public_data/README.md) · [Historical data guide](public_data/HISTORY.md)
 
 - Revised CDC NHSN series with subsequent corrections and backfill. [Dataset ua7e-t2fy](https://data.cdc.gov/d/ua7e-t2fy) · [JSON API](https://data.cdc.gov/resource/ua7e-t2fy.json)
 - Historical CDC NHSN series as first published for each week. [Dataset rhwp-grxi](https://data.cdc.gov/d/rhwp-grxi) · [JSON API](https://data.cdc.gov/resource/rhwp-grxi.json)
@@ -99,7 +99,7 @@ The [Genie configuration](extensions/genie/careflow_space.json) references seven
 
 Earlier documentation records a dashboard published with embedded credentials. Its current credentials, sharing scope and effective dataset permissions could not be inspected during this audit. Review those read-only before considering publication; no live access settings were changed.
 
-The optional [Flask app](extensions/app/README.md) provides aggregate SQL queries with validated resource bindings, a two-minute cache and seven-day/100-group query bounds. The department chart requires unique admitted patients and agreement with the active, ED and ICU KPI counts. The App withholds the snapshot and census if alert patients or the combined ED and ICU count exceed active admissions. Its service-principal access and deployment are separate from the core bundle. Never supply real patient information.
+The optional [Flask app](extensions/app/README.md) provides aggregate SQL queries with validated resource bindings, a two-minute cache and seven-day/100-group query bounds. Live alert totals require one current alert per patient in the requested window. Invalid chart data is retried independently on the next visit. The department chart requires unique admitted patients and agreement with the active, ED and ICU KPI counts. The App withholds the snapshot and census if alert patients or the combined ED and ICU count exceed active admissions. Its service-principal access and deployment are separate from the core bundle. Never supply real patient information.
 
 ## Optional AI and policy scope
 

@@ -17,7 +17,8 @@ OK = [["2", "2", "2", "true"]]
 def window(fetch, today):
     first = today - timedelta(weeks=8)
     saturday = first + timedelta(days=(5 - first.weekday()) % 7)
-    return [{"week_ending": str(saturday), "jurisdiction": state, "code": "a"}
+    return [{**dict.fromkeys(runner.source._FIELDS), "week_ending": str(saturday), "jurisdiction": state,
+             "icu_beds": 5, "icu_reporting_pct": 95.0}
             for state in runner.source._JURISDICTIONS]
 
 
@@ -102,7 +103,7 @@ class PublicWindowTests(unittest.TestCase):
             runner.main("publish")
             publish.assert_called_once()
             publish.reset_mock()
-            path.write_text(content.replace('"code":"a"', '"code":"different"'))
+            path.write_text(content.replace('"icu_beds":5', '"icu_beds":6'))
             with self.assertRaisesRegex(ValueError, "validation digest"):
                 runner.main("publish")
             path.write_text(" " * (2 * runner.MAX_SIZE + 201))

@@ -55,7 +55,8 @@ def bounded_result(cursor, limit):
     if not columns or any(not isinstance(c, str) or not c.strip() for c in columns) or len(columns) != len({c.casefold() for c in columns}):
         raise RuntimeError("Unexpected dashboard result schema")
     rows = cursor.fetchmany(limit + 1)
-    if len(rows) > limit or any(len(row) != len(columns) for row in rows):
+    if len(rows) > limit or any(
+            not isinstance(row, (tuple, list)) or len(row) != len(columns) for row in rows):
         raise RuntimeError("Dashboard result exceeded its bound or has an invalid row")
     # Preserve connector integers before nullable columns can force float inference.
     return pd.DataFrame([tuple(row) for row in rows], columns=columns, dtype=object)
@@ -107,6 +108,13 @@ def load_section(name: str, statement: str) -> pd.DataFrame | None:
         return None
 
 
+def evict(*statements):
+    """Retry invalid evidence on the next request, retaining independent sections."""
+    with cache_lock:
+        for statement in statements:
+            cache.pop(query.cache_key(statement, hostname, settings.warehouse_id), None)
+
+
 def patient_count(value: object) -> int | None:
     """Keep missing/invalid counts distinct from a genuine observed zero."""
     if pd.api.types.is_bool(value):
@@ -114,6 +122,9 @@ def patient_count(value: object) -> int | None:
     if isinstance(value, str):
         if re.fullmatch(r"[0-9]{1,19}", value) is None:
             return None
+    elif pd.api.types.is_float(value) and abs(value) >= 2**53:
+        # A floating result may have silently rounded an adjacent integer.
+        return None
     elif not isinstance(value, Number):
         return None
     try:
@@ -187,8 +198,9 @@ def verified_snapshot(data, now):
 
 def verified_census(data, latest):
     """Reject ambiguous patient counts and mismatched cached aggregates."""
-    if latest is None or data["department"].duplicated().any() or not data["department"].map(
-            lambda value: isinstance(value, str) and bool(value) and value == value.strip()).all():
+    if (latest is None or not data["department"].map(
+            lambda value: isinstance(value, str) and value.isprintable() and bool(value)
+            and value == value.strip()).all() or data["department"].duplicated().any()):
         return None
     data = data.copy()
     data["patients"] = valid_chart_counts(data["patients"])
@@ -205,8 +217,12 @@ def verified_census(data, latest):
 
 def hourly_chart_groups(data, group, count):
     keys = ["event_hour", group]
-    if (data[[*keys, count]].isna().any().any() or data.duplicated(keys).any()
-            or not data[group].map(lambda value: isinstance(value, str) and bool(value) and value == value.strip()).all()):
+    if (data[[*keys, count]].isna().any().any()
+            or not data[group].map(lambda value: isinstance(value, str) and value.isprintable()
+                                   and bool(value) and value == value.strip()).all()
+            or data.duplicated(keys).any()
+            or (group == "event_type" and not data[group].isin(
+                ("A01_ADMIT", "A02_TRANSFER", "A03_DISCHARGE")).all())):
         return None
     return data.pivot(index="event_hour", columns=group, values=count).sort_index()
 
@@ -219,6 +235,7 @@ def activity(name, statement, group, count, now, subset=None):
         return []
     result = verified_hourly_data(frame, group, count, now, subset_count=subset)
     if result is None:
+        evict(statement)
         g.warnings.append(f"{name} contains invalid or duplicate groups.")
         return None
     data, chart = result
@@ -271,12 +288,13 @@ def dashboard():
         try:
             latest, snapshot = verified_snapshot(kpi, now)
         except ValueError as error:
+            evict(queries.kpi)
             g.warnings.append(str(error))
         else:
             metrics = [(label, count_label(latest.get(key))) for key, label in (
                 ("active_patients", "Active patients"), ("ed_patients", "ED patients"),
                 ("icu_patients", "ICU patients"), ("operational_alert_patients", "Operational alert patients"))]
-            if now - snapshot > pd.Timedelta(hours=30):
+            if snapshot < now - pd.Timedelta(hours=30):
                 g.warnings.append("KPI snapshot is over 30 hours old. Values may be stale.")
     elif kpi is not None:
         g.warnings.append("No operational snapshot available.")
@@ -284,6 +302,8 @@ def dashboard():
     if census is not None:
         census = verified_census(census, latest)
         if census is None:
+            if latest is not None:
+                evict(queries.kpi, queries.census)
             g.warnings.append("Department census is ambiguous or does not match the KPI snapshot.")
     alerts = activity("Alert activity", queries.alerts, "source", "alert_records", now, "fall_records")
     flow = activity("ADT patient flow", queries.flow, "event_type", "events", now)

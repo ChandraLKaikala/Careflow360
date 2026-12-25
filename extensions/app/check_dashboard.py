@@ -42,7 +42,7 @@ class DashboardTest(unittest.TestCase):
             self.queries.census: ("department patients", [("Emergency", 2), ("ICU", 3)]),
             self.queries.alerts: ("event_hour source alert_records fall_records",
                                   [(self.now, "sample", 2, 0)]),
-            self.queries.flow: ("event_hour event_type events", [(self.now, "sample", 1)]),
+            self.queries.flow: ("event_hour event_type events", [(self.now, "A01_ADMIT", 1)]),
         }
 
         def execute(statement):
@@ -71,6 +71,57 @@ class DashboardTest(unittest.TestCase):
         self.metrics = re.findall(r"<b>(.*?)</b>", self.html)
         self.tables = self.html.count("<table>")
         return re.findall(r'<p role="alert">(.*?)</p>', self.html)
+
+    def test_malformed_group_does_not_crash_healthy_sections(self):
+        for label in (["unhashable"], "hidden\x00group", "hidden\u202egroup"):
+            with self.subTest(label=label):
+                self.rows[self.queries.alerts][1][0] = (self.now, label, 2, 0)
+                self.assertTrue(self.render(refresh=True, charts=2))
+                self.assertEqual(self.tables, 1)
+
+    def test_department_labels_must_be_printable(self):
+        self.rows[self.queries.census][1][0] = ("Ward\nA", 2)
+        self.rows[self.queries.kpi][1][0] = (5, 0, 3, 0, self.now)
+        self.assertTrue(self.render(charts=2))
+
+    def test_invalid_activity_is_retried_without_refetching_healthy_sections(self):
+        rows = self.rows[self.queries.alerts][1]
+        rows[0] = (self.now, "sample", 2, 3)
+        self.assertTrue(self.render(charts=2))
+        rows[0] = (self.now, "sample", 2, 1)
+        self.assertEqual(self.render(reads=1), [])
+
+    def test_conflicting_census_reloads_both_cached_sources(self):
+        rows = self.rows[self.queries.kpi][1]
+        rows[0] = (6, 2, 3, 0, self.now)
+        self.assertTrue(self.render(charts=2))
+        rows[0] = (5, 2, 3, 0, self.now)
+        self.assertEqual(self.render(reads=2), [])
+
+    def test_future_snapshot_is_not_reused_after_clock_catches_up(self):
+        rows = self.rows[self.queries.kpi][1]
+        rows[0] = (5, 2, 3, 0, self.now + pd.Timedelta(hours=2))
+        self.assertTrue(self.render(charts=2))
+        rows[0] = (5, 2, 3, 0, self.now)
+        self.assertEqual(self.render(reads=1), [])
+
+    def test_very_old_snapshot_does_not_overflow_age_calculation(self):
+        self.rows[self.queries.kpi][1][0] = (5, 2, 3, 0, "1700-01-01T00:00:00Z")
+        self.assertIn("30 hours", self.render()[0])
+
+    def test_string_rows_are_not_aggregate_tuples(self):
+        cursor = Mock(description=[("department",), ("patients",)])
+        cursor.fetchmany.return_value = ["A1"]
+        with self.assertRaises(RuntimeError):
+            self.module.bounded_result(cursor, 2)
+
+    def test_invalid_adt_types_do_not_become_plotted_series(self):
+        self.rows[self.queries.flow][1][0] = (self.now, "INVALID", 2)
+        self.assertTrue(self.render(charts=2))
+
+    def test_count_precision_does_not_exceed_exact_float_range(self):
+        self.assertIsNone(self.module.patient_count(float(2**53 + 1)))
+        self.assertEqual(self.module.patient_count(2**53 + 1), 2**53 + 1)
 
     def test_probes_and_startup_do_not_call_auth_or_sql(self):
         self.assertEqual(self.client.head("/").status_code, 200)

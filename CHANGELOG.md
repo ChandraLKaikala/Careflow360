@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Check live alert patient identities and flags before grouping. Isolate malformed dashboard records, retry invalid cached sections and avoid stale snapshot age overflow.
+- Check current CDC occupancy before rounding. Verify staged fields, numeric types, UTC receipts and historical metadata identities before accepting refresh evidence.
+
 - Bound schedule history to eight UTC days, reject invalid run evidence and suppress ambiguous latest-run identities.
 - Require a READY alias readback, a numeric registered version and valid probability evidence for triage promotion. Refresh the notebook source digest.
 - Check benchmark source identity, isolated replay inventory and experiment paths. Use signed arithmetic for ordinal changes.
