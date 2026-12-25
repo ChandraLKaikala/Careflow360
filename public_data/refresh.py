@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 import os
+import stat
 import re
 import sys
 import time
@@ -78,10 +79,28 @@ def finite_float(value):
     return parsed
 
 
+def open_staged(path):
+    """Only consume ordinary runner files. Avoid following links or waiting on pipes."""
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Expected a regular public staging file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    handle = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            raise ValueError("Expected a regular public staging file")
+        return os.fdopen(handle, "rb")
+    except BaseException:
+        os.close(handle)
+        raise
+
+
 def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS, parse_float=finite_float):
     with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
         data = response.read(limit + 1)
-        if response.status != 200 or len(data) > limit:
+        lengths = response.headers.get_all("Content-Length", [])
+        if (response.status != 200 or len(data) > limit
+                or lengths and (len(lengths) != 1 or not re.fullmatch(r"[0-9]+", lengths[0])
+                                or int(lengths[0]) != len(data))):
             raise ValueError("Unexpected response status or size")
         return json.loads(data, object_pairs_hook=unique_fields, parse_constant=invalid_constant, parse_float=parse_float)
 
@@ -188,6 +207,10 @@ def statement(sql, params=None):
                 raise RuntimeError("Warehouse polling returned a different statement identity")
         state = result["status"]["state"]
         terminal = state in {"SUCCEEDED", "FAILED", "CANCELED", "CLOSED"}
+        if terminal and time.monotonic() >= deadline:
+            raise RuntimeError("Warehouse response exceeded the polling budget. Check query history.")
+        if state == "SUCCEEDED" and result["status"].get("error") is not None:
+            raise RuntimeError("Warehouse statement returned contradictory status evidence.")
         if not terminal:
             raise RuntimeError(
                 f"Warehouse statement {sid} did not finish. Verify its final state before retrying."
@@ -368,7 +391,7 @@ def main(command):
             record_fetch(staged)
     elif command == "publish":
         path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
-        with path.open("rb") as input_file:
+        with open_staged(path) as input_file:
             staged = input_file.read(2 * MAX_SIZE + 201)
         if len(staged) > 2 * MAX_SIZE + 200:
             raise ValueError("Oversized staged public CDC snapshot")

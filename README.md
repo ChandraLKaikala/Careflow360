@@ -136,3 +136,5 @@ This is a synthetic portfolio/demo project. See [LICENSE](LICENSE). Public third
 See [isolated acceptance readback](docs/DATABRICKS_WORKSPACE_SYNC.md#isolated-acceptance-readback) for query limits and when to regenerate migration evidence.
 
 Release checks reject ambiguous resource IDs and partial API responses. See [workspace verification](docs/DATABRICKS_WORKSPACE_SYNC.md).
+
+Weekly CDC history uses verified upload snapshots. See the [history recovery guidance](public_data/HISTORY.md).

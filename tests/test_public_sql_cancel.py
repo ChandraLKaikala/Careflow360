@@ -143,6 +143,7 @@ class PublicSqlEvidenceTests(unittest.TestCase):
         with patch.object(refresh, "build_opener") as factory:
             response = factory.return_value.open.return_value.__enter__.return_value
             response.status = 200
+            response.headers.get_all.return_value = []
             response.read.return_value = b'{"rows":1e400}'
             with self.assertRaisesRegex(ValueError, "Non-finite"):
                 refresh.request_json(object(), 1024)

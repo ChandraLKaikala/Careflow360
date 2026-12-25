@@ -30,3 +30,5 @@ Before the Delta MERGE, the warehouse independently verifies each staged row’s
 ### Scheduled publication integrity
 
 GitHub Actions records the snapshot envelope and history manifest SHA-256 digests as separate fetch-step outputs. The publication step verifies each successful fetch independently before writing to Databricks. A missing or changed digest blocks that input even when a replacement file contains its own matching checksum. Rerun the full workflow from reviewed main to regenerate the inputs. Local runs outside Actions retain the file and data checks without the independent step outputs.
+
+Weekly history uploads send a temporary snapshot of the exact Parquet bytes checked against the fetch receipt. Keep enough runner scratch space for one extra staged file. A late SQL response requires a query-history check before retry.
