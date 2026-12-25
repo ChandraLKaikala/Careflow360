@@ -93,38 +93,32 @@
               }
             ],
             "spec": {
-              "version": 1,
+              "version": 2,
               "widgetType": "table",
               "encodings": {
                 "columns": [
                   {
                     "fieldName": "project",
-                    "displayName": "Project",
-                    "type": "string"
+                    "displayName": "Project"
                   },
                   {
                     "fieldName": "usage_records",
-                    "displayName": "Usage records",
-                    "type": "integer"
+                    "displayName": "Usage records"
                   },
                   {
                     "fieldName": "attributed_runs",
-                    "displayName": "Runs with DBU records",
-                    "type": "integer"
+                    "displayName": "Runs with DBU records"
                   },
                   {
                     "fieldName": "net_dbus",
-                    "displayName": "Net DBUs",
-                    "type": "float"
+                    "displayName": "Net DBUs"
                   },
                   {
                     "fieldName": "latest_usage_date",
-                    "displayName": "Latest usage date",
-                    "type": "string"
+                    "displayName": "Latest usage date"
                   }
                 ]
-              },
-              "invisibleColumns": []
+              }
             }
           },
           "position": {
