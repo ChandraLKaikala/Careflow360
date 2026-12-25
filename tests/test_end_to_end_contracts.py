@@ -202,6 +202,16 @@ class GeneratorOutputTests(unittest.TestCase):
             "seconds_between_batches": "0", "run_id": run_id,
         }
 
+    def test_malformed_resource_identifiers_and_reset_flag_fail_before_changes(self):
+        for fields in ({"volume":"landing-padded"}, {"schema":"9careflow"}, {"catalog":"workspace\n"},
+                       {"reset_events":"maybe"}):
+            with self.subTest(fields=fields):
+                spark, fs = FakeSpark(), FakeFs()
+                with self.assertRaises(ValueError):
+                    execute_code(GENERATOR, spark, FakeDbutils({**self.settings("preflight"),**fields}, fs))
+                self.assertFalse(fs.files)
+                self.assertFalse(any("CREATE " in statement for statement in spark.statements))
+
     def test_generated_records_and_append(self):
         fs = FakeFs()
         for run_id in ("smoke01", "smoke02"):

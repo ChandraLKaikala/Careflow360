@@ -284,3 +284,5 @@ Selected-flow evidence ignores the known status-free Lakeflow executor telemetry
 The shared freshness query requires the singleton Retail receipt to identify one canonical publication and matching published and candidate versions. A recent timestamp with a mismatched or missing receipt does not certify a completed publication.
 
 Hospital-flow diagnostics require a single admission source row for department attribution and reconcile published stay hours to the actual admission/discharge timestamps. Encounter keys with noncanonical padding are excluded.
+
+Landing preflight rejects malformed resource IDs and reset flags before creating objects. The replay reader rejects nonfinite manifest numbers and a generation timestamp beyond the same clock tolerance used in validation.

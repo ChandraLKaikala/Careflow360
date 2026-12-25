@@ -3,7 +3,7 @@ import ast
 import json
 import math
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase
@@ -20,17 +20,18 @@ def load(path, names, scope):
 class ReplayEvidence(TestCase):
     def test_parser_rejects_duplicate_and_oversized_receipts(self):
         parse = load(GEN, {"parse_manifest_text"}, {"json": json})["parse_manifest_text"]
-        for value in ('{"a":1,"a":2}', '{"x":{"a":1,"a":2}}', " " * 65536):
+        for value in ('{"a":1,"a":2}', '{"x":{"a":1,"a":2}}', '{"delay": NaN}',
+                      '{"value": 1e99999}', " " * 65536):
             with self.assertRaises(ValueError):
                 parse(value)
 
     def test_manifest_metadata_fails_closed(self):
-        inventory = load(GEN, {"manifest_inventory"}, dict(math=math, re=re, datetime=datetime, timedelta=timedelta, STREAMS=STREAMS, run_id="test"))["manifest_inventory"]
+        inventory = load(GEN, {"manifest_inventory"}, dict(math=math, re=re, datetime=datetime, timedelta=timedelta, timezone=timezone, STREAMS=STREAMS, run_id="test"))["manifest_inventory"]
         valid = dict(format_version=1, num_batches=2, num_patients=50,
                      generated_at_utc="2026-12-10T00:00:00Z", seconds_between_batches=0,
                      batches={name: {"batch_test_0000.json": "a"*64, "batch_test_0001.json": "b"*64} for name in STREAMS})
         inventory(valid)
-        for key, value in (("format_version", True), ("generated_at_utc", "bad"), ("generated_at_utc", "2026-12-10T00:00:00"), ("seconds_between_batches", True), ("seconds_between_batches", float("nan"))):
+        for key, value in (("format_version", True), ("generated_at_utc", "bad"), ("generated_at_utc", "2099-01-01T00:00:00Z"), ("generated_at_utc", "2026-12-10T00:00:00"), ("seconds_between_batches", True), ("seconds_between_batches", float("nan"))):
             with self.assertRaises(ValueError):
                 inventory({**valid, key: value})
         with self.assertRaisesRegex(ValueError, "total waiting"):
