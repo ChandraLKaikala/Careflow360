@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Align the usage dashboard with native Git folder formatting. Reject partial timestamps, sub-microsecond event times and invalid acuity predictions before synthetic revision comparisons. Verify both Champion and version readiness before and after the benchmark.
+
 - Check public response lengths and polling deadlines, reject staged symlinks and upload only verified hospital history bytes.
 - Reject conflicting deployment bindings, incomplete API results, notification and execution policy changes, and impossible scheduled run durations.
 - Check live alert patient identities and flags before grouping. Isolate malformed dashboard records, retry invalid cached sections and avoid stale snapshot age overflow.

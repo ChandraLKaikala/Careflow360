@@ -1,5 +1,7 @@
 # Synthetic model and hospital operations
 
+The offline synthetic vital comparison checks every intake prediction before pairing, including rows with no later vital. It accepts classes 1 through 5 and timestamp strings with seconds, a UTC offset or Z, and at most six fractional digits. Before and after remote evaluation, the Champion alias and pinned registry version must agree on the READY model and source run.
+
 > **Evidence scope:** December 10–12 workspace runs, version numbers and earlier benchmark figures below are historical records preserved from the repository. They were not independently read from the workspace during the December 14 audit. The current local generated-data rerun and its exact environment are recorded in [VALIDATION_REPORT.md](../VALIDATION_REPORT.md); no live model or alias was changed.
 
 The manual CPU model comparison retains the patient/encounter keys in its capped local sample and rejects duplicate or invalid labeled encounters before splitting or fitting. Stable hash ties use both keys. This experiment still does not register or promote models.

@@ -1,5 +1,7 @@
 # Project Run Consumption
 
+Keep each physical text line in a single JSON array entry and serialize the page layout before its type and layout version. This preserves the Databricks Git folder round trip without changing the SQL.
+
 [Project Run Consumption](../dashboards/project_run_consumption.lvdash.json)
 is a shared, read-only AI/BI dashboard definition for the three existing
 CareFlow360, DrugSafety360, and Retail AI Databricks jobs. It reports net DBUs,

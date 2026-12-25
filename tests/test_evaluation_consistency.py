@@ -148,3 +148,23 @@ class BenchmarkEvidence(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "inventory"):
             exercise({"register_verified_candidate": register}, client, "m",
                      Mock(side_effect=["weak", "strong"]), NS(classes_=[1]), None, [[0]], [1], "key")
+
+
+class BenchmarkChampion(unittest.TestCase):
+    def test_alias_and_pinned_version_must_agree_and_be_ready(self):
+        check = nodes_from_source(BENCHMARK, {"read_champion_identity"})["read_champion_identity"]
+        client = Mock()
+        ready = dict(name="catalog.schema.model", version="12", status="READY", run_id="train")
+        for method in (client.get_model_version_by_alias, client.get_model_version):
+            for field, bad in (("version", "13"), ("status", "PENDING_REGISTRATION"),
+                               ("name", "unrelated"), ("run_id", " "), ("run_id", "other")):
+                client.get_model_version_by_alias.return_value = NS(**ready)
+                client.get_model_version.return_value = NS(**ready)
+                method.return_value = NS(**{**ready, field: bad})
+                with self.subTest(field=field, bad=bad), self.assertRaises(RuntimeError):
+                    check(client, ready["name"], "12")
+        client.get_model_version.return_value = NS(**ready)
+        self.assertEqual(check(client, ready["name"], "12").run_id, "train")
+        client.get_model_version.side_effect = PermissionError()
+        with self.assertRaises(PermissionError):
+            check(client, ready["name"], "12")
