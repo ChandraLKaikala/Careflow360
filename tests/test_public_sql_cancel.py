@@ -125,3 +125,16 @@ class PublicSqlEvidenceTests(unittest.TestCase):
                 "status": {"state": "SUCCEEDED"}, "manifest": manifest, "result": result}):
                 with self.assertRaises(RuntimeError):
                     refresh.statement("SELECT 1")
+
+    def test_inline_cells_and_schema_agree(self):
+        for data, schema in (
+            ([[True, "x"]], {"column_count": 2}),
+            ([["1"], ["1", "2"]], {"column_count": 1}),
+            ([["1"]], {"column_count": 2}),
+            ([["1"]], {"column_count": True}),
+        ):
+            with self.subTest(data=data, schema=schema), self.assertRaisesRegex(RuntimeError, "incomplete"):
+                refresh.statement_rows({"result": {"data_array": data}, "manifest": {"schema": schema}})
+        self.assertEqual(refresh.statement_rows(
+            {"result": {"data_array": [[None, "2"]]}, "manifest": {"schema": {"column_count": 2}}}
+        ), [[None, "2"]])

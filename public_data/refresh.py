@@ -76,7 +76,8 @@ def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS, parse_f
 
 def fetch(url):
     parsed = urlsplit(url)
-    if parsed.scheme != "https" or parsed.netloc != source.HOST or parsed.fragment:
+    if (parsed.scheme != "https" or parsed.netloc != source.HOST or parsed.fragment
+            or parsed.path != urlsplit(source._RESOURCE_URL).path):
         raise ValueError("Unexpected public endpoint")
     return request_json(Request(url, headers={
         "User-Agent": "DatabricksFreeEditionStudy/1.0 (github.com/ChandraLKaikala/Careflow360)",
@@ -107,6 +108,14 @@ def statement_rows(envelope):
         raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
     rows = data.get("data_array", [])
     if not isinstance(rows, list) or any(not isinstance(row, list) for row in rows) or len(rows) > 20:
+        raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
+    width = len(rows[0]) if rows else None
+    schema = manifest.get("schema")
+    if (any(len(row) != width or any(cell is not None and not isinstance(cell, str) for cell in row)
+            for row in rows)
+            or (schema is not None and (not isinstance(schema, dict)
+                or type(schema.get("column_count")) is not int
+                or (width is not None and schema["column_count"] != width)))):
         raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
     chunks = manifest.get("chunks")
     if chunks is not None:
@@ -198,6 +207,7 @@ def preflight(params):
 
 def verify(result, count):
     if (len(result) != 1 or len(result[0]) != 4 or result[0][0:2] != [str(count)] * 2
+            or not isinstance(result[0][2], str) or not re.fullmatch(r"[1-9][0-9]{0,2}", result[0][2])
             or not 0 < int(result[0][2]) <= count or result[0][3] != "true"):
         raise ValueError("Bronze, Silver and Gold projection checks failed")
 
@@ -222,6 +232,17 @@ def install():
         if len(row) != 4 or not isinstance(row[0], str) or row[0] in current or expected.get(row[0]) != row[1:]:
             raise ValueError("Unrecognized object or view revision. Review migration before publishing.")
         current.add(row[0])
+    existing_views = current & objects.keys()
+    if existing_views:
+        views = statement(
+            "SELECT table_name, view_definition FROM workspace.information_schema.views "
+            "WHERE table_schema = :schema", {"schema": SCHEMA.split(".")[1]},
+        )
+        expected_views = sorted([key, objects[key].strip()] for key in existing_views)
+        if (len(views) != len(expected_views) or any(
+                len(row) != 2 or not all(isinstance(value, str) for value in row) for row in views
+        ) or sorted(views) != expected_views):
+            raise ValueError("Existing public view definition differs from the reviewed SQL.")
     if "snapshots" not in current:
         statement(f"""CREATE TABLE {SCHEMA}.snapshots (
             snapshot_id STRING NOT NULL, observed_at TIMESTAMP NOT NULL, payload STRING NOT NULL,

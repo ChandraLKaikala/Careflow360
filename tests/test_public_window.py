@@ -136,9 +136,10 @@ class PublicWindowTests(unittest.TestCase):
         inventory = [["snapshots", runner.MARKER, "MANAGED", "DELTA"]]
         inventory.extend([key, runner.MARKER + " " + runner.digest(query), "VIEW", "UNKNOWN_DATA_SOURCE_FORMAT"]
                          for key, query in runner.definitions(runner.SCHEMA + ".").items())
-        with patch.object(runner, "statement", side_effect=[[], [[runner.MARKER]], inventory]) as sql:
+        definitions = [[name, sql.strip()] for name, sql in runner.definitions(runner.SCHEMA + ".").items()]
+        with patch.object(runner, "statement", side_effect=[[], [[runner.MARKER]], inventory, definitions]) as sql:
             runner.install()
-        self.assertEqual(sql.call_count, 3)
+        self.assertEqual(sql.call_count, 4)
 
     def test_identical_content_replay_keeps_its_original_audit_time_and_revision(self):
         now = datetime.now(timezone.utc)
@@ -160,3 +161,26 @@ class PublicWindowTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Duplicate JSON field"):
                 runner.main("publish")
             publish.assert_not_called()
+
+    def test_matching_comment_does_not_authorize_drifted_view_sql(self):
+        definitions = runner.definitions(runner.SCHEMA + ".")
+        inventory = [["snapshots", runner.MARKER, "MANAGED", "DELTA"]]
+        inventory.extend([name, runner.MARKER + " " + runner.digest(query), "VIEW", "UNKNOWN_DATA_SOURCE_FORMAT"]
+                         for name, query in definitions.items())
+        witnessed = [[name, query.strip()] for name, query in definitions.items()]
+        witnessed[0][1] += " WHERE false"
+        with patch.object(runner, "statement", side_effect=[[], [[runner.MARKER]], inventory, witnessed]) as sql:
+            with self.assertRaisesRegex(ValueError, "view definition"):
+                runner.install()
+            self.assertEqual(sql.call_count, 4)
+
+    def test_sql_projection_evidence_needs_canonical_decimal_count(self):
+        for gold in (" 2", "02", "+2", 2):
+            with self.subTest(gold=gold), self.assertRaisesRegex(ValueError, "projection checks"):
+                runner.verify([["2", "2", gold, "true"]], 2)
+
+    def test_fetch_does_not_reach_unreviewed_cdc_resources(self):
+        with patch.object(runner, "request_json") as send:
+            with self.assertRaisesRegex(ValueError, "public endpoint"):
+                runner.fetch("https://data.cdc.gov/resource/unreviewed.json")
+            send.assert_not_called()
