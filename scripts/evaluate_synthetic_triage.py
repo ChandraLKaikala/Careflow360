@@ -50,7 +50,8 @@ def cohort(name, size, with_vitals=False):
 
 def production_contract(model_source=None):
     path = ROOT / "src/notebooks/04_train_triage_model.py"
-    tree = ast.parse(model_source if model_source is not None else path.read_text(encoding="utf-8"))
+    source = model_source.encode("utf-8") if model_source is not None else path.read_bytes()
+    tree = ast.parse(source.decode("utf-8"))
     train = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
                  and node.name == "train_candidate")
     top = {"numeric", "categorical", "features"}
@@ -69,8 +70,7 @@ def production_contract(model_source=None):
         and node.targets[0].id in model
     ]
     scope = globals().copy()
-    scope["model_code_revision"] = hashlib.sha256(
-        model_source.encode("utf-8") if model_source is not None else path.read_bytes()).hexdigest()
+    scope["model_code_revision"] = hashlib.sha256(source).hexdigest()
     exec(compile(ast.Module(body=selected, type_ignores=[]), str(path), "exec"), scope)
     return scope
 
@@ -79,17 +79,17 @@ def verified_probability_evidence(model, features):
     """Do not publish uncertainty or registry evidence from invalid probability outputs."""
     classes = np.asarray(model.classes_)
     predictions = np.asarray(model.predict(features))
-    probabilities = np.asarray(model.predict_proba(features), dtype=float)
+    probabilities = np.asarray(model.predict_proba(features))
     if (len(features) == 0 or classes.shape != (5,) or classes.dtype.kind not in "iuf"
             or set(classes.tolist()) != {1, 2, 3, 4, 5} or predictions.dtype.kind not in "iuf"
             or predictions.shape != (len(features),)
-            or probabilities.shape != (len(features), 5)
+            or probabilities.dtype.kind not in "iuf" or probabilities.shape != (len(features), 5)
             or not np.isfinite(probabilities).all()
             or np.any((probabilities < 0) | (probabilities > 1))
             or not np.allclose(probabilities.sum(axis=1), 1.0, rtol=0, atol=1e-8)
             or not np.array_equal(classes[probabilities.argmax(axis=1)], predictions)):
         raise ValueError("Synthetic benchmark model returned invalid class/probability evidence")
-    return predictions, probabilities
+    return predictions.astype(np.int64), probabilities.astype(float)
 
 
 def metrics(labels, predictions):
@@ -138,8 +138,12 @@ def exercise_promotion(scope, client, name, log_model, candidate, baseline, X, p
         raise RuntimeError("Registered candidate belongs to a different training run")
     if context:
         def versions():
-            return sorted((str(item.version), item.run_id) for item in
-                          client.search_model_versions(f"name = '{name}'", max_results=25))
+            page = client.search_model_versions(f"name = '{name}'", max_results=25)
+            inventory = sorted((str(item.version), item.run_id) for item in page)
+            expected = sorted([(str(weak.version), weak_run), (str(checked.version), candidate_run)])
+            if getattr(page, "token", None) or inventory != expected or weak.version == checked.version:
+                raise RuntimeError("Incomplete or unexpected isolated version inventory")
+            return inventory
         before_retry = versions()
         reused = scope["register_verified_candidate"](
             candidate_run, X, predictions, context, probabilities, candidate.classes_)
@@ -221,6 +225,9 @@ def workspace_promotion(scope, candidate, baseline, X, predictions, validation_i
     name = prefix + validation_id
     if (not isinstance(experiment_path, str)
             or not experiment_path.startswith(("/Workspace/Users/", "/Users/"))
+            or len(experiment_path.removeprefix("/Workspace").split("/")) < 4
+            or any(part in ("", ".", "..") or part != part.strip() or not part.isprintable()
+                   for part in experiment_path.split("/")[1:])
             or not experiment_path.endswith(f"/triage_release_validation_{validation_id}")):
         raise ValueError("Use a private, uniquely named validation experiment")
     mlflow.set_tracking_uri("databricks")

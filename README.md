@@ -9,6 +9,8 @@ CareFlow360 demonstrates how to turn generated hospital events into a governed l
 
 **Existing deployment:** the bound `ci` target declares job `484367296292508`, pipeline `dde7c33b-8715-4666-8f6b-ad2af0848966` and a daily **02:00 UTC** schedule. Preserve these bindings. `dev` and `free` are separate, paused targets. The [workspace runbook](docs/DATABRICKS_WORKSPACE_SYNC.md) explains how to update existing resources without creating duplicates.
 
+The schedule report checks eight elapsed UTC days of history and leaves ambiguous latest runs unidentified. The [model runbook](docs/MODEL_OPERATIONS.md) describes the registry readback, benchmark and paired-evaluation checks.
+
 **Verification:** the [December 14, 2026 audit](FULL_REPOSITORY_AUDIT.md) independently checks source and local generated-data behavior. Workspace access was unavailable during that audit. Earlier run IDs, row counts, dashboard publications and model versions in the documentation remain dated historical records, not current runtime acceptance. See the [validation report](VALIDATION_REPORT.md) and [final acceptance report](FINAL_ACCEPTANCE_REPORT.md).
 
 **Current remaining-work status:** the [requirement reconciliation](docs/audit/2026-12-14/issue-requirements-reconciliation.json) accounts for all 61 Care entries in the cross-project tracker. The latest repository corrections strengthen release environment comparison, schedule-metadata handling and the inactive bounded-state lifecycle's active-run/repair checks. Source-level evidence is separate from native migration acceptance: the existing legacy profile remains active, and no deployment or consumer cutover was performed. See the [current acceptance classifications](FINAL_ACCEPTANCE_REPORT.md#current-acceptance-classification).
