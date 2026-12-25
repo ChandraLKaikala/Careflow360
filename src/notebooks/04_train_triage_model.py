@@ -689,8 +689,12 @@ def register_verified_candidate(run_id, X_test, pred, release_context=None, prob
             registered = find_registered_release(release_context) if release_context else None
             if registered is None:
                 raise
+    version = str(registered.version)
+    if not version.isascii() or not version.isdecimal() or version.startswith("0"):
+        raise RuntimeError("Registry returned an invalid model version")
     expected_run_id = run_id
-    if not expected_run_id or registered.run_id != expected_run_id:
+    if (not isinstance(expected_run_id, str) or not expected_run_id or expected_run_id != expected_run_id.strip()
+            or registered.run_id != expected_run_id):
         raise RuntimeError("Registered candidate has a different originating training run")
     # Read back the exact Unity Catalog artifact before changing the alias.
     exact = client.get_model_version(full_model_name, registered.version)
@@ -710,9 +714,14 @@ def register_verified_candidate(run_id, X_test, pred, release_context=None, prob
         raise RuntimeError("Registered candidate predictions differ from the validated artifact")
     if probabilities is None or classes is None or len(classes) != 5:
         raise RuntimeError("Registered candidate requires five-class probability evidence")
-    actual = np.asarray(verified.predict_proba(X_test), dtype=float)
-    expected = np.asarray(probabilities, dtype=float)
-    if (list(verified.classes_) != list(classes) or actual.shape != expected.shape
+    actual = np.asarray(verified.predict_proba(X_test))
+    expected = np.asarray(probabilities)
+    # Python considers True equal to 1. Check replay types before NumPy
+    # promotes mixed booleans and integers to the same numeric dtype.
+    if (any(isinstance(x, (bool, np.bool_)) for values in (pred, classes) for x in values)
+            or actual.dtype.kind not in "iuf" or expected.dtype.kind not in "iuf"
+            or np.any((expected < 0) | (expected > 1))
+            or list(verified.classes_) != list(classes) or actual.shape != expected.shape
             or actual.shape != (len(X_test), len(classes))
             or not np.isfinite(actual).all()
             or not np.allclose(actual, expected, rtol=1e-9, atol=1e-12)):
@@ -736,10 +745,10 @@ def register_verified_candidate(run_id, X_test, pred, release_context=None, prob
     except MlflowException:
         # An acknowledgement may have been lost after the server applied the write.
         observed = client.get_model_version_by_alias(full_model_name, "Champion")
-        if observed.version != exact.version or observed.run_id != expected_run_id:
+        if observed.status != "READY" or observed.version != exact.version or observed.run_id != expected_run_id:
             raise
     observed = client.get_model_version_by_alias(full_model_name, "Champion")
-    if observed.version != exact.version or observed.run_id != expected_run_id:
+    if observed.status != "READY" or observed.version != exact.version or observed.run_id != expected_run_id:
         raise RuntimeError("Champion alias readback does not match verified candidate")
     return exact
 
@@ -755,18 +764,18 @@ def verify_incumbent_inference(incumbent, cohort, *, batch_outputs=None):
     if batch_outputs is None:
         batch_outputs = incumbent.predict(probe), incumbent.predict_proba(probe)
     predictions = np.asarray(batch_outputs[0])
-    probabilities = np.asarray(batch_outputs[1], dtype=float)
+    probabilities = np.asarray(batch_outputs[1])
     if (labels.ndim != 1 or labels.dtype.kind not in "iuf" or predictions.dtype.kind not in "iuf"
             or len(set(labels)) < 2 or len(set(labels)) != len(labels)
             or not set(labels).issubset({1, 2, 3, 4, 5})
-            or probabilities.shape != (len(probe), len(labels))
+            or probabilities.dtype.kind not in "iuf" or probabilities.shape != (len(probe), len(labels))
             or predictions.shape != (len(probe),)
             or not np.isfinite(probabilities).all()
             or np.any((probabilities < 0) | (probabilities > 1))
             or not np.allclose(probabilities.sum(axis=1), 1.0, rtol=0.0, atol=1e-8)
             or not np.array_equal(labels[probabilities.argmax(axis=1)], predictions)):
         raise RuntimeError("Incumbent model has incompatible classes or probability outputs")
-    return predictions, probabilities
+    return predictions, probabilities.astype(float, copy=False)
 
 
 def release_candidate_or_keep_incumbent(champion_version, run_id, X_test, predictions, release_context=None, probabilities=None, classes=None):

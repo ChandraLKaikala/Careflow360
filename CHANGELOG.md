@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Bound schedule history to eight UTC days, reject invalid run evidence and suppress ambiguous latest-run identities.
+- Require a READY alias readback, a numeric registered version and valid probability evidence for triage promotion. Refresh the notebook source digest.
+- Check benchmark source identity, isolated replay inventory and experiment paths. Use signed arithmetic for ordinal changes.
+- Reconcile repeated intake evidence and model lineage across paired revisions. Reject impossible partial event histories, malformed offsets and invalid confidence inputs.
+
 - Check scheduled CDC snapshot and history files against the original GitHub fetch outputs before publishing.
 
 - Defer App OAuth discovery, separate worker probes from data reads and evict invalid aggregate schemas from the cache.

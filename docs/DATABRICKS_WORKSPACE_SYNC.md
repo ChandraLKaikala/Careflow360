@@ -4,6 +4,8 @@
 
 Use only synthetic or public non-PHI data in Databricks Free Edition.
 
+The status check reads a bounded eight-day UTC interval ending at the observation instant. Oversized or out-of-window responses stop the check. If start times tie, the report omits the ambiguous latest identity. Unresolvable time zones and skipped or repeated local schedule times cannot establish an expected run. Inspect Jobs history before drawing conclusions about a missing run.
+
 ## Historical resource observations recorded December 10, 2026 (UTC)
 
 - Job `484367296292508` is **CareFlow360 Daily Incremental Pipeline**, with seven tasks and one concurrent run.

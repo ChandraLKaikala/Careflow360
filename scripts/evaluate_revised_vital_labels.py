@@ -6,7 +6,7 @@ from datetime import datetime
 import hashlib
 import io
 import json
-import math
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 import re
 
@@ -32,10 +32,13 @@ def acuity(value):
 
 
 def timestamp(value):
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    if parsed.utcoffset() is None:
-        raise ValueError("Event and review timestamps require a time zone")
-    return parsed
+    # fromisoformat normalizes offset minutes such as +00:60 and truncates
+    # sub-microsecond differences. Neither is safe for a holdout boundary.
+    if not isinstance(value, str) or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}:[0-9]{2}"
+            r"(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-5][0-9])", value):
+        raise ValueError("Event and review timestamps require a time zone and microsecond precision or coarser")
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 def classification_metrics(references, predictions):
@@ -63,10 +66,15 @@ def classification_metrics(references, predictions):
 def probability(value):
     if value is None or value == "":
         return None
-    value = float(value)
-    if not math.isfinite(value) or not 1 / len(CLASSES) - 1e-12 <= value <= 1:
+    if type(value) not in (int, float, str) or "_" in str(value):
+        raise ValueError("Invalid raw confidence")
+    try:
+        value = Decimal(str(value))
+    except InvalidOperation as exc:
+        raise ValueError("Invalid raw confidence") from exc
+    if not value.is_finite() or not Decimal("0.199999999999") <= value <= 1:
         raise ValueError("Raw maximum confidence is outside the five-class probability bounds")
-    return value
+    return float(value)
 
 
 def canonical_token(value):
@@ -98,8 +106,12 @@ def pair_provenance(row):
     if all(field in times for field in ("intake_scored_at", "revision_scored_at")):
         if times["intake_scored_at"] > times["revision_scored_at"]:
             raise ValueError("Original intake prediction was scored after the vital revision")
-    if ("latest_vital_ts" in times and "feature_snapshot_ts" in times
-            and times["latest_vital_ts"] > times["feature_snapshot_ts"]):
+    if ("intake_feature_inputs_ingested_at" in times and "revision_scored_at" in times
+            and times["intake_feature_inputs_ingested_at"] > times["revision_scored_at"]):
+        raise ValueError("Intake ingestion occurs after its prediction revision")
+    if "feature_snapshot_ts" in times and any(
+            times[field] > times["feature_snapshot_ts"]
+            for field in ("latest_vital_ts", "intake_feature_snapshot_ts") if field in times):
         raise ValueError("Revision feature timestamp does not match its contributing events")
     if all(field in times for field in ("intake_feature_snapshot_ts", "latest_vital_ts", "feature_snapshot_ts")):
         if times["feature_snapshot_ts"] != max(times["intake_feature_snapshot_ts"], times["latest_vital_ts"]):
@@ -146,6 +158,8 @@ def training_populations(rows):
 def evaluate(pairs, labels, training_rows=None):
     training = training_populations(training_rows) if training_rows is not None else None
     population = {}
+    intakes = defaultdict(dict)
+    version_runs = {}
     groups = defaultdict(list)
     all_groups = defaultdict(list)
     for row in pairs:
@@ -156,6 +170,8 @@ def evaluate(pairs, labels, training_rows=None):
         intake_lineage = model_lineage(row["intake_model_version"], row["intake_model_run_id"])
         if intake_lineage != (version, run):
             raise ValueError("Missing or mismatched model lineage")
+        if version_runs.setdefault(version, run) != run:
+            raise ValueError("One model version identifies conflicting source runs")
         times, complete = pair_provenance(row)
         if training is not None:
             context = training.get((version, run))
@@ -174,6 +190,16 @@ def evaluate(pairs, labels, training_rows=None):
                                 "intake_confidence": probability(row.get("intake_raw_max_probability")),
                                 "revision_confidence": probability(row.get("revision_raw_max_probability")),
                                 "complete_provenance": complete}
+        # Intake predictions are insert-only per encounter. Retain known fields
+        # across sparse exports, without filling in missing provenance.
+        intake = intakes[identity[:2]]
+        evidence = {"lineage": intake_lineage, "class": population[identity]["intake"],
+                    "confidence": population[identity]["intake_confidence"],
+                    "event": row.get("intake_event_id") or row.get("revision_intake_event_id"),
+                    **{k: v for k, v in times.items() if k.startswith("intake_")}}
+        for field, value in evidence.items():
+            if value not in ("", None) and intake.setdefault(field, value) != value:
+                raise ValueError("Conflicting original intake evidence within one encounter")
         all_groups[version, run].append(population[identity])
         groups[version, run]
     seen = set()
