@@ -159,3 +159,30 @@ class HistoryPublicationTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "keys"):
                         publisher.publish(batch, "a" * 40, digest)
                     self.assertEqual(sql.call_count, 6)
+
+    def test_noncanonical_workflow_attempts_stop_before_workspace_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            batch = Path(directory) / "validated.parquet"
+            batch.write_bytes(b"PAR1fixturePAR1")
+            digest = publisher.file_digest(batch)
+            for run_id, attempt in (("0", "1"), ("042", "1"), ("42", "0"), ("42", "01")):
+                with self.subTest(run_id=run_id, attempt=attempt), patch.dict(os.environ, {
+                    "GITHUB_RUN_ID": run_id, "GITHUB_RUN_ATTEMPT": attempt,
+                }), patch.object(publisher.refresh, "statement") as sql:
+                    with self.assertRaisesRegex(ValueError, "run attempt"):
+                        publisher.publish(batch, "a" * 40, digest)
+                    sql.assert_not_called()
+
+    def test_parquet_replace_after_review_blocks_the_upload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            batch = Path(directory) / "validated.parquet"
+            batch.write_bytes(b"PAR1fixturePAR1")
+            digest = publisher.file_digest(batch)
+            batch.write_bytes(b"PAR1changedPAR1")
+            with patch.dict(os.environ, {
+                "DATABRICKS_HOST": publisher.refresh.WORKSPACE, "DATABRICKS_TOKEN": "fixture",
+            }), patch.object(publisher, "build_opener") as opener:
+                with self.assertRaisesRegex(ValueError, "digest changed"):
+                    publisher.files_request("PUT", "/Volumes/example/project/staging/batch.parquet",
+                                            batch, expected_digest=digest)
+                opener.return_value.open.assert_not_called()
