@@ -76,11 +76,26 @@ class FreeEditionAuditTests(unittest.TestCase):
         self.assertIn('"dummy_balanced_accuracy"', script)
 
     def test_generator_counts_waits_only_between_populated_batches(self):
-        from unittest.mock import patch
+        import builtins
+        import contextlib
+        import io
+        import time
+        from unittest.mock import Mock
         fs = FakeFs()
         values = {"num_patients": "51", "num_batches": "50", "seconds_between_batches": "12", "run_id": "finite-wait"}
-        with patch("time.sleep") as sleep:
-            execute_code(GENERATOR, FakeSpark(), FakeDbutils(values, fs))
+        # Only the executed notebook gets the fake clock. Other threads (for
+        # example the Spark gateway) must keep using the real sleep function.
+        clock = Mock(wraps=time)
+        sleep = clock.sleep = Mock()
+
+        def notebook_import(name, *args, **kwargs):
+            return clock if name == "time" else __import__(name, *args, **kwargs)
+
+        scope = {"spark": FakeSpark(), "dbutils": FakeDbutils(values, fs),
+                 "__builtins__": dict(vars(builtins), __import__=notebook_import)}
+        with contextlib.redirect_stdout(io.StringIO()):
+            exec(compile(GENERATOR.read_text(encoding="utf-8"), str(GENERATOR), "exec"), scope)
+        self.assertIs(scope["time"], clock)
         self.assertEqual(sleep.call_count, 25)
         self.assertEqual(sum(call.args[0] for call in sleep.call_args_list), 300)
 

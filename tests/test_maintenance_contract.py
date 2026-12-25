@@ -275,6 +275,24 @@ class MaintenanceExecutionTests(unittest.TestCase):
             return any(q.startswith("VACUUM") for q in self.run_maintenance(progress, 1))
 
         self.assertTrue(vacuum_allowed())
+        # A flow head newer than the completion receipt invalidates the cut,
+        # even before update_progress arrives for an independent update.
+        for owner in ("b", "new", None):
+            for state in ("RUNNING", "COMPLETED", "FAILED"):
+                with self.subTest(newer_flow=state, owner=owner):
+                    db.execute("INSERT INTO events VALUES (?,?,96,'flow_progress','INFO',?)",
+                               (owner, flow, '{"flow_progress":{"status":"' + state + '"}}'))
+                    self.assertFalse(vacuum_allowed())
+                db.execute("DELETE FROM events WHERE timestamp = 96")
+        for state in ("RUNNING", "INITIALIZING", "WAITING_FOR_RESOURCES", "CANCELLING"):
+            with self.subTest(overlapping_update=state):
+                db.execute("INSERT INTO events VALUES ('overlap',NULL,85,'update_progress','INFO',?)",
+                           ('{"update_progress":{"state":"' + state + '"}}',))
+                self.assertFalse(vacuum_allowed())
+                db.execute("INSERT INTO events VALUES ('overlap',NULL,86,'update_progress','INFO',?)",
+                           ('{"update_progress":{"state":"CANCELED"}}',))
+                self.assertTrue(vacuum_allowed())
+            db.execute("DELETE FROM events WHERE update_id = 'overlap'")
         for state in ("FAILED", "RUNNING", "COMPLETED"):
             with self.subTest(future_flow=state):
                 db.execute("DELETE FROM events WHERE timestamp = 101")

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Block VACUUM when concurrent Lakeflow progress contradicts the latest completion.
 - Reconcile single-chunk warehouse byte counts and accept empty external-link metadata.
 
 - Align the usage dashboard with native Git folder formatting. Reject partial timestamps, sub-microsecond event times and invalid acuity predictions before synthetic revision comparisons. Verify both Champion and version readiness before and after the benchmark.
