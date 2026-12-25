@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Check scheduled CDC snapshot and history files against the original GitHub fetch outputs before publishing.
+
 - Defer App OAuth discovery, separate worker probes from data reads and evict invalid aggregate schemas from the cache.
 
 - Serve the optional aggregate command center with Flask and Gunicorn. This removes the Streamlit dependency on affected Pillow builds. Recheck dashboard rendering and permissions before deploying the separate App.

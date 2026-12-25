@@ -173,6 +173,8 @@ def check_public_source_workflow(workflow):
             'publish "${{ steps.fetch_snapshot.outcome }}" "${{ steps.fetch_history.outcome }}"\n'
         ),
         "env": {
+            "CDC_SNAPSHOT_DIGEST": "${{ steps.fetch_snapshot.outputs.receipt_sha256 }}",
+            "CDC_HISTORY_DIGEST": "${{ steps.fetch_history.outputs.receipt_sha256 }}",
             "DATABRICKS_HOST": "${{ secrets.DATABRICKS_HOST }}",
             "DATABRICKS_TOKEN": "${{ secrets.DATABRICKS_TOKEN }}",
         },

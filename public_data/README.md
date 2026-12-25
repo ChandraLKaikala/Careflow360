@@ -34,3 +34,7 @@ ORDER BY observed_at DESC LIMIT 5
 ### SQL result integrity
 
 The refresh reads at most 20 inline JSON rows per verification query. It rejects inconsistent column positions, row widths and chunk metadata before using results as publication evidence. A successful empty query can return zero chunks.
+
+### Scheduled publication integrity
+
+GitHub Actions records the snapshot envelope and history manifest SHA-256 digests as separate fetch-step outputs. The publication step verifies each successful fetch independently before writing to Databricks. A missing or changed digest blocks that input even when a replacement file contains its own matching checksum. Rerun the full workflow from reviewed main to regenerate the inputs. Local runs outside Actions retain the file and data checks without the independent step outputs.
