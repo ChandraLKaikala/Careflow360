@@ -55,6 +55,9 @@ def warehouse_hostname(host: str) -> str:
     """Derive the SQL hostname from a plain Databricks HTTPS workspace URL."""
     if not isinstance(host, str) or not host or any(ord(c) <= 32 or ord(c) == 127 for c in host):
         raise ValueError("Expected a plain HTTPS Databricks workspace URL")
+    # SDK-compatible bare workspace names still use HTTPS exclusively.
+    if re.fullmatch(r"[a-zA-Z0-9-]+\.cloud\.databricks\.com", host):
+        host = "https://" + host
     parsed = urlsplit(host)
     try:
         port = parsed.port

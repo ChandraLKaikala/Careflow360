@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Defer App OAuth discovery, separate worker probes from data reads and evict invalid aggregate schemas from the cache.
+
 - Serve the optional aggregate command center with Flask and Gunicorn. This removes the Streamlit dependency on affected Pillow builds. Recheck dashboard rendering and permissions before deploying the separate App.
 - Reconcile staged CDC coverage and source attribution before publication.
 

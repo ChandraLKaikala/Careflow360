@@ -7,6 +7,7 @@ are fetched; this demo is not clinical decision support.
 from __future__ import annotations
 
 from datetime import datetime
+from functools import lru_cache
 import logging
 from numbers import Number
 import os
@@ -35,12 +36,18 @@ cache_lock = RLock()
 try:
     settings = AppSettings.from_env(os.environ)
     hostname = warehouse_hostname(os.environ.get("DATABRICKS_HOST", ""))
-    cfg = Config(host=f"https://{hostname}", auth_type="oauth-m2m")
 except Exception as exc:
     LOG.warning("CareFlow360 App configuration failed (%s)", type(exc).__name__)
     raise RuntimeError("App resource or authentication configuration failed") from None
 
 queries = build_queries(settings, lookback_days=LOOKBACK_DAYS, row_limit=ROW_LIMIT)
+
+
+@lru_cache(maxsize=1)
+def workspace_config():
+    """Discover OAuth endpoints on first use. Exceptions are never cached."""
+    return Config(host=f"https://{hostname}", auth_type="oauth-m2m",
+                  http_timeout_seconds=5, retry_timeout_seconds=5)
 
 
 def bounded_result(cursor, limit):
@@ -57,6 +64,13 @@ def bounded_result(cursor, limit):
 @cached(cache, lock=cache_lock)
 def query(statement: str, server_hostname: str, warehouse_id: str) -> pd.DataFrame:
     """Cache bounded result data, never SQL connections or authentication objects."""
+    if g.get("auth_failed"):
+        raise RuntimeError("Workspace authentication unavailable")
+    try:
+        cfg = workspace_config()
+    except Exception:
+        g.auth_failed = True
+        raise
     with sql.connect(
         server_hostname=server_hostname,
         http_path=f"/sql/1.0/warehouses/{warehouse_id}",
@@ -76,8 +90,12 @@ def load_section(name: str, statement: str) -> pd.DataFrame | None:
         "ADT patient flow": {"event_hour", "event_type", "events"},
     }
     try:
-        frame = query(statement, hostname, settings.warehouse_id)
+        key = (statement, hostname, settings.warehouse_id)
+        frame = query(*key)
         if set(frame.columns) != expected[name]:
+            # Evict only this section. Keep the other verified sections available.
+            with cache_lock:
+                cache.pop(query.cache_key(*key), None)
             raise RuntimeError("Unexpected aggregate dashboard schema")
         return frame
     except Exception as exc:
@@ -229,8 +247,15 @@ def protect(response):
     return response
 
 
+@app.get("/healthz")
+def liveness():
+    return "OK"
+
+
 @app.route("/", methods=["GET", "POST"])
 def dashboard():
+    if request.method == "HEAD":
+        return "", 200
     if request.method == "POST":
         if request.headers.get("Sec-Fetch-Site") != "same-origin":
             abort(403)
