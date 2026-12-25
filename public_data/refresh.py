@@ -326,6 +326,19 @@ def publish(rows, observed, revision):
           "Bronze / Silver / Gold", *after[0][:3])
 
 
+def record_fetch(data):
+    """Store the digest separately from the staged files in GitHub Actions."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+            print("receipt_sha256=" + hashlib.sha256(data).hexdigest(), file=output)
+
+
+def verify_fetch(data, variable):
+    if (os.environ.get("GITHUB_ACTIONS") == "true"
+            and os.environ.get(variable) != hashlib.sha256(data).hexdigest()):
+        raise ValueError("Missing or mismatched protected fetch digest")
+
+
 def main(command):
     if command == "fetch":
         stage_dir = os.getenv("RUNNER_TEMP")
@@ -341,8 +354,10 @@ def main(command):
         if stage_dir:
             path = Path(stage_dir) / "public-window.json"
             observed = now.isoformat()
-            with path.open("x", encoding="utf-8") as output:
-                output.write(encode([observed, rows, revision, staged_digest(observed, revision, payload)]))
+            staged = encode([observed, rows, revision, staged_digest(observed, revision, payload)]).encode()
+            with path.open("xb") as output:
+                output.write(staged)
+            record_fetch(staged)
     elif command == "publish":
         path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
         with path.open("rb") as input_file:
@@ -360,6 +375,7 @@ def main(command):
         if observed_at.utcoffset() != timedelta(0):
             raise ValueError("Invalid staged CDC observation timestamp")
         source.verify_window(rows, observed_at.date())
+        verify_fetch(staged, "CDC_SNAPSHOT_DIGEST")
         publish(rows, observed, revision)
     else:
         raise ValueError("Specify fetch or publish")

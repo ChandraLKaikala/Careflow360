@@ -254,8 +254,10 @@ def main(command):
         if path.exists() or receipt.exists():
             raise ValueError("Public history scratch file already exists")
         details = history.build(path)
-        with receipt.open("x", encoding="utf-8") as stream:
-            json.dump({"revision": revision, "digest": file_digest(path)}, stream)
+        data = json.dumps({"revision": revision, "digest": file_digest(path)}).encode()
+        with receipt.open("xb") as stream:
+            stream.write(data)
+        refresh.record_fetch(data)
         if isinstance(details, dict):
             print("Validated source batch rows", details.get("rows"), flush=True)
             upstream_revision = details.get("source_revision")
@@ -271,6 +273,7 @@ def main(command):
                 or manifest["revision"] != revision or not isinstance(manifest["digest"], str)
                 or not re.fullmatch(r"[0-9a-f]{64}", manifest["digest"])):
             raise ValueError("Unverified public history manifest")
+        refresh.verify_fetch(raw_manifest, "CDC_HISTORY_DIGEST")
         publish(path, revision, manifest["digest"])
     else:
         raise ValueError("Expected fetch or publish")

@@ -26,3 +26,7 @@ The publisher checks staged source keys for uniqueness, nonempty values and cano
 The history fetch reports the number of source rows used to build Parquet. Both CDC adapters validate the provider’s full local midnight timestamp and parse JSON decimal metrics before rounding to the published scale.
 
 Before the Delta MERGE, the warehouse independently verifies each staged row’s report key, CDC dataset and URL, geography, Saturday report date and Wednesday occupancy date. The out-of-range flag must be present and cannot be false for a stored percentage above 100. A true flag remains valid when rounding hides the original anomaly.
+
+### Scheduled publication integrity
+
+GitHub Actions records the snapshot envelope and history manifest SHA-256 digests as separate fetch-step outputs. The publication step verifies each successful fetch independently before writing to Databricks. A missing or changed digest blocks that input even when a replacement file contains its own matching checksum. Rerun the full workflow from reviewed main to regenerate the inputs. Local runs outside Actions retain the file and data checks without the independent step outputs.

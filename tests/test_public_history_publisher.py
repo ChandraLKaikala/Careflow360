@@ -97,6 +97,7 @@ class HistoryPublicationTest(unittest.TestCase):
                     publisher.main("publish")
             publish.assert_not_called()
             receipt.write_text(valid)
+            os.environ["CDC_HISTORY_DIGEST"] = publisher.hashlib.sha256(receipt.read_bytes()).hexdigest()
             publisher.main("publish")
             publish.assert_called_once_with(receipt.with_suffix(".parquet"), revision, digest)
 

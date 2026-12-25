@@ -98,6 +98,7 @@ class PublicWindowTests(unittest.TestCase):
             runner.main("fetch")
             path = Path(scratch) / "public-window.json"
             content = path.read_text()
+            os.environ["CDC_SNAPSHOT_DIGEST"] = runner.hashlib.sha256(path.read_bytes()).hexdigest()
             runner.main("publish")
             publish.assert_called_once()
             publish.reset_mock()
