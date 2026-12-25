@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Validate inline SQL projection order and chunk metadata before accepting CDC refresh evidence.
+
 - Reject incomplete CDC reporting windows, malformed numeric fields and unexpected history key loss. Reject invalid App timezone offsets before pandas can normalize them.
 
 - Load the comparable CDC NHSN hospital history from November 2024 into a separate public history table, with both revised and initially published figures.

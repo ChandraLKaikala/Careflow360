@@ -123,14 +123,16 @@ def statement_rows(envelope):
         raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
     width = len(rows[0]) if rows else None
     schema = manifest.get("schema")
-    if (any(len(row) != width or any(cell is not None and not isinstance(cell, str) for cell in row)
+    if (width == 0 or manifest.get("format", "JSON_ARRAY") != "JSON_ARRAY"
+            or any(len(row) != width or any(cell is not None and not isinstance(cell, str) for cell in row)
             for row in rows)
-            or (schema is not None and (not isinstance(schema, dict)
+            or ("schema" in manifest and (not isinstance(schema, dict)
                 or type(schema.get("column_count")) is not int
+                or schema["column_count"] < 0
                 or (width is not None and schema["column_count"] != width)))):
         raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
     chunks = manifest.get("chunks")
-    if chunks is not None:
+    if "chunks" in manifest:
         if not isinstance(chunks, list) or len(chunks) != int(bool(rows)):
             raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
         if chunks and (not isinstance(chunks[0], dict)
@@ -144,6 +146,13 @@ def statement_rows(envelope):
             or not valid_int(data, "chunk_index", {0})
             or any(data.get(key) is not None for key in ("next_chunk_index", "next_chunk_internal_link", "external_links"))):
         raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
+    if "schema" in manifest and "columns" in schema:
+        columns = schema["columns"]
+        if (not isinstance(columns, list) or len(columns) != schema["column_count"]
+                or any(not isinstance(column, dict) or ("position" in column and (
+                    type(column["position"]) is not int or column["position"] != index))
+                       for index, column in enumerate(columns))):
+            raise RuntimeError("Warehouse result schema is incomplete. Inspect the statement in query history.")
     return rows
 
 
