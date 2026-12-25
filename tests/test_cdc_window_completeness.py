@@ -38,3 +38,24 @@ class WindowCompleteness(unittest.TestCase):
                 db.executemany("INSERT INTO existing VALUES (?)", [(k,) for k in keys])
                 with self.subTest(keys=keys):
                     self.assertEqual(db.execute(sql).fetchone() == (2, 2), expected)
+
+    def test_history_semantics_reject_key_dataset_geography_and_flag_drift(self):
+        expected = ("2024-11-09","2024-11-06","USA","national","revised","ua7e-t2fy",
+                    "https://data.cdc.gov/resource/ua7e-t2fy.json","revised|2024-11-09|USA",False,None)
+        with sqlite3.connect(":memory:") as db:
+            db.create_function("weekday",1,lambda value: date.fromisoformat(value).weekday())
+            db.create_function("date_sub",2,lambda value, days: str(date.fromisoformat(value)-timedelta(days=days)))
+            db.create_function("concat_ws",-1,lambda sep,*parts: sep.join(map(str,parts)))
+            db.execute("""CREATE TABLE staged(week_ending,occupancy_observation_date,jurisdiction,jurisdiction_level,
+                       report_vintage,source_dataset_id,source_url,source_key,has_out_of_range_percentage,inpatient_occupancy_pct)""")
+            sql = publish_history.history_row_integrity_sql("staged", ("inpatient_occupancy_pct",))
+            sql = sql.replace("DATE '2024-11-09'", "'2024-11-09'").replace("CAST(week_ending AS STRING)","CAST(week_ending AS TEXT)")
+            for pos, bad in ((None,None),(1,"2024-11-05"),(3,"region"),(5,"rhwp-grxi"),(6,"https://data.cdc.gov/other"),
+                             (7,"off"),(8,None),(9,100.01)):
+                with self.subTest(position=pos):
+                    row = list(expected)
+                    if pos is not None:
+                        row[pos] = bad
+                    db.execute("DELETE FROM staged")
+                    db.execute("INSERT INTO staged VALUES (?,?,?,?,?,?,?,?,?,?)", row)
+                    self.assertEqual(db.execute(sql).fetchone(), (0 if pos is None else 1,))

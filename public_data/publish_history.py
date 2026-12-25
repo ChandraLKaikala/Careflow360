@@ -130,6 +130,35 @@ FROM {staging} src
 FULL OUTER JOIN {table} dst ON src.{primary_key} = dst.{primary_key}"""
 
 
+def history_row_integrity_sql(staging, percentage_columns):
+    """Reconcile each staged row to the reviewed meaning of its key and attribution."""
+    geography = {
+        "national": ["USA"],
+        "region": sorted(history._REGIONS),
+        "state_or_territory": sorted(history._STATE_AND_NATIONAL - {"USA"}),
+    }
+    allowed_geography = " OR ".join(
+        f"(jurisdiction_level = '{level}' AND jurisdiction IN ({', '.join(repr(code) for code in codes)}))"
+        for level, codes in geography.items()
+    )
+    allowed_attribution = " OR ".join(
+        f"(report_vintage = '{vintage}' AND source_dataset_id = '{dataset}' "
+        f"AND source_url = 'https://{history.HOST}/resource/{dataset}.json')"
+        for vintage, dataset in history._DATASETS.items()
+    )
+    over_limit = " OR ".join(f"coalesce({identifier(name)} > 100, false)" for name in percentage_columns)
+    return f"""SELECT COUNT(*) FROM {staging}
+WHERE NOT coalesce(
+    week_ending >= DATE '2024-11-09' AND weekday(week_ending) = 5
+    AND occupancy_observation_date = date_sub(week_ending, 3)
+    AND ({allowed_geography})
+    AND ({allowed_attribution})
+    AND source_key = concat_ws('|', report_vintage, CAST(week_ending AS STRING), jurisdiction)
+    AND has_out_of_range_percentage IS NOT NULL
+    AND (has_out_of_range_percentage OR NOT ({over_limit})), false)
+"""
+
+
 def publish(path, revision, expected_digest):
     columns, primary_key = sql_contract()
     if not re.fullmatch(r"[0-9a-f]{40}", revision) or file_digest(path) != expected_digest:
@@ -181,6 +210,9 @@ FROM {staging}""")
             or not 0 < int(result[0][0]) <= MAX_ROWS or result[0][0] != result[0][1]
             or int(result[0][2]) < 1 or result[0][3] != "0"):
         raise ValueError("History batch keys are missing, duplicated, noncanonical or oversized")
+    percentage_columns = tuple(name for name in columns if name.endswith("_pct"))
+    if sql(history_row_integrity_sql(staging, percentage_columns)) != [["0"]]:
+        raise ValueError("History batch includes inconsistent CDC row attribution or observations")
     if table_info:
         matches = sql(history_preflight(table, staging, primary_key))
         if matches != [[result[0][0], result[0][0]]]:

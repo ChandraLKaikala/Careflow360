@@ -356,6 +356,10 @@ def main(command):
             raise ValueError("Unexpected source revision or branch")
         if fingerprint != staged_digest(observed, revision, pack(rows)):
             raise ValueError("Staged public CDC snapshot does not match its validation digest")
+        observed_at = datetime.fromisoformat(observed)
+        if observed_at.utcoffset() != timedelta(0):
+            raise ValueError("Invalid staged CDC observation timestamp")
+        source.verify_window(rows, observed_at.date())
         publish(rows, observed, revision)
     else:
         raise ValueError("Specify fetch or publish")

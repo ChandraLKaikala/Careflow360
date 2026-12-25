@@ -24,3 +24,5 @@ Before merging into an existing table, the publisher checks that each staged key
 The publisher checks staged source keys for uniqueness, nonempty values and canonical spacing before merging. Databricks SQL evidence must describe the same statement and a complete result.
 
 The history fetch reports the number of source rows used to build Parquet. Both CDC adapters validate the provider’s full local midnight timestamp and parse JSON decimal metrics before rounding to the published scale.
+
+Before the Delta MERGE, the warehouse independently verifies each staged row’s report key, CDC dataset and URL, geography, Saturday report date and Wednesday occupancy date. The out-of-range flag must be present and cannot be false for a stored percentage above 100. A true flag remains valid when rounding hides the original anomaly.

@@ -244,3 +244,17 @@ class PublicWindowTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "readback"):
                 runner.publish(ROWS, now, SHA)
             self.assertIn("COUNT(*) OVER (PARTITION BY observed_at)", sql.call_args.args[0])
+
+    def test_publish_rechecks_complete_rows_even_with_matching_envelope_digest(self):
+        now = datetime.now(timezone.utc)
+        rows = window(None, now.date())
+        for invalid in (rows[:-1], [{**rows[0], "week_ending":rows[0]["week_ending"].replace("-", "")}, *rows[1:]]):
+            with self.subTest(rows=len(invalid)), TemporaryDirectory() as scratch, patch.dict(os.environ, {
+                "RUNNER_TEMP": scratch, "GITHUB_SHA": SHA, "GITHUB_REF": "refs/heads/main",
+            }), patch.object(runner, "publish") as publish:
+                observed = now.isoformat()
+                envelope = [observed, invalid, SHA, runner.staged_digest(observed, SHA, runner.pack(invalid))]
+                (Path(scratch) / "public-window.json").write_text(json.dumps(envelope))
+                with self.assertRaisesRegex(ValueError, "CDC reporting window"):
+                    runner.main("publish")
+                publish.assert_not_called()

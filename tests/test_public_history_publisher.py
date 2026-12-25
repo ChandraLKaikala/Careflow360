@@ -117,7 +117,7 @@ class HistoryPublicationTest(unittest.TestCase):
             with self.subTest(matches=matches), tempfile.TemporaryDirectory() as directory:
                 responses = [
                     [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
-                    [["1", "1", "5", "0"]], matches, [], [["1", "1", "0"]],
+                    [["1", "1", "5", "0"]], [["0"]], matches, [], [["1", "1", "0"]],
                 ]
                 batch = Path(directory) / "batch.parquet"
                 batch.write_bytes(b"PAR1fixturePAR1")
@@ -133,8 +133,8 @@ class HistoryPublicationTest(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "duplicate existing history keys"):
                             publisher.publish(batch, "a" * 40, digest)
                 queries = [call.args[0] for call in sql.call_args_list]
-                self.assertIn("FULL OUTER JOIN", queries[6])
-                self.assertTrue(queries[6].startswith("SELECT count(*)"))
+                self.assertIn("FULL OUTER JOIN", queries[7])
+                self.assertTrue(queries[7].startswith("SELECT count(*)"))
                 self.assertEqual(sum("MERGE INTO" in query for query in queries), int(can_merge))
                 self.assertEqual(
                     [call.args[0] for call in files.call_args_list],
@@ -186,3 +186,22 @@ class HistoryPublicationTest(unittest.TestCase):
                     publisher.files_request("PUT", "/Volumes/example/project/staging/batch.parquet",
                                             batch, expected_digest=digest)
                 opener.return_value.open.assert_not_called()
+
+    def test_bad_staged_cdc_attribution_never_reaches_history_merge(self):
+        marker = publisher.MARKER
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "batch.parquet"
+            path.write_bytes(b"PAR1fixturePAR1")
+            digest = publisher.file_digest(path)
+            with (
+                patch.object(publisher.refresh, "statement", side_effect=[
+                    [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
+                    [["1", "1", "30", "0"]], [["1"]],
+                ]) as sql,
+                patch.object(publisher, "files_request") as files,
+                patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
+            ):
+                with self.assertRaisesRegex(ValueError, "inconsistent CDC"):
+                    publisher.publish(path, "a" * 40, digest)
+                self.assertFalse(any("MERGE INTO" in call.args[0] for call in sql.call_args_list))
+                self.assertEqual([call.args[0] for call in files.call_args_list], ["PUT"])

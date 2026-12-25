@@ -142,7 +142,20 @@ def verify_window(rows, today):
     """Check coverage through the latest available Saturday, allowing publication lag."""
     first = max(today - timedelta(weeks=_WEEKS), _FIRST_COMPARABLE_WEEK)
     first += timedelta(days=(5 - first.weekday()) % 7)
-    keys = {(date.fromisoformat(row["week_ending"]), row["jurisdiction"]) for row in rows}
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("Incomplete or inconsistent CDC reporting window")
+    keys = set()
+    for row in rows:
+        if (not isinstance(row, dict) or not isinstance(row.get("week_ending"), str)
+                or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", row["week_ending"])
+                or not isinstance(row.get("jurisdiction"), str)
+                or row["jurisdiction"] not in _JURISDICTIONS):
+            raise ValueError("Incomplete or inconsistent CDC reporting window")
+        try:
+            week = date.fromisoformat(row["week_ending"])
+        except ValueError as error:
+            raise ValueError("Incomplete or inconsistent CDC reporting window") from error
+        keys.add((week, row["jurisdiction"]))
     latest = max(week for week, _ in keys)
     expected = {(first + timedelta(weeks=n), code)
                 for n in range(_WEEKS) if first + timedelta(weeks=n) <= latest
