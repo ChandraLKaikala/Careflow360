@@ -167,3 +167,5 @@ Official references:
 ### Isolated acceptance readback
 
 The CLI readers reject duplicate JSON fields and nonfinite numeric evidence. SQL verification requests at most 100 rows and 1 MB per statement and checks inline shape, column order and the polling deadline. An incomplete or inconsistent response is a failed verification. Recollect evidence with the same reviewed version of all scripts before planning a cutover. These checks do not approve a migration, pause the live job or reset a checkpoint.
+
+The release checks compare execution identity, notification destinations and activation settings. A partial API response or conflicting binding blocks verification. Review the saved plan and full readback before retrying.

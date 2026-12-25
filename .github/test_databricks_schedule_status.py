@@ -22,6 +22,16 @@ def fake_run(run_id, when, trigger="PERIODIC", state="TERMINATED", result="SUCCE
 
 
 class ScheduleStatusTests(unittest.TestCase):
+    def test_reported_duration_must_fit_the_observation_interval(self):
+        run = fake_run(101, self.tick)
+        end = run["start_time"] + 1000
+        for invalid in (dict(run, end_time=end, run_duration=3600000),
+                        dict(run, run_duration=86400000)):
+            with self.subTest(run=invalid):
+                self.assertEqual(summarize(self.schedule, [invalid], self.now)["status"], "HISTORY_NOT_EVALUATED")
+        valid = dict(run, end_time=end, run_duration=1000)
+        self.assertEqual(summarize(self.schedule, [valid], self.now)["status"], "SUCCEEDED")
+
     def setUp(self):
         self.tick = datetime(2026, 12, 10, 2, tzinfo=UTC)
         self.now = self.tick + timedelta(hours=3)

@@ -19,6 +19,7 @@ from databricks_release_check import (
     check_job_timeouts,
     configured_job_budget,
     check_plan,
+    smoke_check,
     check_saved_job_entrypoints,
     check_single_writer,
     databricks_get,
@@ -27,6 +28,26 @@ from databricks_release_check import (
 
 
 class DeploymentPlanTests(unittest.TestCase):
+    @patch("databricks_release_check.databricks_get")
+    def test_summary_binding_alias_rejected_before_live_checks(self, read):
+        for resource, (_, identity) in PROTECTED_RESOURCES.items():
+            kind, key = resource.split(".", 1)
+            resources = {kind: {key: {"id": identity}, "alias": {"id": identity}}}
+            with patch.dict(PROTECTED_RESOURCES, {resource: PROTECTED_RESOURCES[resource]}, clear=True):
+                with self.subTest(resource=resource), self.assertRaisesRegex(SystemExit, "binding"):
+                    smoke_check({"resources": resources}, {})
+        read.assert_not_called()
+
+    def test_another_resource_cannot_claim_an_adopted_binding(self):
+        for resource, (field, identity) in PROTECTED_RESOURCES.items():
+            kind = resource.split(".", 1)[0]
+            for state in ({"remote_state": {field: identity}},
+                          {"new_state": {"value": {field: identity}}}):
+                plan = copy.deepcopy(self.plan)
+                plan["plan"][f"resources.{kind}.alias"] = {"action": "update", **state}
+                with self.subTest(resource=resource, state=state), self.assertRaisesRegex(SystemExit, "binding"):
+                    check_plan(plan)
+
     def setUp(self):
         self.plan = {
             "plan_version": 2,
@@ -303,6 +324,34 @@ class LiveTimeoutTests(unittest.TestCase):
 
 
 class ProtectedTaskEntryPointTests(unittest.TestCase):
+    def test_plan_and_readback_reject_execution_policy_drift(self):
+        for phase in ("update", "skip", "live"):
+            for change in (
+                lambda job: job.update(run_as={"user_name": "other@example.invalid"}),
+                lambda job: job.update(trigger={"pause_status": "UNPAUSED"}),
+                lambda job: job.update(continuous={"pause_status": "UNPAUSED"}),
+                lambda job: job.update(email_notifications={"on_failure": ["other@example.invalid"]}),
+                lambda job: job["tasks"][0].update(webhook_notifications={"on_success": [{"id": "other"}]}),
+                lambda job: job["tasks"][0].update(disabled=True),
+                lambda job: job["tasks"][0].update(disabled=0),
+                lambda job: job["tasks"][0].update(condition_task=None),
+            ):
+                actual = copy.deepcopy(self.target if phase == "update" else self.live)
+                change(actual)
+                with self.subTest(phase=phase, change=change), self.assertRaises(SystemExit):
+                    if phase == "live":
+                        check_job_entrypoints(actual, self.target, "jobs.example")
+                    else:
+                        entry = {"action": phase, "new_state": {"value": actual}, "remote_state": actual}
+                        check_saved_job_entrypoints({"plan": {"resources.jobs.example": entry}},
+                                                    {"resources": {"jobs": {"example": self.target}}})
+
+    def test_service_defaults_do_not_change_execution_policy(self):
+        observed = copy.deepcopy(self.live)
+        observed.update(email_notifications={}, webhook_notifications={}, run_as_user_name="derived")
+        observed["tasks"][0].update(disabled=False, email_notifications={"on_failure": []})
+        check_job_entrypoints(observed, self.target, "jobs.example")
+
     def setUp(self):
         self.notebook = {
             "task_key": "train",
@@ -563,6 +612,17 @@ class ProtectedTaskEntryPointTests(unittest.TestCase):
 
 class LiveIdentityTests(unittest.TestCase):
     @patch("databricks_release_check.subprocess.run")
+    def test_error_or_partial_page_does_not_certify_readback(self, run):
+        response = {"job_id": 123, "settings": {}}
+        for marker in ({"error_code": "ERROR"}, {"error": {"message": "fixture"}},
+                       {"next_page_token": "more"}, {"prev_page_token": "prior"}, {"has_more": True}):
+            run.return_value.stdout = json.dumps(dict(response, **marker))
+            with self.subTest(marker=marker), self.assertRaises(SystemExit):
+                databricks_get("jobs", "123")
+        run.return_value.stdout = json.dumps(dict(response, next_page_token="", has_more=False))
+        self.assertEqual(databricks_get("jobs", "123")["job_id"], 123)
+
+    @patch("databricks_release_check.subprocess.run")
     def test_readback_requires_exact_resource_and_valid_shape(self, run):
         for kind, identity, response in (
             ("jobs", "123", {"job_id": 123, "settings": {}}),
@@ -669,6 +729,11 @@ class AuthenticationTests(unittest.TestCase):
         for payload in (
             b'{"error_code":"UNAUTHENTICATED"}',
             b'{"jobs":null}',
+            b'{"jobs":[],"error":"access denied"}',
+            b'{"jobs":[{"job_id":9223372036854775808}]}',
+            b'{"jobs":[],"has_more":true}',
+            b'{"jobs":[],"next_page_token":true}',
+            b'{"jobs":[],"value":' + b'[' * 2000 + b']' * 2000 + b'}',
             b'{"jobs":[{"job_id":true}]}',
             b'{"jobs":[{"job_id":1},{"job_id":2}]}',
             b'{"jobs":[],"has_more":"false"}',
