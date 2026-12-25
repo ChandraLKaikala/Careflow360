@@ -1,5 +1,7 @@
 # CareFlow360 — Hospital capacity and operations analytics
 
+The [project usage dashboard](docs/PROJECT_RUN_CONSUMPTION.md) reports attributed DBUs for all three jobs. Synthetic vital comparisons require complete timestamps and five-class intake predictions.
+
 **Public hospital reporting** analyzes observed CDC NHSN weekly bed capacity, occupancy and respiratory admissions by jurisdiction. The historical series begins November 9, 2024 and preserves both revised figures and figures as initially released. The current window requires complete weekly geography coverage through the latest available Saturday. Its publisher validates the staged metric types and leaves out-of-range occupancy and coverage unavailable before computing weekly changes. Historical refreshes stop if previously ingested keys disappear. [Public-data guide](public_data/README.md) · [Historical data guide](public_data/HISTORY.md)
 
 - Revised CDC NHSN series with subsequent corrections and backfill. [Dataset ua7e-t2fy](https://data.cdc.gov/d/ua7e-t2fy) · [JSON API](https://data.cdc.gov/resource/ua7e-t2fy.json)

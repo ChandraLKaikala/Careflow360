@@ -264,12 +264,18 @@ def match_vital_revisions(evaluation, vitals, intake_predictions):
             raise ValueError("Synthetic vital evidence requires complete canonical identities")
     if evaluation.duplicated(keys).any() or vitals.duplicated("event_id").any():
         raise ValueError("Synthetic evaluation encounters and vital events must have unique keys")
-    if len(intake_predictions) != len(evaluation):
+    predicted = np.asarray(intake_predictions, dtype=object)
+    if predicted.shape != (len(evaluation),):
         raise ValueError("Intake prediction length differs from the evaluation cohort")
+
+    if any(isinstance(v, (bool, np.bool_)) or not isinstance(v, (int, np.integer, float, np.floating))
+           or v not in (1, 2, 3, 4, 5) for v in predicted):
+        raise ValueError("Intake predictions require a valid five-class acuity label")
 
     def as_utc(values):
         offsets = values.map(lambda value: isinstance(value, str)
-                             and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T.+(?:Z|[+-][0-9]{2}:[0-9]{2})",
+                             and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+                                              r"(?:\.[0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])",
                                               value) is not None)
         if not offsets.all():
             raise ValueError("Synthetic vital evidence requires timezone-aware event timestamps")
@@ -278,7 +284,7 @@ def match_vital_revisions(evaluation, vitals, intake_predictions):
             raise ValueError("Synthetic vital evidence contains an invalid event timestamp")
         return parsed
 
-    keyed = evaluation.assign(_intake_prediction=np.asarray(intake_predictions))
+    keyed = evaluation.assign(_intake_prediction=predicted.astype(np.int64))
     keyed["_intake_timestamp"] = as_utc(keyed["event_ts"])
     revisions = vitals.assign(_vital_timestamp=as_utc(vitals["event_ts"]))
     eligible = revisions.merge(keyed[keys + ["_intake_timestamp"]], on=keys, validate="many_to_one")
@@ -288,6 +294,18 @@ def match_vital_revisions(evaluation, vitals, intake_predictions):
         latest.drop(columns=["_intake_timestamp", "_vital_timestamp"]), on=keys, how="inner",
         validate="one_to_one", suffixes=("", "_updated"),
     )
+
+
+def read_champion_identity(client, name, pinned_version):
+    """Check both UC references before and after the benchmark."""
+    alias = client.get_model_version_by_alias(name, "Champion")
+    pinned = client.get_model_version(name, pinned_version)
+    for record in (alias, pinned):
+        if (record.name != name or record.version != pinned_version or record.status != "READY"
+                or not isinstance(record.run_id, str) or not record.run_id
+                or record.run_id != record.run_id.strip() or record.run_id != alias.run_id):
+            raise RuntimeError("Champion and pinned version require the same READY model and run")
+    return pinned
 
 
 def evaluate(pinned_version, model_source=None, validation_id=None, experiment_path=None):
@@ -329,9 +347,7 @@ def evaluate(pinned_version, model_source=None, validation_id=None, experiment_p
             raise ValueError("Pinned Champion version must be a positive decimal identity")
         model = "workspace.careflow360_gold.triage_acuity_model"
         remote = mlflow.MlflowClient(tracking_uri="databricks", registry_uri="databricks-uc")
-        before = remote.get_model_version_by_alias(model, "Champion")
-        if before.version != pinned_version or not isinstance(before.run_id, str) or not before.run_id:
-            raise RuntimeError("Pinned Champion identity differs from the current verified version")
+        before = read_champion_identity(remote, model, pinned_version)
         mlflow.set_tracking_uri("databricks")
         mlflow.set_registry_uri("databricks-uc")
         champion = mlflow.sklearn.load_model(f"models:/{model}/{pinned_version}")
@@ -383,7 +399,7 @@ def evaluate(pinned_version, model_source=None, validation_id=None, experiment_p
                 scope["training_release_manifest"](training, candidate, "force", datetime.now(timezone.utc)),
             )
     if pinned_version is not None:
-        after = remote.get_model_version_by_alias(model, "Champion")
+        after = read_champion_identity(remote, model, pinned_version)
         if (after.version, after.run_id) != (before.version, before.run_id):
             raise RuntimeError("Pinned Champion identity changed during synthetic evaluation")
 

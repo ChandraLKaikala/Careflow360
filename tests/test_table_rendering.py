@@ -22,9 +22,10 @@ TABLES = {
 
 
 class RenderingTests(unittest.TestCase):
-    def test_public_descriptions_survive_workspace_line_serialization(self):
-        public = Path(__file__).resolve().parents[1] / "public_data"
-        for path in public.glob("*.lvdash.json"):
+    def test_dashboard_descriptions_survive_workspace_line_serialization(self):
+        root = Path(__file__).resolve().parents[1]
+        for filename in TABLES:
+            path = root / filename
             for page in json.loads(path.read_text())["pages"]:
                 self.assertEqual(list(page), ["name", "displayName", "layout", "pageType", "layoutVersion"])
                 for entry in page["layout"]:

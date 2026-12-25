@@ -30,7 +30,17 @@ class VitalAlignment(unittest.TestCase):
         for field, value in (("event_id", "  "), ("patient_id", " c"),
                              ("event_ts", "2026-01-01T07:00:00"), ("event_ts", 3)):
             with self.subTest(field=field, value=value):
-                bad = vitals.copy()
+                bad = vitals.astype(object)
                 bad.loc[0, field] = value
                 with self.assertRaises(ValueError):
                     match(intake, bad, [1, 2, 5])
+
+        for stamp in ("2026-01-01T05:00:00-00:60", "2026-01-01T07:00:00.0000001Z",
+                      "2026-01-01T07:00:00+24:00", "2026-01-01T07Z"):
+            for side in ("intake", "vital"):
+                with self.subTest(stamp=stamp, side=side), self.assertRaises(ValueError):
+                    match(intake.assign(event_ts=stamp) if side == "intake" else intake,
+                          vitals.assign(event_ts=stamp) if side == "vital" else vitals, [1, 2, 5])
+        for bad_label in (True, 0, 6, "2", 2.5, np.nan, None):
+            with self.subTest(bad_label=bad_label), self.assertRaises(ValueError):
+                match(intake, vitals, [1, bad_label, 5])

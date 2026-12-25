@@ -36,8 +36,6 @@
     {
       "name": "project_run_consumption",
       "displayName": "Project Run Consumption",
-      "pageType": "PAGE_TYPE_CANVAS",
-      "layoutVersion": "GRID_V1",
       "layout": [
         {
           "widget": {
@@ -45,9 +43,7 @@
             "multilineTextboxSpec": {
               "lines": [
                 "## Project Run Consumption\n",
-                "DBUs attributed to the three bound jobs in the last 30 calendar dates, including today. ",
-                "A blank DBU total indicates that no matching records are available. Recent usage may arrive later. ",
-                "The totals include billing corrections and cover attributed job usage only."
+                "DBUs attributed to the three bound jobs in the last 30 calendar dates, including today. A blank DBU total indicates that no matching records are available. Recent usage may arrive later. The totals include billing corrections and cover attributed job usage only."
               ]
             }
           },
@@ -128,7 +124,9 @@
             "height": 4
           }
         }
-      ]
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
     }
   ]
 }
