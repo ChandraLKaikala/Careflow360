@@ -27,20 +27,20 @@ class ProspectivePairs(unittest.TestCase):
                 high_occupancy int, absolute_error real, forecast_beds real,
                 actual_beds int, capacity int)""")
             rows = [
-                ("2026-10-01","2026-10-02","ICU","persistence",0,1,6,5,10),
-                ("2026-10-01","2026-10-02","ICU","trailing_three_days",0,2,7,5,10),
-                ("2026-10-02","2026-10-03","ICU","persistence",0,1,6,5,10),
-                ("2026-10-02","2026-10-03","ICU","trailing_three_days",0,2,7,5,10),
-                ("2026-10-02","2026-10-03","ICU","trailing_three_days",0,2,7,5,10),
-                ("2026-10-03","2026-10-04","ICU","persistence",0,1,6,5,10),
-                ("2026-10-03","2026-10-04","ICU","trailing_three_days",0,2,8,6,10),
+                ("2026-10-01","2026-10-02","ICU","persistence",0,1,6,5,40),
+                ("2026-10-01","2026-10-02","ICU","trailing_three_days",0,2,7,5,40),
+                ("2026-10-02","2026-10-03","ICU","persistence",0,1,6,5,40),
+                ("2026-10-02","2026-10-03","ICU","trailing_three_days",0,2,7,5,40),
+                ("2026-10-02","2026-10-03","ICU","trailing_three_days",0,2,7,5,40),
+                ("2026-10-03","2026-10-04","ICU","persistence",0,1,6,5,40),
+                ("2026-10-03","2026-10-04","ICU","trailing_three_days",0,2,8,6,40),
             ]
             db.executemany("INSERT INTO department_occupancy_errors VALUES (?,?,?,?,?,?,?,?,?)", rows)
             db.executemany("INSERT INTO department_occupancy_errors VALUES (?,?,?,?,?,?,?,?,?)", [
-                ("2026-10-01","2026-10-02","ICU","same_weekday",0,0,5,5,10),
-                ("2026-10-01","2026-10-02","ICU","unrecognized",0,0,5,5,10),
-                ("2026-09-30","2026-10-01","ICU","persistence",0,0,5,5,10),
-                ("2026-09-30","2026-10-01","ICU","trailing_three_days",0,0,5,5,10),
+                ("2026-10-01","2026-10-02","ICU","same_weekday",0,0,5,5,40),
+                ("2026-10-01","2026-10-02","ICU","unrecognized",0,0,5,5,40),
+                ("2026-09-30","2026-10-01","ICU","persistence",0,0,5,5,40),
+                ("2026-09-30","2026-10-01","ICU","trailing_three_days",0,0,5,5,40),
             ])
             results = evaluate(db)
             self.assertEqual(results, [
@@ -57,6 +57,19 @@ class ProspectivePairs(unittest.TestCase):
                 with self.subTest(params=params):
                     self.assertEqual(evaluate(db, **params),
                                      [(None, None, None, 0, None, None, None, expected)])
+
+
+class ProspectiveSettingEvidence(unittest.TestCase):
+    def test_differs_from_valid_warehouse_capacity_cannot_certify(self):
+        with sqlite3.connect(":memory:") as db:
+            db.execute("""CREATE TABLE department_occupancy_errors (
+                origin_day text,target_day text,department text,method text,high_occupancy int,
+                absolute_error real,forecast_beds real,actual_beds int,capacity int)""")
+            for department, capacity in (("ICU",80),(" ICU",40),("Other",80)):
+                for method in ("persistence","same_weekday"):
+                    db.execute("INSERT INTO department_occupancy_errors VALUES (?,?,?,?,?,?,?,?,?)",
+                               ("2026-10-01","2026-10-02",department,method,0,0,5,5,capacity))
+            self.assertEqual(evaluate(db), [(None,None,None,0,None,None,None,"NO_ELIGIBLE_MATCHES")])
 
 
 if __name__ == "__main__":

@@ -40,11 +40,13 @@ Six fabricated policies become stable Delta chunks with source metadata and Chan
 
 ## Step 7 — Keep optional work outside the daily job
 
-Notebook 07 runs ordinary SQL, keyword groups and a moving-average baseline. Notebook 09 compares small CPU models without promotion. Notebook 11 optionally classifies at most 50 complaints when the workspace permits the function. The app and Genie are separately managed extensions. These do not justify claiming every Databricks AI feature has been deployed or tested.
+Notebook 07 runs ordinary SQL, keyword groups and a moving-average baseline. Its UTC forecast origin uses the six most recent closed hours. Missing or invalid admission counts yield unknown demand. A transfer-only hour does not certify zero admissions. The executive aggregate requires a nonempty snapshot with one canonical patient per row and known admission status. Notebook 09 compares small CPU models without promotion. Notebook 11 optionally classifies at most 50 complaints when the workspace permits the function. The app and Genie are separately managed extensions. These do not justify claiming every Databricks AI feature has been deployed or tested.
 
 ## Step 8 — Reconcile before calling a run accepted
 
 The seven-task job generates, refreshes, creates views, runs model/policy tasks, validates and performs guarded maintenance. Validate the immutable manifest through Bronze, Silver, Patient 360 and current-run predictions. Individual Delta commits do not make all outputs atomic: a downstream failure can leave partial visible updates. Repair using the original evidence and repeat affected consumer checks.
+
+The validation task checks the committed generator manifest version, UTC timestamp, batch names and digests before trusting row counts. It requires exactly one generated ADT encounter per patient and rejects blank or padded prediction keys.
 
 ## Step 9 — Preserve recovery and governance
 

@@ -1,6 +1,7 @@
 """Execute the report's actual SQL filters and encounter joins against isolated fixtures."""
 import ast
 from pathlib import Path
+import re
 import sqlite3
 import unittest
 
@@ -84,8 +85,8 @@ class MonitoringObservationContract(unittest.TestCase):
         with sqlite3.connect(":memory:") as db:
             db.create_function("struct", 2, lambda v, r: repr((v, r)))
             db.create_function("int", 1, int)
-            db.execute("CREATE TABLE stored_predictions (patient_id,encounter_id,predicted_triage_acuity,model_version,model_run_id)")
-            db.execute("CREATE TABLE stored_labels (patient_id,encounter_id,triage_acuity)")
+            db.execute("CREATE TABLE stored_predictions (patient_id TEXT,encounter_id TEXT,predicted_triage_acuity INT,model_version TEXT,model_run_id TEXT)")
+            db.execute("CREATE TABLE stored_labels (patient_id TEXT,encounter_id TEXT,triage_acuity INT)")
             rows = [(1,1,2,"1","r"), (1,1,2,"1","r"), (2,1,3,"1","s"), (3,1,3,"1","r"),
                     (4,1,2,"1","r"), (4,1,3,"1","r"), (5,1,2,"1","r"), (5,1,2,"1","s")]
             db.executemany("INSERT INTO stored_predictions VALUES (?,?,?,?,?)", rows)
@@ -94,8 +95,10 @@ class MonitoringObservationContract(unittest.TestCase):
             for notebook in ("03_create_views.py", "04_train_triage_model.py"):
                 query = report_query(notebook, "triage_model_quality").split("AS WITH ", 1)[1]
                 query = "WITH " + query.replace("workspace.gold.triage_predictions", "stored_predictions").replace("workspace.gold.triage_training", "stored_labels")
-                self.assertEqual(sorted(r[0] for r in db.execute(query)), [1,2,5])
+                self.assertEqual(sorted(r[0] for r in db.execute(query)), ["2"])
             db.execute("CREATE TEMP VIEW quality AS " + query)
             agreement = report_query("04_train_triage_model.py", "triage_version_agreement")
             agreement = agreement.split(" AS\n", 1)[1].replace("workspace.gold.triage_model_quality", "quality")
-            self.assertEqual(sorted(db.execute(agreement)), [("1", 1, 0.0, "s"), ("1", 1, 100.0, "r")])
+            db.create_function("regexp", 2, lambda pattern, value: value is not None and bool(re.fullmatch(pattern, value)))
+            agreement = agreement.replace(" AS STRING)", " AS TEXT)").replace(" RLIKE ", " REGEXP ")
+            self.assertEqual(sorted(db.execute(agreement)), [("1", 1, 0.0, "s")])

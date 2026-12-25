@@ -1,6 +1,8 @@
 """Build the full comparable CDC NHSN hospital history as typed Parquet."""
 
 from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
+import re
 from urllib.parse import urlencode
 
 if __package__:
@@ -61,9 +63,12 @@ def _expected_count(read, resource, start, stop):
     if not isinstance(payload, list) or len(payload) != 1 or not isinstance(payload[0], dict):
         raise ValueError("CDC NHSN returned an invalid history count")
     count = payload[0].get("row_count")
-    if not isinstance(count, str) or not count.isascii() or not count.isdecimal():
+    if not isinstance(count, str) or not re.fullmatch(r"0|[1-9][0-9]{0,8}", count):
         raise ValueError("CDC NHSN returned an invalid history count")
-    return int(count)
+    parsed = int(count)
+    if parsed > (stop - start).days // 7 * len(_JURISDICTIONS):
+        raise ValueError("CDC NHSN returned an invalid history count")
+    return parsed
 
 
 def _page(read, resource, start, stop):
@@ -84,7 +89,7 @@ def _page(read, resource, start, stop):
 
 def _week_ending(row, start, stop):
     try:
-        timestamp = datetime.fromisoformat(row.get("weekendingdate", ""))
+        timestamp = source.reporting_timestamp(row.get("weekendingdate"))
     except (TypeError, ValueError) as exc:
         raise ValueError("CDC NHSN returned an invalid reporting date") from exc
     week = timestamp.date()
@@ -101,7 +106,9 @@ def _jurisdiction_level(jurisdiction):
     return "state_or_territory"
 
 
-def _records(read, today, vintage, dataset_id):
+def _records(read, today, vintage, dataset_id, *, revisions=None):
+    if not isinstance(vintage, str) or _DATASETS.get(vintage) != dataset_id:
+        raise ValueError("Unexpected CDC history source identity")
     # All page boundaries are Saturdays. Stop at the first uncompleted Saturday.
     end = today + timedelta(days=(5 - today.weekday()) % 7)
     resource = f"https://{HOST}/resource/{dataset_id}.json"
@@ -126,8 +133,9 @@ def _records(read, today, vintage, dataset_id):
             # Preserve percentages outside 0–100 in the published record and flag them.
             values = {field: source._number(row.get(cdc_field), cdc_field, sql_type)
                       for field, (cdc_field, sql_type) in source._FIELDS.items()}
-            out_of_range = any(field.endswith("_pct") and value is not None and value > 100
-                               for field, value in values.items())
+            out_of_range = any(field.endswith("_pct") and values[field] is not None
+                               and Decimal(str(row[cdc_field])) > 100
+                               for field, (cdc_field, _) in source._FIELDS.items())
             rows.append((f"{vintage}|{week}|{jurisdiction}", vintage, dataset_id, resource,
                          week, week - timedelta(days=3), jurisdiction, _jurisdiction_level(jurisdiction),
                          out_of_range, *values.values()))
@@ -146,7 +154,15 @@ def _records(read, today, vintage, dataset_id):
         week += _WEEK
     if revision != _source_version(read, dataset_id):
         raise ValueError(f"CDC NHSN {vintage} changed while reading its history. Retry the ingest.")
+    if revisions is not None:
+        revisions[dataset_id] = revision
     return rows
+
+
+def verify_revisions(read, revisions):
+    for dataset_id, revision in revisions.items():
+        if _source_version(read, dataset_id) != revision:
+            raise ValueError(f"CDC NHSN dataset {dataset_id} changed before publication. Retry the ingest.")
 
 
 def build(path):
@@ -154,10 +170,14 @@ def build(path):
     import duckdb
 
     today = datetime.now(timezone.utc).date()
-    rows = [row for vintage, dataset_id in _DATASETS.items() for row in _records(fetch, today, vintage, dataset_id)]
+    revisions = {}
+    rows = [row for vintage, dataset_id in _DATASETS.items()
+            for row in _records(fetch, today, vintage, dataset_id, revisions=revisions)]
+    verify_revisions(fetch, revisions)
     definitions = ", ".join(f"{column} {sql_type}" for column, sql_type in _SCHEMA.items())
     placeholders = ", ".join("?" for _ in COLUMNS)
     with duckdb.connect() as db:
         db.execute(f"CREATE TABLE history ({definitions})")
         db.executemany(f"INSERT INTO history VALUES ({placeholders})", rows)
         db.execute("COPY (SELECT * FROM history ORDER BY source_key) TO ? (FORMAT PARQUET, COMPRESSION ZSTD)", [str(path)])
+    return {"rows": len(rows)}

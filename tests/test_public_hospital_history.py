@@ -71,9 +71,18 @@ class CarePublicHistoryTests(unittest.TestCase):
         self.assertEqual(us["source_dataset_id"], "rhwp-grxi")
         self.assertEqual(us["occupancy_observation_date"], date(2024, 11, 6))
         self.assertTrue(us["has_out_of_range_percentage"])
-        self.assertEqual(us["inpatient_beds_reporting_pct"], 100.68)
+        self.assertEqual(us["inpatient_beds_reporting_pct"], Decimal("100.68"))
         self.assertEqual(us["covid_admissions"], 0)
         self.assertIsNone(us["influenza_admissions"])
+
+    def test_flags_original_coverage_even_when_target_rounding_would_hide_the_anomaly(self):
+        initial = reports(FIRST, history._STATE_AND_NATIONAL)
+        national = next(row for row in initial if row["jurisdiction"] == "USA")
+        national["numinptbedsperchosprep"] = "100.001"
+        rows = history._records(FakeCDC({"rhwp-grxi": initial}), SECOND, "initial_release", "rhwp-grxi")
+        us = next(dict(zip(history.COLUMNS, row)) for row in rows if row[0].endswith("|USA"))
+        self.assertTrue(us["has_out_of_range_percentage"])
+        self.assertEqual(us["inpatient_beds_reporting_pct"], Decimal("100.00"))
 
     def test_rejects_gaps_incomplete_partitions_duplicates_and_source_changes(self):
         third = SECOND + timedelta(weeks=1)
@@ -114,3 +123,49 @@ class CarePublicHistoryTests(unittest.TestCase):
             self.assertEqual(database.execute("SELECT max(inpatient_occupancy_pct) FROM history").fetchone(), (Decimal("77.1234"),))
             trend = database.execute(history.DASHBOARD_SQL.format(history="history")).fetchall()
             self.assertEqual([row[0] for row in trend], [FIRST])
+
+    def test_history_rows_must_start_on_complete_saturday_boundaries(self):
+        with self.assertRaisesRegex(ValueError, "reporting date"):
+            history._week_ending({"weekendingdate":"2024-11-09"}, FIRST, SECOND)
+
+    def test_history_publishes_source_row_count_for_traceable_build(self):
+        from unittest.mock import Mock
+        import sys
+        database = Mock()
+        connection = Mock()
+        connection.__enter__ = Mock(return_value=database)
+        connection.__exit__ = Mock(return_value=False)
+        fake_duckdb = Mock()
+        fake_duckdb.connect.return_value = connection
+        with patch.dict(sys.modules, {"duckdb": fake_duckdb}), patch.object(history, "_records", return_value=[("fixture",)]):
+            self.assertEqual(history.build(Path("fixture.parquet")), {"rows": 2})
+
+    def test_source_count_rejects_noncanonical_and_oversized_numbers(self):
+        for value in ("067", "9" * 4_500):
+            with self.subTest(size=len(value)), self.assertRaisesRegex(ValueError, "invalid history count"):
+                history._expected_count(lambda _: [{"row_count": value}], "resource", FIRST, SECOND)
+
+    def test_revised_and_initial_source_ids_cannot_be_mixed(self):
+        def unexpected_read(_url):
+            self.fail("Invalid source identity reached the public endpoint")
+
+        with self.assertRaisesRegex(ValueError, "source identity"):
+            history._records(unexpected_read, SECOND, "revised", "rhwp-grxi")
+
+    def test_second_feed_cannot_certify_changed_first_feed(self):
+        fake = FakeCDC({
+            "ua7e-t2fy": reports(FIRST),
+            "rhwp-grxi": reports(FIRST, history._STATE_AND_NATIONAL),
+        })
+        snapshot = {}
+
+        def read(url):
+            response = fake(url)
+            if "/api/views/ua7e-t2fy.json" in url and fake.metadata_calls["ua7e-t2fy"] == 3:
+                return {"rowsUpdatedAt": 101}
+            return response
+
+        with self.assertRaisesRegex(ValueError, "changed before publication"):
+            for vintage, dataset in history._DATASETS.items():
+                history._records(read, SECOND, vintage, dataset, revisions=snapshot)
+            history.verify_revisions(read, snapshot)

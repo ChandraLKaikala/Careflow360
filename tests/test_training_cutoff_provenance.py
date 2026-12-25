@@ -63,3 +63,26 @@ class TrainingCutoffProvenanceTests(unittest.TestCase):
                 resolve(start, None, "interactive-unversioned", now)
         with self.assertRaisesRegex(ValueError, "job_started_at_ms"):
             resolve("", None, "interactive-unversioned", now, start_ms=str(int(now.timestamp() * 1000)))
+
+    def test_intake_selection_rejects_noncanonical_identity_invalid_class_and_conflicting_payload(self):
+        query = nodes_from_source(ML_PATH, {"intake_fact_query"}, {"features": ["age"]})["intake_fact_query"]
+        with sqlite3.connect(":memory:") as db:
+            db.execute("""CREATE TABLE intake_source (
+                patient_id TEXT, encounter_id TEXT, event_id TEXT, event_ts TEXT,
+                _ingest_ts TEXT, triage_acuity INTEGER, age INTEGER
+            )""")
+            values = [
+                ("p", "e", "good", "2026-12-08", "2026-12-09", 2, 41),
+                ("p", "e", "good", "2026-12-08", "2026-12-09", 2, 41),
+                ("p", "e", " early", "2026-12-05", "2026-12-09", 3, 41),
+                ("p", "e", "bad-class", "2026-12-06", "2026-12-09", 8, 41),
+                ("p", "e", "ambiguous", "2026-12-07", "2026-12-09", 1, 40),
+                ("p", "e", "ambiguous", "2026-12-07", "2026-12-09", 1, 42),
+                (" p", "e", "other", "2026-12-05", "2026-12-09", 3, 45),
+                ("p", " e", "other", "2026-12-05", "2026-12-09", 3, 45),
+            ]
+            db.executemany("INSERT INTO intake_source VALUES (?,?,?,?,?,?,?)", values)
+            for options in ({}, {"historical": True}):
+                with self.subTest(options=options):
+                    results = db.execute(query("intake_source", **options), {"training_cutoff":"2026-12-10"}).fetchall()
+                    self.assertEqual([(r[0], r[1], r[2]) for r in results], [("p","e","good")])

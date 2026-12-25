@@ -41,40 +41,49 @@ for name in (flow_table, patient_table, complaint_table):
 # COMMAND ----------
 
 # DBTITLE 1,Hourly admission volume (historical observations)
-hourly_volume = (
-    spark.table(flow_table)
-    .groupBy("event_hour")
-    .agg(F.sum(F.when(F.col("event_type") == "A01_ADMIT", F.col("event_count"))
-               .otherwise(F.lit(0))).alias("admissions"))
-    .select(F.col("event_hour").alias("ts"), "admissions")
-    # Avoid a global sort before the temporary view: downstream display
-    # explicitly orders its bounded results; SQL aggregations need no sort.
-)
-if hourly_volume.limit(1).count() == 0:
-    raise RuntimeError("No hourly flow observations available. Run the pipeline first.")
-hourly_volume.createOrReplaceTempView("careflow_hourly_admissions")
-display(hourly_volume.orderBy(F.col("ts").desc()).limit(24))
+def admission_hourly_sql(flow_table):
+    return f"""
+        WITH flow_keys AS (
+          SELECT event_hour, department, event_type, COUNT(*) AS copies,
+                 COUNT(event_count) AS count_present, MIN(event_count) AS event_count
+          FROM {flow_table}
+          WHERE event_hour < date_trunc('HOUR', current_timestamp())
+            AND event_hour >= date_trunc('HOUR', current_timestamp()) - INTERVAL 7 DAYS
+          GROUP BY event_hour, department, event_type
+        )
+        SELECT event_hour AS ts,
+               CASE WHEN count_if(copies <> 1 OR count_present <> 1 OR event_count <= 0
+                  OR event_hour <> date_trunc('HOUR', event_hour)
+                  OR department IS NULL OR length(trim(department)) = 0 OR department <> trim(department)
+                  OR event_type IS NULL OR event_type NOT IN ('A01_ADMIT', 'A02_TRANSFER', 'A03_DISCHARGE')) = 0
+               THEN SUM(CASE WHEN event_type = 'A01_ADMIT' THEN event_count END) END AS admissions
+        FROM flow_keys GROUP BY event_hour
+    """
 
 # COMMAND ----------
 
 # DBTITLE 1,6-hour moving-average *baseline* forecast (12-hour horizon) (no AI endpoint required)
 # This produces a clearly labeled heuristic forecast, not a clinical forecast.
-forecast = spark.sql("""
-WITH last_hour AS (
-  SELECT MAX(ts) AS anchor FROM careflow_hourly_admissions
+# Anchor on the last closed UTC hour so stale data cannot forecast past hours.
+def admissions_forecast_sql(flow_table):
+    return f"""
+WITH hourly_admissions AS (
+  {admission_hourly_sql(flow_table)}
+), last_hour AS (
+  SELECT date_trunc('HOUR', current_timestamp()) - INTERVAL 1 HOUR AS anchor
 ), window_hours AS (
   SELECT EXPLODE(SEQUENCE(anchor - INTERVAL 5 HOURS,
                           anchor,
                           INTERVAL 1 HOUR)) AS ts
   FROM last_hour
 ), baseline AS (
-  -- Zero admissions are observed only when another flow record establishes
-  -- coverage of that hour. Missing hours are not evidence of zero demand.
+  -- The flow view does not certify complete hourly delivery. A transfer
+  -- or discharge row alone cannot establish that zero admissions occurred.
   SELECT CASE WHEN COUNT(o.admissions) = 6
               THEN ROUND(AVG(o.admissions), 2) END AS estimated_admissions_per_hour,
          COUNT(o.admissions) AS observed_hours
   FROM window_hours w
-  LEFT JOIN careflow_hourly_admissions o ON o.ts = w.ts
+  LEFT JOIN hourly_admissions o ON o.ts = w.ts
 ), future_hours AS (
   SELECT EXPLODE(SEQUENCE(anchor + INTERVAL 1 HOUR,
                           anchor + INTERVAL 12 HOURS,
@@ -82,18 +91,24 @@ WITH last_hour AS (
   FROM last_hour
 )
 SELECT f.forecast_hour, b.estimated_admissions_per_hour, b.observed_hours,
-       CASE WHEN b.observed_hours = 6 THEN 'covered' ELSE 'insufficient_observed_hours' END AS coverage_status,
-       '6-hour observed moving-average baseline (synthetic demo)' AS method
+       CASE WHEN b.observed_hours = 6 THEN 'six_observed_hours' ELSE 'insufficient_observed_hours' END AS coverage_status,
+       '6-hour closed UTC moving-average baseline (synthetic demo)' AS method
 FROM future_hours f CROSS JOIN baseline b
 ORDER BY f.forecast_hour
-""")
-display(forecast)
+"""
+
+# Pin the reporting calendar to the same UTC convention as the Gold flow view.
+spark.conf.set("spark.sql.session.timeZone", "UTC")
+hourly_volume = spark.sql(admission_hourly_sql(flow_table))
+display(hourly_volume.orderBy(F.col("ts").desc()).limit(24))
+display(spark.sql(admissions_forecast_sql(flow_table)))
 
 # COMMAND ----------
 
 # DBTITLE 1,Aggregate chief complaint keyword categories
 # This rule-based text categorization intentionally avoids patient-level output.
-categories = spark.sql(f"""
+def complaint_category_sql(complaint_table):
+    return f"""
 WITH labeled AS (
   SELECT CASE
     WHEN LOWER(chief_complaint_clean) RLIKE 'chest|palpitation' THEN 'Cardiac-related keyword'
@@ -103,26 +118,33 @@ WITH labeled AS (
     WHEN LOWER(chief_complaint_clean) RLIKE 'injury|laceration|fall' THEN 'Injury keyword'
     ELSE 'Other keyword' END AS keyword_group
   FROM {complaint_table}
+  WHERE chief_complaint_clean IS NOT NULL AND length(trim(chief_complaint_clean)) > 0
 )
 SELECT keyword_group, COUNT(*) AS complaint_records
 FROM labeled
 GROUP BY keyword_group
 ORDER BY complaint_records DESC
-""")
-display(categories)
+"""
+
+display(spark.sql(complaint_category_sql(complaint_table)))
 
 # COMMAND ----------
 
 # DBTITLE 1,Executive summary from current Patient 360
-kpis = spark.sql(f"""
+def executive_kpis_sql(patient_table):
+    return f"""
 SELECT COUNT(*) AS patient_360_rows,
-       SUM(CASE WHEN is_currently_admitted THEN 1 ELSE 0 END) AS active_patients,
-       SUM(CASE WHEN is_currently_admitted AND current_department='ICU'
-                THEN 1 ELSE 0 END) AS icu_patients,
-       ROUND(AVG(CASE WHEN is_currently_admitted THEN triage_acuity END), 2) AS avg_active_triage_acuity
+       count_if(is_currently_admitted) AS active_patients,
+       count_if(is_currently_admitted AND current_department='ICU') AS icu_patients,
+       ROUND(AVG(CASE WHEN is_currently_admitted AND triage_acuity BETWEEN 1 AND 5
+                      THEN triage_acuity END), 2) AS avg_active_triage_acuity
 FROM {patient_table}
-""")
-display(kpis)
+HAVING COUNT(*) > 0 AND COUNT(*) = COUNT(DISTINCT trim(patient_id))
+ AND count_if(patient_id IS NULL OR trim(patient_id) = '' OR patient_id <> trim(patient_id)
+              OR is_currently_admitted IS NULL) = 0
+"""
+
+display(spark.sql(executive_kpis_sql(patient_table)))
 
 # COMMAND ----------
 

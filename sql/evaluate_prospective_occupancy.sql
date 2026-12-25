@@ -1,6 +1,8 @@
 -- Match each issued alternative with persistence on the same department and target.
 -- The first UTC observation is the actual. Missing target days yield no scores.
-WITH bounds AS (
+WITH capacities(department, expected_capacity) AS (
+  VALUES ('Emergency',80),('Observation',60),('Medical',60),('Surgical',60),('ICU',40),('Telemetry',40)
+), bounds AS (
   SELECT try_cast(:holdout_start AS DATE) AS start_day,
          try_cast(:holdout_end AS DATE) AS end_day,
          try_cast(:registered_on AS DATE) AS registration_day
@@ -22,8 +24,8 @@ WITH bounds AS (
   WHERE status = 'READY' AND target_day >= start_day AND target_day < end_day
     AND method IN ('persistence', 'trailing_three_days', 'same_weekday')
 ), eligible AS (
-  SELECT * FROM counted WHERE key_rows = 1
-    AND actual_beds IS NOT NULL AND capacity > 0
+  SELECT counted.* FROM counted JOIN capacities USING (department) WHERE key_rows = 1
+    AND actual_beds IS NOT NULL AND capacity = expected_capacity
     AND actual_beds BETWEEN 0 AND capacity
     AND forecast_beds BETWEEN 0 AND capacity
     AND department IS NOT NULL AND length(trim(department)) > 0

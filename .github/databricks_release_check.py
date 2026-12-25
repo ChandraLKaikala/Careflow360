@@ -45,7 +45,17 @@ def check_authentication():
     )
     try:
         with build_opener(NoRedirect()).open(request, timeout=15) as response:
-            if response.status != 200 or not isinstance(json.load(response), dict):
+            limit = 1024 * 1024
+            raw = response.read(limit + 1)
+            if response.status != 200 or len(raw) > limit:
+                sys.exit("Databricks Jobs API returned an unexpected authentication response.")
+            evidence = parse_release_json(raw.decode("utf-8"))
+            jobs = evidence.get("jobs")
+            if (not isinstance(jobs, list) or len(jobs) > 1
+                    or any(not isinstance(job, dict) or type(job.get("job_id")) is not int
+                           or job["job_id"] <= 0 for job in jobs)
+                    or ("has_more" in evidence and type(evidence["has_more"]) is not bool)
+                    or "error_code" in evidence):
                 sys.exit("Databricks Jobs API returned an unexpected authentication response.")
     except HTTPError as error:
         sys.exit(f"Databricks Jobs API authentication probe failed with HTTP {error.code}.")
@@ -130,18 +140,33 @@ def check_compatibility(config):
 
 def check_plan(plan):
     entries = plan.get("plan")
-    if plan.get("plan_version") != 2 or plan.get("cli_version") != "1.30.0":
+    if type(plan.get("plan_version")) is not int or plan["plan_version"] != 2 or plan.get("cli_version") != "1.30.0":
         sys.exit("Unexpected Databricks deployment plan format or CLI version.")
     if not isinstance(entries, dict) or not entries:
         sys.exit("Databricks returned an empty or invalid deployment plan.")
 
+    for resource, entry in entries.items():
+        if not isinstance(entry, dict):
+            sys.exit(f"Invalid Databricks deployment plan entry: {resource}")
+        for state_name in ("remote_state", "new_state"):
+            state = entry.get(state_name)
+            if state is not None and not isinstance(state, dict):
+                sys.exit(f"Invalid Databricks deployment plan state: {resource}")
+
     for resource, (identity_key, identity) in PROTECTED_RESOURCES.items():
         entry = entries.get(f"resources.{resource}", {})
         actual = (entry.get("remote_state") or {}).get(identity_key)
-        if str(actual) != identity:
+        if type(actual) not in (str, int) or str(actual) != identity:
             sys.exit(f"Expected deployed resource binding is missing or changed: {resource}")
-        if entry.get("action") not in {"skip", "update"}:
+        action = entry.get("action")
+        if action not in ("skip", "update"):
             sys.exit(f"Expected deployed resource requires separate review: {resource}")
+        if action == "update":
+            proposed = (entry.get("new_state") or {}).get("value")
+            if isinstance(proposed, dict) and identity_key in proposed:
+                proposed_identity = proposed[identity_key]
+                if type(proposed_identity) not in (str, int) or str(proposed_identity) != identity:
+                    sys.exit(f"Proposed deployment changes the protected resource binding: {resource}")
         if resource.startswith("pipelines."):
             settings = entry["remote_state"]
             if entry["action"] == "update":
@@ -155,7 +180,7 @@ def check_plan(plan):
             sys.exit(f"Additional SQL warehouse or warehouse mutation requires review: {resource}")
         if action != "skip" and resource.startswith("resources.clusters."):
             sys.exit(f"Classic compute mutation is not allowed in Free Edition: {resource}")
-        if action not in {"skip", "create", "update"}:
+        if action not in ("skip", "create", "update"):
             sys.exit(f"Review required for deployment action on {resource}.")
         if action != "skip":
             print(f"{action} {resource}")
@@ -390,12 +415,31 @@ def check_job_entrypoints(observed, expected, resource, *, saved_plan=False, res
             return binding[1]
         return pipeline_id
 
+    def parameter_defaults(job):
+        declarations = job.get("parameters", [])
+        if not isinstance(declarations, list):
+            mismatch()
+        defaults = {}
+        for item in declarations:
+            if (not isinstance(item, dict) or set(item) != {"name", "default"}
+                    or not isinstance(item["name"], str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", item["name"])
+                    or not isinstance(item["default"], str) or item["name"] in defaults):
+                mismatch()
+            defaults[item["name"]] = item["default"]
+        return defaults
+
     target_tasks, actual_tasks = index_tasks(expected), index_tasks(observed)
-    if target_tasks.keys() != actual_tasks.keys():
+    if (target_tasks.keys() != actual_tasks.keys()
+            or parameter_defaults(observed) != parameter_defaults(expected)
+            or any(job.get("job_clusters") or job.get("git_source") for job in (expected, observed))):
         mismatch()
     check_job_environments(observed, expected, resource, saved_plan=saved_plan)
     for key, target in target_tasks.items():
         actual = actual_tasks[key]
+        if any(task.get("libraries") or any(task.get(field) is not None for field in
+                                           ("existing_cluster_id", "new_cluster", "job_cluster_key", "cluster_id"))
+               for task in (target, actual)):
+            mismatch(key)
         kinds = {name for name in target if name.endswith("_task") and target[name] is not None}
         actual_kinds = {name for name in actual if name.endswith("_task") and actual[name] is not None}
         if kinds != actual_kinds or len(kinds) != 1 or target.get("environment_key") != actual.get("environment_key"):
@@ -425,7 +469,11 @@ def check_job_entrypoints(observed, expected, resource, *, saved_plan=False, res
             actual_id = actual_entry.get("pipeline_id")
             if saved_plan:
                 actual_id = resolve_pipeline(actual_id, key)
-            if actual_id != target_id or actual_entry.get("full_refresh", False) is not target_entry.get("full_refresh", False):
+            target_refresh, actual_refresh = target_entry.get("full_refresh", False), actual_entry.get("full_refresh", False)
+            comparable = set(target_entry) | set(actual_entry)
+            comparable -= {"pipeline_id", "full_refresh"}
+            if (actual_id != target_id or type(target_refresh) is not bool or actual_refresh is not target_refresh
+                    or any(target_entry.get(field) != actual_entry.get(field) for field in comparable)):
                 mismatch(key)
         else:
             mismatch(key)

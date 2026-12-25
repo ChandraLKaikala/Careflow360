@@ -149,10 +149,9 @@ class FreeEditionMlTests(unittest.TestCase):
         self.assertIn('str(min(4000, int(old_parameters.get("max_local_rows", "4000"))))', helper)
         self.assertIn('"split_patient_holdout"', helper)
 
-    def test_streamlit_optional_app_does_not_require_arrow(self):
+    def test_flask_optional_app_does_not_require_arrow(self):
         source = (ROOT / "extensions/app/src/app.py").read_text(encoding="utf-8")
         self.assertIn("cursor.fetchmany(limit + 1)", source)
-        self.assertIn("pd.DataFrame.from_records(", source)
         self.assertNotIn("fetchall_arrow(", source)
         self.assertNotIn("SELECT patient_id", source)
 

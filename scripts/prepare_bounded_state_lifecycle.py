@@ -79,7 +79,7 @@ def prepare(cli, query, cutover, native):
         listing = cli("api", "get", "/api/2.1/unity-catalog/tables?catalog_name=" + quote_path(second["catalog"])
                       + "&schema_name=" + quote_path(second["candidate_schema"]) + "&max_results=1000")
         if (not isinstance(listing, dict) or not isinstance(listing.get("tables"), list)
-                or listing.get("next_page_token") or any(not isinstance(v, dict) or not isinstance(v.get("full_name"), str)
+                or listing.get("next_page_token") or listing.get("has_more") or any(not isinstance(v, dict) or not isinstance(v.get("full_name"), str)
                                                         for v in listing["tables"])):
             raise ValueError("Incomplete candidate alias collision inventory")
         names = sorted(item["full_name"] for item in listing["tables"])

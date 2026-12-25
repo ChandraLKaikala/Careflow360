@@ -1,7 +1,8 @@
 """CDC NHSN weekly hospital capacity and admissions by jurisdiction."""
 
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import re
 from urllib.parse import urlencode
 
 HOST = "data.cdc.gov"
@@ -41,7 +42,10 @@ for metric, cdc_field, group, _, sql_type in _MEASURES:
 def _number(value, field, sql_type):
     if value is None or value == "":
         return None
-    if type(value) not in (str, int, float) or len(str(value)) > 40:
+    if type(value) not in (str, int, float, Decimal) or len(str(value)) > 40:
+        raise ValueError(f"CDC NHSN returned an invalid number for {field}")
+    if isinstance(value, str) and not re.fullmatch(
+            r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", value):
         raise ValueError(f"CDC NHSN returned an invalid number for {field}")
     try:
         number = Decimal(str(value))
@@ -53,18 +57,31 @@ def _number(value, field, sql_type):
         if number != number.to_integral_value() or number > 2**63 - 1:
             raise ValueError(f"CDC NHSN returned an invalid count for {field}")
         return int(number)
-    if number >= 10**8:
+    precision, scale = map(int, re.fullmatch(r"DECIMAL\(([0-9]+), ([0-9]+)\)", sql_type).groups())
+    limit = 10 ** (precision - scale)
+    if number >= limit:
         raise ValueError(f"CDC NHSN returned an invalid percentage for {field}")
-    return float(number)
+    rounded = number.quantize(Decimal(10) ** -scale, rounding=ROUND_HALF_UP)
+    if rounded >= limit:
+        raise ValueError(f"CDC NHSN returned an invalid percentage for {field}")
+    return rounded
 
 
 def _snapshot_value(value, field, sql_type):
     # CDC can publish reporting coverage slightly above 100%. Keep the
     # jurisdiction's other measures and display unavailable coverage.
     number = _number(value, field, sql_type)
-    if field.endswith("_reporting_pct") and number is not None and number > 100:
+    if field.endswith("_reporting_pct") and number is not None and Decimal(str(value)) > 100:
         return None
-    return number
+    return float(number) if isinstance(number, Decimal) else number
+
+
+def reporting_timestamp(value):
+    """Parse CDC's local midnight values without accepting date-only shorthands."""
+    if not isinstance(value, str) or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?", value):
+        raise ValueError("CDC NHSN returned an invalid reporting date")
+    return datetime.fromisoformat(value)
 
 
 def feed(fetch, today):
@@ -95,7 +112,7 @@ def feed(fetch, today):
         if jurisdiction not in _JURISDICTIONS:
             raise ValueError("CDC NHSN returned an unexpected jurisdiction")
         try:
-            timestamp = datetime.fromisoformat(row.get("weekendingdate", ""))
+            timestamp = reporting_timestamp(row.get("weekendingdate"))
         except (TypeError, ValueError) as exc:
             raise ValueError("CDC NHSN returned an invalid reporting date") from exc
         week_ending = timestamp.date()
@@ -119,6 +136,32 @@ def feed(fetch, today):
     if (latest_week, "USA") not in records:
         raise ValueError("CDC NHSN returned no national row for the latest week")
     return [records[key] for key in sorted(records)]
+
+
+def verify_window(rows, today):
+    """Check coverage through the latest available Saturday, allowing publication lag."""
+    first = max(today - timedelta(weeks=_WEEKS), _FIRST_COMPARABLE_WEEK)
+    first += timedelta(days=(5 - first.weekday()) % 7)
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("Incomplete or inconsistent CDC reporting window")
+    keys = set()
+    for row in rows:
+        if (not isinstance(row, dict) or not isinstance(row.get("week_ending"), str)
+                or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", row["week_ending"])
+                or not isinstance(row.get("jurisdiction"), str)
+                or row["jurisdiction"] not in _JURISDICTIONS):
+            raise ValueError("Incomplete or inconsistent CDC reporting window")
+        try:
+            week = date.fromisoformat(row["week_ending"])
+        except ValueError as error:
+            raise ValueError("Incomplete or inconsistent CDC reporting window") from error
+        keys.add((week, row["jurisdiction"]))
+    latest = max(week for week, _ in keys)
+    expected = {(first + timedelta(weeks=n), code)
+                for n in range(_WEEKS) if first + timedelta(weeks=n) <= latest
+                for code in _JURISDICTIONS}
+    if latest >= today or len(keys) != len(rows) or keys != expected:
+        raise ValueError("Incomplete or inconsistent CDC reporting window")
 
 
 _TYPED_FIELDS = ",\n       ".join(

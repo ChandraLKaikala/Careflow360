@@ -93,15 +93,17 @@ def verify_prediction_pair_grain(prediction_table_name):
         failures.append(
             "Batch predictions contain duplicate (patient_id, encounter_id) rows"
         )
-    null_keys = (
+    invalid_keys = (
         spark.table(prediction_table_name)
-        .where(F.col("patient_id").isNull() | F.col("encounter_id").isNull())
+        .where("patient_id IS NULL OR encounter_id IS NULL OR trim(patient_id) = '' "
+               "OR trim(encounter_id) = '' OR trim(patient_id) <> patient_id "
+               "OR trim(encounter_id) <> encounter_id")
         .limit(1)
         .count()
     )
-    if null_keys:
+    if invalid_keys:
         failures.append(
-            "Batch predictions contain null patient_id or encounter_id keys"
+            "Batch predictions contain null, blank or noncanonical patient_id or encounter_id keys"
         )
     return failures
 
@@ -288,6 +290,8 @@ if spark.catalog.tableExists(command):
 
 def expected_stream_counts_from_manifest(run_id, patient_count, catalog_name, schema_name, volume_name):
     """Read the immutable generator manifest and verify the exact run contract."""
+    from datetime import datetime, timedelta, timezone
+    import math
     import re
     if not isinstance(run_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", run_id):
         raise ValueError("Invalid generator run identity")
@@ -309,7 +313,10 @@ def expected_stream_counts_from_manifest(run_id, patient_count, catalog_name, sc
                 raise RuntimeError("Duplicate generator manifest JSON key")
             result[key] = value
         return result
-    manifest = json.loads(text, object_pairs_hook=unique_pairs)
+    def reject_constant(_):
+        raise RuntimeError("Non-finite generator manifest value")
+
+    manifest = json.loads(text, object_pairs_hook=unique_pairs, parse_constant=reject_constant)
     if (not isinstance(manifest, dict) or manifest.get("run_id") != run_id
             or type(manifest.get("num_patients")) is not int
             or manifest["num_patients"] != patient_count):
@@ -318,7 +325,7 @@ def expected_stream_counts_from_manifest(run_id, patient_count, catalog_name, sc
         )
     counts = manifest.get("rows")
     names = ("triage", "vitals", "adt", "chief_complaints")
-    if type(manifest.get("format_version", 1)) is not int or manifest.get("format_version", 1) != 1:
+    if type(manifest.get("format_version")) is not int or manifest["format_version"] != 1:
         raise RuntimeError("Unsupported generator manifest format version")
     if not isinstance(counts, dict) or counts.keys() != set(names):
         raise RuntimeError("Generator manifest must have exactly four stream row counts")
@@ -327,6 +334,29 @@ def expected_stream_counts_from_manifest(run_id, patient_count, catalog_name, sc
         value = counts[name]
         if type(value) is not int or not minimum * patient_count <= value <= maximum * patient_count:
             raise RuntimeError(f"Generator manifest has invalid {name} count: {value!r}")
+    batch_count = manifest.get("num_batches")
+    batches = manifest.get("batches")
+    if (type(batch_count) is not int or not 1 <= batch_count <= 50
+            or not isinstance(batches, dict) or batches.keys() != set(names)):
+        raise RuntimeError("Invalid generator batch inventory")
+    timestamp = manifest.get("generated_at_utc")
+    try:
+        generated_at = datetime.fromisoformat(timestamp) if isinstance(timestamp, str) and timestamp.endswith("Z") else None
+    except ValueError as error:
+        raise RuntimeError("Invalid generator manifest timestamp") from error
+    if generated_at is None or generated_at > datetime.now(timezone.utc) + timedelta(minutes=5):
+        raise RuntimeError("Invalid generator manifest timestamp")
+    generated_batches = math.ceil(patient_count / math.ceil(patient_count / batch_count))
+    delay = manifest.get("seconds_between_batches")
+    if (type(delay) not in (int, float) or not 0 <= delay <= 300
+            or delay * (generated_batches - 1) > 300):
+        raise RuntimeError("Generator manifest delay exceeds its waiting budget")
+    paths = {f"batch_{run_id}_{index:04d}.json" for index in range(generated_batches)}
+    for entries in batches.values():
+        if (not isinstance(entries, dict) or entries.keys() != paths
+                or any(not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value)
+                       for value in entries.values())):
+            raise RuntimeError("Invalid generator batch names or digests")
     return {name: counts[name] for name in names}
 
 
@@ -443,7 +473,7 @@ def validate_replay_adt(table_name, expected_run_id, expected_patients):
           WHERE startswith(patient_id, :prefix)
           GROUP BY patient_id, encounter_id
         )
-        SELECT count(*) AS total,
+        SELECT count(*) AS total, count(DISTINCT patient_id) AS unique_patients,
                count_if(admits <> 1 OR transfers > 1 OR discharges > 1 OR discharge_with_bed > 0
                         OR invalid_type > 0 OR invalid_identity > 0
                         OR invalid_department > 0 OR admitted_department <> 'Emergency'
@@ -454,12 +484,15 @@ def validate_replay_adt(table_name, expected_run_id, expected_patients):
                         OR last_transfer >= discharged_at) AS invalid
         FROM encounters
     """, args={"prefix": f"P{expected_run_id}-"}).first()
-    if counts is None or any(type(counts[field]) is not int or counts[field] < 0 for field in ("total", "invalid")) or counts["invalid"] > counts["total"]:
+    if (counts is None or any(type(counts[field]) is not int or counts[field] < 0
+                              for field in ("total", "unique_patients", "invalid"))
+            or max(counts["invalid"], counts["unique_patients"]) > counts["total"]):
         return ["ADT lifecycle returned invalid count evidence"]
-    total, invalid = counts["total"], counts["invalid"]
-    print(f"Run {expected_run_id}: ADT lifecycle encounters={total}, invalid={invalid}")
-    if total != expected_patients or invalid:
-        return [f"ADT lifecycle failed: expected {expected_patients} valid encounters, got {total} with {invalid} violations"]
+    total, patients, invalid = counts["total"], counts["unique_patients"], counts["invalid"]
+    print(f"Run {expected_run_id}: ADT lifecycle encounters={total}, patients={patients}, invalid={invalid}")
+    if total != expected_patients or patients != total or invalid:
+        return [f"ADT lifecycle failed: expected {expected_patients} patients each with one valid encounter, "
+                f"got {total} encounters across {patients} patients with {invalid} violations"]
     return []
 
 

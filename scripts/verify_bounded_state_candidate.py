@@ -69,7 +69,10 @@ def read_receipt(path, *, max_bytes=65536):
         contents = source.read(max_bytes + 1)
     if len(contents) > max_bytes:
         raise ValueError(f"Verification receipt exceeds {max_bytes // 1024} KiB")
-    return json.loads(contents, object_pairs_hook=unique_pairs)
+    def reject_constant(_):
+        raise ValueError("Non-finite number in verification receipt")
+
+    return json.loads(contents, object_pairs_hook=unique_pairs, parse_constant=reject_constant)
 
 
 def latest_completed_update(cli, pipeline_id):
@@ -77,13 +80,20 @@ def latest_completed_update(cli, pipeline_id):
     pipeline = cli("pipelines", "get", pipeline_id)
     if (not isinstance(pipeline, dict) or pipeline.get("pipeline_id") != pipeline_id
             or pipeline.get("state") != "IDLE" or not isinstance(pipeline.get("spec"), dict)
-            or pipeline["spec"].get("continuous") is not False):
+            or pipeline["spec"].get("continuous") is not False
+            or pipeline["spec"].get("serverless") is not True):
         raise ValueError("Pipeline readback must confirm the expected idle triggered pipeline")
     response = cli("pipelines", "list-updates", pipeline_id, "--max-results", "1")
     updates = response.get("updates") if isinstance(response, dict) else None
     if (not isinstance(updates, list) or len(updates) != 1 or not isinstance(updates[0], dict)
+            or updates[0].get("pipeline_id") != pipeline_id
             or updates[0].get("state") != "COMPLETED" or updates[0].get("full_refresh") is not False
-            or not isinstance(updates[0].get("update_id"), str) or not updates[0]["update_id"]):
+            or not isinstance(updates[0].get("update_id"), str) or not UUID.fullmatch(updates[0]["update_id"])
+            or updates[0].get("validate_only", False) is not False
+            or updates[0].get("test_only", False) is not False
+            or updates[0].get("mode") not in (None, "DEFAULT")
+            or any(updates[0].get(key, []) != [] for key in
+                   ("full_refresh_selection", "reset_checkpoint_selection", "refresh_flow_selection"))):
         raise ValueError("Pipeline latest update must be completed and incremental")
     return pipeline["spec"], updates[0]["update_id"]
 
@@ -275,7 +285,8 @@ def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, ti
         "on_wait_timeout": "CONTINUE",
     })
     statement_id = response.get("statement_id") if isinstance(response, dict) else None
-    usable_id = isinstance(statement_id, str) and re.fullmatch(r"[0-9a-f-]{32,36}", statement_id)
+    if not isinstance(statement_id, str) or not UUID.fullmatch(statement_id):
+        raise RuntimeError("Invalid verification statement identity")
     terminal = {"SUCCEEDED", "FAILED", "CANCELED", "CLOSED"}
     known = terminal | {"PENDING", "RUNNING"}
     state = None
@@ -285,13 +296,11 @@ def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, ti
             reported_state = status.get("state") if isinstance(status, dict) else None
             if not isinstance(reported_state, str) or reported_state not in known:
                 raise RuntimeError("Invalid verification statement status")
-            if isinstance(response, dict) and response.get("statement_id", statement_id) != statement_id:
+            if response.get("statement_id") != statement_id:
                 raise RuntimeError("Verification statement identity changed")
             state = reported_state
             if state in terminal:
                 break
-            if not usable_id:
-                raise RuntimeError("Invalid verification statement identity")
             if clock() >= deadline:
                 raise TimeoutError("Read-only verification statement exceeded its polling budget")
             pause(min(2, max(0, deadline - clock())))
@@ -301,22 +310,33 @@ def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, ti
         if state != "SUCCEEDED":
             raise RuntimeError("Read-only verification statement did not succeed")
         result = response.get("result")
-        rows = result.get("data_array") if isinstance(result, dict) else None
-        if not isinstance(rows, list):
-            raise RuntimeError("Missing inline verification rows")
         manifest = response.get("manifest")
-        if (not isinstance(manifest, dict) or manifest.get("truncated") is not False
+        if not isinstance(result, dict):
+            raise RuntimeError("Missing inline verification result")
+        if not isinstance(manifest, dict):
+            raise RuntimeError("Incomplete migration verification result")
+        rows = result.get("data_array", [])
+        if not isinstance(rows, list) or any(not isinstance(row, list) for row in rows):
+            raise RuntimeError("Incomplete migration verification result")
+        expected = {"chunk_index": 0, "row_offset": 0, "row_count": len(rows)}
+        chunks = manifest.get("chunks")
+        if (manifest.get("truncated") is not False
                 or type(manifest.get("total_row_count")) is not int
                 or manifest["total_row_count"] != len(rows)
                 or type(manifest.get("total_chunk_count")) is not int
-                or manifest["total_chunk_count"] != 1
-                or result.get("next_chunk_index") is not None
-                or result.get("next_chunk_internal_link") is not None
-                or any(not isinstance(row, list) for row in rows)):
+                or manifest["total_chunk_count"] != int(bool(rows))
+                or any(key in result and (type(result[key]) is not int or result[key] != value)
+                       for key, value in expected.items())
+                or any(result.get(key) is not None for key in
+                       ("next_chunk_index", "next_chunk_internal_link", "external_links"))):
+            raise RuntimeError("Incomplete migration verification result")
+        if chunks is not None and (not isinstance(chunks, list) or len(chunks) != int(bool(rows))
+                or any(not isinstance(chunk, dict) or any(type(chunk.get(key)) is not int or chunk[key] != value
+                                                         for key, value in expected.items()) for chunk in chunks)):
             raise RuntimeError("Incomplete migration verification result")
         return rows
     except Exception:
-        if usable_id and state not in terminal:
+        if state not in terminal:
             try:
                 cli("api", "post", f"{endpoint}/{statement_id}/cancel", payload={})
             except Exception:
@@ -354,14 +374,16 @@ def validate_receipt(receipt, *, now=None):
     for key in ("catalog", "live_schema", "live_silver_schema", "candidate_schema"):
         identifier(receipt.get(key, ""))
     if (not receipt["candidate_schema"].endswith("_state_v2")
-            or receipt["candidate_schema"] == receipt["live_schema"]):
+            or receipt["candidate_schema"].casefold() in
+            {receipt["live_schema"].casefold(), receipt["live_silver_schema"].casefold()}):
         raise ValueError("Verification receipt is not for an isolated candidate")
     for key in ("candidate_pipeline_id", "candidate_update_id", "legacy_update_id"):
         if not isinstance(receipt.get(key), str) or not UUID.fullmatch(receipt[key]):
             raise ValueError("Invalid pipeline or update identity in verification receipt")
     if (receipt.get("legacy_pipeline_id") != LEGACY_PIPELINE_ID
-            or receipt["candidate_pipeline_id"] == LEGACY_PIPELINE_ID):
-        raise ValueError("Candidate and legacy pipeline identities must remain distinct")
+            or receipt["candidate_pipeline_id"] == LEGACY_PIPELINE_ID
+            or receipt["candidate_update_id"] == receipt["legacy_update_id"]):
+        raise ValueError("Candidate and legacy pipeline and update identities must remain distinct")
     table_ids = receipt.get("source_table_ids")
     if (not isinstance(table_ids, dict) or set(table_ids) != set(STREAMS)
             or any(not isinstance(value, str) or not UUID.fullmatch(value) for value in table_ids.values())
@@ -452,7 +474,8 @@ def main():
     parser.add_argument("--previous-verification", type=Path,
                         help="Compare against the receipt from the first incremental update")
     args = parser.parse_args()
-    if not args.candidate_schema.endswith("_state_v2") or args.candidate_schema == args.live_schema:
+    if (not args.candidate_schema.endswith("_state_v2")
+            or args.candidate_schema.casefold() in {args.live_schema.casefold(), args.live_silver_schema.casefold()}):
         parser.error("Use a distinct isolated candidate schema ending in _state_v2")
     if (not UUID.fullmatch(args.candidate_pipeline_id)
             or args.candidate_pipeline_id == LEGACY_PIPELINE_ID):

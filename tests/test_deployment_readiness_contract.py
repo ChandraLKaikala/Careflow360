@@ -123,7 +123,7 @@ class PolicyMergeContractTests(unittest.TestCase):
             "title": "Old", "text": "Original.", "source": "synthetic_demo_policy",
         }}
         class ExistingTable:
-            columns = ["chunk_id", "document_id", "title", "text", "source"]
+            dtypes = [(name, "string") for name in ("chunk_id", "document_id", "title", "text", "source")]
             def select(self, *columns):
                 return Source(state.values())
         class Source:
@@ -140,6 +140,7 @@ class PolicyMergeContractTests(unittest.TestCase):
             def alias(self, name):
                 self.alias_name = name
                 return self
+        before_merge = lambda: None
         class Builder:
             def __init__(self):
                 self.condition = None
@@ -150,16 +151,20 @@ class PolicyMergeContractTests(unittest.TestCase):
                 self.condition = key
                 return self
             def whenMatchedUpdateAll(self, condition=None):
-                self.when_changed = bool(condition)
+                self.when_changed = condition
                 return self
             def whenNotMatchedInsertAll(self):
                 self.when_inserted = True
                 return self
             def execute(self):
                 assert self.condition == "target.chunk_id = incoming.chunk_id"
-                assert self.when_changed and self.when_inserted
+                assert "target.document_id <=> incoming.document_id" in self.when_changed
+                assert "target.source <=> incoming.source" in self.when_changed
+                assert self.when_inserted
+                before_merge()
                 for row in self.incoming.rows:
-                    if row["chunk_id"] not in state or state[row["chunk_id"]] != row:
+                    existing = state.get(row["chunk_id"])
+                    if existing is None or all(existing[key] == row[key] for key in ("document_id", "source")):
                         state[row["chunk_id"]] = dict(row)
         class DeltaTable:
             @classmethod
@@ -172,10 +177,16 @@ class PolicyMergeContractTests(unittest.TestCase):
         delta_tables.DeltaTable = DeltaTable
         delta = types.ModuleType("delta")
         delta.tables = delta_tables
+        statements = []
+        storage_format = "delta"
+        def sql(statement):
+            statements.append(statement)
+            result = {"format": storage_format} if statement.startswith("DESCRIBE DETAIL") else {"value": "true"}
+            return types.SimpleNamespace(first=lambda: result)
         fake_spark = types.SimpleNamespace(
             catalog=types.SimpleNamespace(tableExists=lambda _: True),
             table=lambda _: ExistingTable(),
-            sql=lambda statement: types.SimpleNamespace(first=lambda: {"value": "true"}),
+            sql=sql,
         )
         merge = function_from_notebook(
             POLICY, "upsert_policy_chunks", {"verify_policy_chunk_identity": lambda *args: None},
@@ -193,6 +204,32 @@ class PolicyMergeContractTests(unittest.TestCase):
             snapshot = {k: dict(v) for k,v in state.items()}
             self.assertEqual(merge(fake_spark, "workspace.careflow360_gold.policy_chunks", incoming), "unchanged")
             self.assertEqual(state, snapshot)
+
+            ExistingTable.dtypes = [(name, "long" if name == "chunk_id" else kind)
+                                    for name, kind in ExistingTable.dtypes]
+            with self.assertRaisesRegex(RuntimeError, "schema differs"):
+                merge(fake_spark, "workspace.careflow360_gold.policy_chunks", incoming)
+            ExistingTable.dtypes = [(name, "string") for name, _ in ExistingTable.dtypes]
+            storage_format = "parquet"
+            with self.assertRaisesRegex(RuntimeError, "require an existing Delta"):
+                merge(fake_spark, "workspace.careflow360_gold.policy_chunks", incoming)
+            storage_format = "delta"
+
+            state.clear()
+            fake_spark.catalog.tableExists = lambda _: False
+            self.assertEqual(merge(fake_spark, "workspace.careflow360_gold.policy_chunks", incoming), "initialized")
+            self.assertTrue(any("CREATE TABLE IF NOT EXISTS" in statement and "enableChangeDataFeed" in statement
+                                for statement in statements))
+            self.assertEqual(state, snapshot)
+
+            fake_spark.catalog.tableExists = lambda _: True
+            state.clear()
+            def replace_source():
+                state["POL-001-C01"] = {**snapshot["POL-001-C01"], "source": "foreign-source"}
+            before_merge = replace_source
+            with self.assertRaisesRegex(RuntimeError, "did not reconcile"):
+                merge(fake_spark, "workspace.careflow360_gold.policy_chunks", incoming)
+            self.assertEqual(state["POL-001-C01"]["source"], "foreign-source")
 
 
 class DeployGuardTests(unittest.TestCase):

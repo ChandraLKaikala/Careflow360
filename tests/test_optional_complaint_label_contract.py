@@ -21,7 +21,7 @@ class OptionalComplaintContract(unittest.TestCase):
             return SimpleNamespace(first=lambda: {"chief_complaint_clean": "duplicate"})
 
         widgets = SimpleNamespace(text=lambda *args: None,
-                                  get=lambda key: {"catalog": "workspace", "gold_schema": "careflow360_gold"}[key])
+                                  get=lambda key: {"catalog": "workspace", "gold_schema": "careflow360_gold", "silver_schema": "careflow360_silver"}[key])
         with self.assertRaisesRegex(RuntimeError, "Ambiguous synthetic complaint keys"):
             exec(compile(file.read_text(encoding="utf-8"), str(file), "exec"),
                  {"spark": SimpleNamespace(sql=sql), "dbutils": SimpleNamespace(widgets=widgets)})

@@ -11,4 +11,18 @@ Each row is keyed by `(report_vintage, week_ending, jurisdiction)` and carries i
 
 As checked on December 20, 2026, the API listed 110 weeks through December 12, 2026 and 14,650 observations across both vintages. The revised release had 7,370 rows, 67 per week. The initial releases had 7,280 rows. Nine early initial releases had 57 rows, with HHS regional rows absent. Coverage can vary even when the jurisdiction row is present. `has_out_of_range_percentage` identifies published values above 100%, including some territorial occupancy values and Wisconsin coverage in the July 25, 2026 initial release. The table preserves those reported values for audit.
 
-The build reads the two datasets in bounded 52-week date partitions, reconciles row counts to CDC, checks week and geographic coverage, and fails on duplicate keys or changes in CDC’s dataset update timestamp during collection. DuckDB writes a typed Parquet artifact for publication. The historical series uses its own Databricks schema and leaves the [latest-week hospital reporting track](README.md) and synthetic workload independent.
+The build reads the two datasets in bounded 52-week date partitions, reconciles row counts to CDC, checks week and geographic coverage, and fails on duplicate keys or changes in CDC’s dataset update timestamp during collection. Both vintages are checked again before writing the joint artifact. DuckDB writes a typed Parquet artifact for publication. The historical series uses its own Databricks schema and leaves the [latest-week hospital reporting track](README.md) and synthetic workload independent.
+
+The history publisher accepts only a managed Delta observations table. It validates the protected main revision before fetching and accepts only a small receipt with one revision and one digest. Invalid run attempts or column contracts stop before any warehouse request. The upload checks the digest and size on the same open file used for transport.
+
+The historical adapter parses percentages with decimal arithmetic and verifies that values fit their target type after rounding. Its anomaly flag compares the original source percentage with 100%, so rounding to 100.00 cannot erase a source coverage anomaly.
+
+The refresh stages the current snapshot and history in separate GitHub Actions steps. Each input can publish only after its own fetch succeeds and the triggering main revision passes validation. If a fetch fails, the other input can still publish, and the workflow reports failure for the incomplete refresh.
+
+Before merging into an existing table, the publisher checks that each staged key matches at most one target row. A duplicate match stops publication before the observations table is modified. The post-merge readback still verifies the committed rows. Both comparisons include target-only keys. A shortened feed or a withdrawn historical key requires review before publication can proceed. The publisher never automatically deletes a withdrawn observation.
+
+The publisher checks staged source keys for uniqueness, nonempty values and canonical spacing before merging. Databricks SQL evidence must describe the same statement and a complete result.
+
+The history fetch reports the number of source rows used to build Parquet. Both CDC adapters validate the provider’s full local midnight timestamp and parse JSON decimal metrics before rounding to the published scale.
+
+Before the Delta MERGE, the warehouse independently verifies each staged row’s report key, CDC dataset and URL, geography, Saturday report date and Wednesday occupancy date. The out-of-range flag must be present and cannot be false for a stored percentage above 100. A true flag remains valid when rounding hides the original anomaly.

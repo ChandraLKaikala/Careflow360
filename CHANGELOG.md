@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Serve the optional aggregate command center with Flask and Gunicorn. This removes the Streamlit dependency on affected Pillow builds. Recheck dashboard rendering and permissions before deploying the separate App.
+- Reconcile staged CDC coverage and source attribution before publication.
+
+- Validate inline SQL projection order and chunk metadata before accepting CDC refresh evidence.
+
+- Reject incomplete CDC reporting windows, malformed numeric fields and unexpected history key loss. Reject invalid App timezone offsets before pandas can normalize them.
+
 - Load the comparable CDC NHSN hospital history from November 2024 into a separate public history table, with both revised and initially published figures.
 
 - Add independent CDC NHSN weekly hospital reporting, guarded public refresh and a capacity dashboard draft.

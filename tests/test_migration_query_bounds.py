@@ -7,7 +7,7 @@ PATH = Path(__file__).resolve().parents[1] / "scripts/verify_bounded_state_candi
 SPEC = importlib.util.spec_from_file_location("verify_candidate", PATH)
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
-ID = "a" * 32
+ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 
 class QueryBounds(unittest.TestCase):
     def test_successful_pending_query_finishes_without_cancel(self):
@@ -16,7 +16,7 @@ class QueryBounds(unittest.TestCase):
             calls.append((args, kwargs))
             if len(calls) == 1:
                 return {"statement_id": ID, "status": {"state": "PENDING"}}
-            return {"status": {"state": "SUCCEEDED"},
+            return {"statement_id": ID, "status": {"state": "SUCCEEDED"},
                     "manifest": {"total_row_count": 1, "total_chunk_count": 1, "truncated": False},
                     "result": {"data_array": [["1"]]}}
         self.assertEqual(MODULE.read_query(cli, "fixture", "SELECT 1", clock=lambda: 0, pause=lambda _: None), [["1"]])
@@ -69,7 +69,7 @@ class QueryBounds(unittest.TestCase):
             calls.append(args)
             if len(calls) == 1:
                 return {"statement_id": ID, "status": {"state": "RUNNING"}}
-            return {"status": {"state": "FAILED"}}
+            return {"statement_id": ID, "status": {"state": "FAILED"}}
 
         with self.assertRaisesRegex(RuntimeError, "did not succeed"):
             MODULE.read_query(cli, "fixture", "SELECT 1", clock=lambda: 0, pause=lambda _: None)
@@ -77,7 +77,7 @@ class QueryBounds(unittest.TestCase):
 
     def test_invalid_or_missing_result_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "Missing inline"):
-            MODULE.read_query(lambda *a, **k: {"status": {"state": "SUCCEEDED"}}, "fixture", "SELECT 1")
+            MODULE.read_query(lambda *a, **k: {"statement_id": ID, "status": {"state": "SUCCEEDED"}}, "fixture", "SELECT 1")
         with self.assertRaisesRegex(RuntimeError, "identity"):
             MODULE.read_query(lambda *a, **k: {"statement_id": "../../wrong", "status": {"state": "RUNNING"}}, "fixture", "SELECT 1")
 
@@ -92,7 +92,24 @@ class QueryBounds(unittest.TestCase):
             calls.append(args)
             if len(calls) == 1:
                 return {"statement_id": ID, "status": {"state": "RUNNING"}}
-            return {"statement_id": "b" * 32, "status": {"state": "SUCCEEDED"}, "result": {"data_array": [["1"]]}}
+            return {"statement_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "status": {"state": "SUCCEEDED"}, "result": {"data_array": [["1"]]}}
+        with self.assertRaisesRegex(RuntimeError, "identity changed"):
+            MODULE.read_query(cli, "fixture", "SELECT 1", clock=lambda: 0, pause=lambda _: None)
+        self.assertTrue(calls[-1][-1].endswith(ID + "/cancel"))
+
+    def test_missing_or_malformed_id_cannot_certify_success(self):
+        completed = {"status": {"state": "SUCCEEDED"},
+                     "manifest": {"total_row_count": 1, "total_chunk_count": 1, "truncated": False},
+                     "result": {"data_array": [["1"]]}}
+        for identity in (None, "-" * 36, "a" * 32):
+            with self.subTest(identity=identity), self.assertRaisesRegex(RuntimeError, "identity"):
+                MODULE.read_query(lambda *a, **k: {**completed, "statement_id": identity}, "fixture", "SELECT 1")
+        calls = []
+        def cli(*args, **kwargs):
+            calls.append(args)
+            if len(calls) == 1:
+                return {"statement_id": ID, "status": {"state": "RUNNING"}}
+            return completed
         with self.assertRaisesRegex(RuntimeError, "identity changed"):
             MODULE.read_query(cli, "fixture", "SELECT 1", clock=lambda: 0, pause=lambda _: None)
         self.assertTrue(calls[-1][-1].endswith(ID + "/cancel"))
@@ -110,10 +127,31 @@ class QueryBounds(unittest.TestCase):
             ({**inline, "next_chunk_index": 1}, complete),
             ({**inline, "next_chunk_internal_link": "/next"}, complete),
             ({"data_array": [1]}, complete),
+            ({**inline, "row_offset": 4}, complete),
+            ({**inline, "chunk_index": 2}, complete),
+            ({**inline, "row_count": 2}, complete),
         ):
             with self.subTest(result=result, manifest=manifest), self.assertRaisesRegex(RuntimeError, "Incomplete"):
-                response = {"status": {"state": "SUCCEEDED"}, "result": result, "manifest": manifest}
+                response = {"statement_id": ID, "status": {"state": "SUCCEEDED"}, "result": result, "manifest": manifest}
                 MODULE.read_query(lambda *args, **kwargs: response, "fixture", "SELECT 1")
+
+    def test_native_zero_rows_are_distinct_from_missing_inline_metadata(self):
+        zero = {"statement_id": ID, "status": {"state": "SUCCEEDED"}, "result": {},
+                "manifest": {"total_row_count": 0, "total_chunk_count": 0, "truncated": False}}
+        self.assertEqual(MODULE.read_query(lambda *a, **k: zero, "fixture", "SELECT 1 WHERE FALSE"), [])
+
+    def test_exact_chunk_descriptor_and_inline_coordinates_must_agree(self):
+        manifest = {"total_row_count": 1, "total_chunk_count": 1, "truncated": False,
+                    "chunks": [{"chunk_index": 0, "row_offset": 0, "row_count": 1}]}
+        for manifest_delta, result_delta in (
+                ({"chunks": []}, {}), ({"chunks": [{"chunk_index": 1, "row_offset": 0, "row_count": 1}]}, {}),
+                ({}, {"row_offset": False}), ({}, {"chunk_index": False}),
+                ({}, {"external_links": [{"external_link": "unused"}]})):
+            response = {"statement_id": ID, "status": {"state": "SUCCEEDED"},
+                        "manifest": {**manifest, **manifest_delta},
+                        "result": {"data_array": [["1"]], **result_delta}}
+            with self.subTest(response=response), self.assertRaisesRegex(RuntimeError, "Incomplete"):
+                MODULE.read_query(lambda *a, **k: response, "fixture", "SELECT 1")
 
     def test_counts_require_nonnegative_exact_integers_and_shape(self):
         self.assertEqual(MODULE.checked_counts(["0", 2], ("a", "b")), {"a": 0, "b": 2})

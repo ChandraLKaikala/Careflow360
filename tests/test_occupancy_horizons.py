@@ -45,3 +45,10 @@ class OccupancyHorizonReport(unittest.TestCase):
         report = self.forecast(values)
         self.assertEqual(len(report), 3)
         self.assertTrue(all(r["origin_day"] == "2026-12-03" and r["actual_beds"] is None for r in report))
+
+    def test_targets_with_unreviewed_department_capacity_cannot_score(self):
+        values = [("2026-12-03", "ICU", "2026-12-03 02:00:00", 8, 40),
+                  ("2026-12-04", "ICU", "2026-12-04 02:00:00", 7, 80)]
+        rows = self.forecast(values)
+        self.assertEqual(len(rows), 3)
+        self.assertIsNone(rows[0]["actual_beds"])

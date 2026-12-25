@@ -133,7 +133,7 @@ Use the **actual committed manifest count** if a different seed was used. Both e
 
 `sql/dashboard_queries.sql` contains unified-layout examples. Replace `<CATALOG>` and confirm the schema before executing. Arrival counts, current-patient counts and historical encounter predictions have different grains; the [data dictionary](docs/DATA_DICTIONARY.md) explains them.
 
-The existing standalone dashboard is independent of this demo. Do not republish it or change embedded credentials/sharing during setup. Optional Genie and the [Streamlit app](extensions/app/README.md) require separate feature, permission and resource-binding checks.
+The existing standalone dashboard is independent of this demo. Do not republish it or change embedded credentials/sharing during setup. Optional Genie and the [Flask app](extensions/app/README.md) require separate feature, permission and resource-binding checks.
 
 ## Bundle alternative for a new learning workspace
 

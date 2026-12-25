@@ -8,7 +8,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 import pandas as pd
-from streamlit.testing.v1 import AppTest
+import importlib
+import runpy
+import re
 
 SRC = Path(__file__).resolve().parent / "src"
 sys.path.insert(0, str(SRC))
@@ -17,7 +19,7 @@ from app_helpers import AppSettings, build_queries
 
 class DashboardTest(unittest.TestCase):
     def setUp(self):
-        # Streamlit caches across AppTest instances. Isolate each test by warehouse.
+        # Simulate an App worker restart for each set of bound resources.
         bindings = {
             "DATABRICKS_HOST": "https://fixture.cloud.databricks.com",
             "DATABRICKS_WAREHOUSE_ID": self._testMethodName,
@@ -52,58 +54,79 @@ class DashboardTest(unittest.TestCase):
 
         cursor.execute.side_effect = execute
         self.execute = cursor.execute
-        self.app = AppTest.from_file(str(SRC / "app.py"), default_timeout=15)
+        sys.modules.pop("app", None)
+        self.module = importlib.import_module("app")
+        self.module.app.testing = True
+        self.client = self.module.app.test_client()
 
     def render(self, *, refresh=False, reads=4, charts=3):
         self.execute.reset_mock()
-        if refresh:
-            self.app.button[0].click()
-        with self.assertNoLogs("streamlit.deprecation_util", level="WARNING"):
-            self.app.run()
-        self.assertFalse(self.app.exception)
-        self.assertFalse(self.app.error)
+        response = (self.client.post("/", headers={"Sec-Fetch-Site": "same-origin"})
+                    if refresh else self.client.get("/"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.html = response.get_data(as_text=True)
         self.assertEqual(self.execute.call_count, reads)
-        self.assertEqual(len(self.app.get("vega_lite_chart")), charts)
-        return [warning.value for warning in self.app.warning]
+        self.assertEqual(self.html.count('class="chart"'), charts)
+        self.metrics = re.findall(r"<b>(.*?)</b>", self.html)
+        self.tables = self.html.count("<table>")
+        return re.findall(r'<p role="alert">(.*?)</p>', self.html)
+
+    def test_worker_binds_only_to_the_supplied_app_port(self):
+        with patch.dict(os.environ, DATABRICKS_APP_PORT="8765"):
+            config = runpy.run_path(str(SRC / "gunicorn.conf.py"))
+            self.assertEqual(config["bind"], "0.0.0.0:8765")
+            self.assertEqual(config["workers"], 1)
+        for invalid in ("0", "65536", "port"):
+            with patch.dict(os.environ, DATABRICKS_APP_PORT=invalid), self.assertRaises(ValueError):
+                runpy.run_path(str(SRC / "gunicorn.conf.py"))
+
+    def test_no_cross_site_refresh_or_html_injection(self):
+        self.rows[self.queries.alerts][1][0] = (self.now, "<script>x</script>", 2, 0)
+        self.assertEqual(self.render(), [])
+        self.assertNotIn("<script>", self.html)
+        self.assertIn("&lt;script&gt;", self.html)
+        self.assertEqual(self.client.post("/", headers={"Sec-Fetch-Site": "cross-site"}).status_code, 403)
+        self.assertEqual(self.render(reads=0), [])
 
     def test_cache_refresh_and_warehouse_change(self):
         self.assertEqual(self.render(), [])
-        self.assertEqual([metric.value for metric in self.app.metric], ["5", "2", "3", "0"])
+        self.assertEqual(self.metrics, ["5", "2", "3", "0"])
         census = self.rows[self.queries.census][1]
         census[0] = ("Emergency", 3)
         self.assertEqual(self.render(reads=0), [])
         warnings = self.render(refresh=True, charts=2)
         self.assertIn("does not match", warnings[0])
         census[0] = ("Emergency", 2)
-        os.environ["DATABRICKS_WAREHOUSE_ID"] = "fixture_b"
+        self.module.settings = AppSettings.from_env({**os.environ, "DATABRICKS_WAREHOUSE_ID": "fixture_b"})
         self.assertEqual(self.render(), [])
 
     def test_stale_and_future_snapshots(self):
         kpi = self.rows[self.queries.kpi][1]
         kpi[0] = (5, 2, 3, 0, self.now - pd.Timedelta(hours=31))
         self.assertIn("30 hours", self.render()[0])
-        self.assertEqual(len(self.app.metric), 4)
+        self.assertEqual(len(self.metrics), 4)
         kpi[0] = (5, 2, 3, 0, self.now + pd.Timedelta(hours=2))
         self.assertIn("future", self.render(refresh=True, charts=2)[0])
-        self.assertFalse(self.app.metric)
+        self.assertFalse(self.metrics)
 
     def test_contradictory_patient_counts_hide_snapshot_and_census_only(self):
         kpi = self.rows[self.queries.kpi][1]
         kpi[0] = (0, 0, 0, 6, self.now)
         self.rows[self.queries.census][1].clear()
         self.assertIn("inconsistent", " ".join(self.render(charts=2)))
-        self.assertFalse(self.app.metric)
-        self.assertEqual(len(self.app.dataframe), 2)
+        self.assertFalse(self.metrics)
+        self.assertEqual(self.tables, 2)
         kpi[0] = (4, 2, 3, 0, self.now)
         self.assertIn("inconsistent", " ".join(self.render(refresh=True, charts=2)))
-        self.assertFalse(self.app.metric)
+        self.assertFalse(self.metrics)
         # Alerts can overlap ED and ICU admissions. Missing alerts remain
         # unavailable and must not prevent a valid department census.
         self.rows[self.queries.census][1].extend([("Emergency", 2), ("ICU", 3)])
         for alerts, expected in ((5, "5"), (None, "Unavailable")):
             kpi[0] = (5, 2, 3, alerts, self.now)
             self.assertEqual(self.render(refresh=True), [])
-            self.assertEqual([m.value for m in self.app.metric], ["5", "2", "3", expected])
+            self.assertEqual(self.metrics, ["5", "2", "3", expected])
 
     def test_permission_error_is_redacted_and_other_charts_render(self):
         self.rows[self.queries.alerts] = ("", PermissionError("private backend detail"))
@@ -111,16 +134,16 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
         self.assertIn("Alert activity is temporarily unavailable", warnings[0])
         self.assertNotIn("private backend detail", warnings[0])
-        self.assertEqual(len(self.app.metric), 4)
-        self.assertEqual(len(self.app.dataframe), 1)
+        self.assertEqual(len(self.metrics), 4)
+        self.assertEqual(self.tables, 1)
 
     def test_oversized_result_only_hides_affected_section(self):
         self.rows[self.queries.flow][1][:] = [
             (self.now - pd.Timedelta(hours=i), "sample", 1) for i in range(101)
         ]
         self.assertIn("ADT patient flow is temporarily unavailable", self.render(charts=2)[0])
-        self.assertEqual(len(self.app.metric), 4)
-        self.assertEqual(len(self.app.dataframe), 1)
+        self.assertEqual(len(self.metrics), 4)
+        self.assertEqual(self.tables, 1)
 
 
 if __name__ == "__main__":

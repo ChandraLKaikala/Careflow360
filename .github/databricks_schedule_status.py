@@ -1,23 +1,29 @@
 """Inspect a bounded window of scheduled runs without starting any workloads."""
 
 from datetime import datetime, time, timedelta, timezone
-import json
 import re
 import subprocess
 import sys
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from databricks_release_check import PROTECTED_RESOURCES, databricks_get
+from databricks_release_check import PROTECTED_RESOURCES, databricks_get, parse_release_json
 
 
-DAILY_CRON = re.compile(r"0 (\d{1,2}) (\d{1,2}) \* \* \?")
+DAILY_CRON = re.compile(r"0 ([0-9]{1,2}) ([0-9]{1,2}) \* \* \?")
 ACTIVE_STATES = {"PENDING", "RUNNING", "TERMINATING", "WAITING_FOR_RETRY", "QUEUED", "BLOCKED"}
 HISTORY_LIMIT = 25
 GRACE = timedelta(hours=2)
+TERMINAL_STATES = {"TERMINATED", "SKIPPED", "INTERNAL_ERROR"}
+UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+TRIGGERS = {"PERIODIC", "ONE_TIME", "RETRY", "RUN_JOB_TASK", "FILE_ARRIVAL", "CONTINUOUS",
+            "TABLE", "CONTINUOUS_RESTART", "MODEL", "JOB_COMPLETION"}
+RESULTS = {"SUCCESS", "FAILED", "TIMEDOUT", "CANCELED", "MAXIMUM_CONCURRENT_RUNS_REACHED", "EXCLUDED",
+           "SUCCESS_WITH_FAILURES", "UPSTREAM_FAILED", "UPSTREAM_CANCELED", "DISABLED"}
 
 
 def latest_daily_tick(schedule, now):
-    if not isinstance(schedule, dict):
+    if not isinstance(schedule, dict) or now.utcoffset() is None:
         return None
     expression = schedule.get("quartz_cron_expression")
     timezone_id = schedule.get("timezone_id")
@@ -32,6 +38,7 @@ def latest_daily_tick(schedule, now):
     except (ValueError, ZoneInfoNotFoundError):
         return None
 
+    now = now.astimezone(timezone.utc)
     day = now.astimezone(zone).date()
     tick = datetime.combine(day, clock, zone)
     if tick.astimezone(timezone.utc) > now:
@@ -42,12 +49,12 @@ def latest_daily_tick(schedule, now):
 
 
 def start_time(run):
-    return datetime.fromtimestamp(run["start_time"] / 1000, tz=timezone.utc)
+    return UNIX_EPOCH + timedelta(milliseconds=run["start_time"])
 
 
 def validated_history(runs, now, history_limit):
     """Reject ambiguous or impossible observations before classifying a slot."""
-    if not isinstance(runs, list) or type(history_limit) is not int or history_limit < 1 or len(runs) > history_limit:
+    if now.utcoffset() is None or not isinstance(runs, list) or type(history_limit) is not int or history_limit < 1 or len(runs) > history_limit:
         return None
     seen = set()
     for run in runs:
@@ -59,14 +66,28 @@ def validated_history(runs, now, history_limit):
         if (type(identity) is not int or identity <= 0 or identity in seen
                 or type(stamp) is not int or stamp <= 0
                 or not isinstance(state, dict)
-                or not isinstance(run.get("trigger"), str)
-                or not isinstance(state.get("life_cycle_state"), str)):
+                or not isinstance(run.get("trigger"), str) or run["trigger"] not in TRIGGERS
+                or not isinstance(state.get("life_cycle_state"), str)
+                or not state["life_cycle_state"].strip()):
             return None
         lifecycle = state["life_cycle_state"]
-        if state.get("result_state") == "SUCCESS" and lifecycle not in ACTIVE_STATES | {"TERMINATED"}:
+        result = state.get("result_state")
+        if lifecycle not in ACTIVE_STATES | TERMINAL_STATES:
+            return None
+        if result is not None and (not isinstance(result, str) or not result.strip()):
+            return None
+        if result in {"SUCCESS", "SUCCESS_WITH_FAILURES"} and lifecycle not in ACTIVE_STATES | {"TERMINATED"}:
+            return None
+        duration = run.get("run_duration")
+        if duration is not None and (type(duration) is not int or duration < 0):
             return None
         try:
             if start_time(run) > now:
+                return None
+            end = run.get("end_time")
+            if end is not None and (type(end) is not int or end < 0
+                    or (end == 0 and lifecycle == "TERMINATED" and result is not None)
+                    or (end > 0 and (end < stamp or UNIX_EPOCH + timedelta(milliseconds=end) > now))):
                 return None
         except (ValueError, OverflowError, OSError, TypeError):
             return None
@@ -84,6 +105,7 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
     if validated_history(runs, now, history_limit) is None:
         return {"status": "HISTORY_NOT_EVALUATED", "latest": None,
                 "latest_success": None, "latest_scheduled_success": None, "last_failure": None}
+    now = now.astimezone(timezone.utc)
     scheduled = sorted(
         (run for run in runs if run.get("trigger") == "PERIODIC"),
         key=lambda run: (start_time(run), run["run_id"]),
@@ -91,8 +113,10 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
     )
     failed = [
         run for run in scheduled
-        if run.get("state", {}).get("life_cycle_state") in {"TERMINATED", "SKIPPED", "INTERNAL_ERROR"}
-        and run.get("state", {}).get("result_state") != "SUCCESS"
+        if run.get("state", {}).get("life_cycle_state") in TERMINAL_STATES
+        and run["state"].get("result_state") != "SUCCESS"
+        and (run["state"].get("result_state") in RESULTS
+             or (run["state"]["life_cycle_state"] != "TERMINATED" and run["state"].get("result_state") is None))
     ]
     by_start_and_id = lambda run: (start_time(run), run["run_id"])
     snapshot = {
@@ -123,7 +147,9 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
                 if any(run in failed for run in expected_window)
                 else "SUCCEEDED"
             )
-        elif result.get("life_cycle_state") in {"TERMINATED", "SKIPPED", "INTERNAL_ERROR"}:
+        elif result["life_cycle_state"] == "TERMINATED" and result.get("result_state") == "SUCCESS_WITH_FAILURES":
+            status = "SUCCEEDED_WITH_FAILURES"
+        elif expected_window[0] in failed:
             status = "UNSUCCESSFUL"
         else:
             status = "RUN_STATE_NOT_EVALUATED"
@@ -139,17 +165,20 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
 
 
 def recent_runs(job_id, now):
+    # Both ends use the same UTC observation instant as the classifier.
+    end = int(now.timestamp() * 1000)
     start = int((now - timedelta(days=8)).timestamp() * 1000)
     try:
         call = subprocess.run(
             ["databricks", "jobs", "list-runs", "--job-id", job_id, "--limit",
-             str(HISTORY_LIMIT), "--start-time-from", str(start), "-o", "json"],
+             str(HISTORY_LIMIT), "--start-time-from", str(start), "--start-time-to",
+             str(end), "-o", "json"],
             check=True,
             capture_output=True,
             text=True,
             timeout=30,
         )
-        data = json.loads(call.stdout)
+        data = parse_release_json('{"runs":' + call.stdout + '}')["runs"]
         if not isinstance(data, list) or any(
             not isinstance(run, dict) or type(run.get("job_id")) is not int
             or str(run["job_id"]) != job_id
@@ -169,7 +198,7 @@ def scheduled_task_timings(job_id, reference):
             ["databricks", "jobs", "get-run", str(run_id), "-o", "json"],
             check=True, capture_output=True, text=True, timeout=20,
         )
-        detail = json.loads(call.stdout)
+        detail = parse_release_json(call.stdout)
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
     if (not isinstance(detail, dict)
@@ -197,7 +226,9 @@ def scheduled_task_timings(job_id, reference):
             return None
         seen.add(key)
         if not terminal_success_from_detail(result):
-            continue
+            if result.get("life_cycle_state") == "SKIPPED" and result.get("result_state") in (None, "EXCLUDED", "DISABLED"):
+                continue
+            return None
         if type(duration) is not int or duration < 0:
             return None
         rows[key] = duration

@@ -9,9 +9,11 @@ import contextlib
 import io
 import json
 import pathlib
+import sys
 import types
 import unittest
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 import yaml
 
@@ -199,6 +201,16 @@ class GeneratorOutputTests(unittest.TestCase):
             "num_patients": n, "num_batches": batches, "reset_events": reset,
             "seconds_between_batches": "0", "run_id": run_id,
         }
+
+    def test_malformed_resource_identifiers_and_reset_flag_fail_before_changes(self):
+        for fields in ({"volume":"landing-padded"}, {"schema":"9careflow"}, {"catalog":"workspace\n"},
+                       {"reset_events":"maybe"}):
+            with self.subTest(fields=fields):
+                spark, fs = FakeSpark(), FakeFs()
+                with self.assertRaises(ValueError):
+                    execute_code(GENERATOR, spark, FakeDbutils({**self.settings("preflight"),**fields}, fs))
+                self.assertFalse(fs.files)
+                self.assertFalse(any("CREATE " in statement for statement in spark.statements))
 
     def test_generated_records_and_append(self):
         fs = FakeFs()
@@ -637,61 +649,99 @@ class ViewOutputTests(unittest.TestCase):
 
 class PolicyOutputTests(unittest.TestCase):
     def test_policy_table_contains_only_synthetic_demo_documents(self):
-        class Writer:
-            def __init__(self, parent):
-                self.parent = parent
-                self.options = {}
-                self.modes = []
-
-            def mode(self, name):
-                self.options["mode"] = name
-                self.modes.append(name)
-                return self
-
-            def format(self, format_name):
-                self.options["format"] = format_name
-                return self
-
-            def option(self, key, value):
-                self.options[key] = value
-                return self
-
-            def saveAsTable(self, name):
-                self.parent.saved_table = name
-
         class Frame:
             def __init__(self, rows, columns):
-                self.rows = rows
+                self.rows = list(rows)
                 self.columns = columns
-                self.write = Writer(self)
-                self.saved_table = None
+                self.dtypes = [(column, "string") for column in columns]
 
             def count(self):
                 return len(self.rows)
 
-            def limit(self, n):
+            def limit(self, size):
+                return Frame(self.rows[:size], self.columns)
+
+            def select(self, *columns):
                 return self
+
+            def exceptAll(self, other):
+                return Frame([row for row in self.rows if row not in other.rows], self.columns)
+
+            def isEmpty(self):
+                return not self.rows
+
+            def alias(self, _):
+                return self
+
+            def createOrReplaceTempView(self, _):
+                pass
 
         class PolicySpark(FakeSpark):
             def __init__(self):
                 super().__init__()
-                self.catalog = types.SimpleNamespace(tableExists=lambda _: False)
+                self.catalog = types.SimpleNamespace(tableExists=lambda _: False, dropTempView=lambda _: None)
+                self.stored = []
 
             def createDataFrame(self, rows, columns):
                 self.frame = Frame(rows, columns)
                 return self.frame
 
+            def table(self, name):
+                return Frame(self.stored, self.frame.columns)
+
+            def sql(self, statement):
+                self.statements.append(statement)
+                if statement.startswith("SELECT current_catalog"):
+                    result = {"c": "workspace"}
+                elif statement.startswith("DESCRIBE DETAIL"):
+                    result = {"format": "delta"}
+                elif statement.startswith("SHOW TBLPROPERTIES"):
+                    result = {"value": "true"}
+                else:
+                    result = None
+                return types.SimpleNamespace(first=lambda: result)
+
+        class DeltaTable:
+            @classmethod
+            def forName(cls, spark, name):
+                return cls(spark, name)
+
+            def __init__(self, spark, name):
+                self.spark, self.name = spark, name
+
+            def alias(self, _):
+                return self
+
+            def merge(self, incoming, _):
+                self.incoming = incoming
+                return self
+
+            def whenMatchedUpdateAll(self, condition):
+                return self
+
+            def whenNotMatchedInsertAll(self):
+                return self
+
+            def execute(self):
+                self.spark.saved_table = self.name
+                self.spark.stored = self.incoming.rows
+
+        def initialize(spark, dbutils):
+            delta = types.ModuleType("delta")
+            delta_tables = types.ModuleType("delta.tables")
+            delta_tables.DeltaTable = DeltaTable
+            with patch.dict(sys.modules, {"delta": delta, "delta.tables": delta_tables}):
+                execute_code(POLICY, spark, dbutils)
+
         spark = PolicySpark()
         dbutils = FakeDbutils({"catalog": "workspace", "schema": "careflow360_gold"})
-        execute_code(POLICY, spark, dbutils)
+        initialize(spark, dbutils)
         frame = spark.frame
-        self.assertEqual(frame.saved_table, "workspace.careflow360_gold.policy_chunks")
-        # SQL creates the empty CDF table before appending the initial rows.
-        self.assertEqual(frame.write.modes, ["append"])
-        self.assertTrue(any("CREATE TABLE workspace.careflow360_gold.policy_chunks" in query
+        self.assertEqual(spark.saved_table, "workspace.careflow360_gold.policy_chunks")
+        self.assertEqual(frame.rows, spark.stored)
+        self.assertTrue(any("CREATE TABLE IF NOT EXISTS workspace.careflow360_gold.policy_chunks" in query
                             and "TBLPROPERTIES (delta.enableChangeDataFeed = true)" in query
                             for query in spark.statements))
-        self.assertEqual(frame.write.options["format"], "delta")
         self.assertGreaterEqual(frame.count(), 6)
         self.assertEqual(len(frame.rows), len({r[0] for r in frame.rows}))
         self.assertEqual({r[4] for r in frame.rows}, {"synthetic_demo_policy"})
@@ -699,26 +749,26 @@ class PolicyOutputTests(unittest.TestCase):
         self.assertTrue(any("delta.enableChangeDataFeed" in query for query in spark.statements))
         # The standalone unified-schema quickstart must retain its legacy name.
         unified = PolicySpark()
-        execute_code(POLICY, unified, FakeDbutils({
+        initialize(unified, FakeDbutils({
             "catalog": "workspace", "schema": "careflow360_dev"
         }))
-        self.assertEqual(unified.frame.saved_table, "workspace.careflow360_dev.gold_policy_chunks")
+        self.assertEqual(unified.saved_table, "workspace.careflow360_dev.gold_policy_chunks")
         # An explicit override must work for arbitrary presentation schema names.
         custom = PolicySpark()
-        execute_code(POLICY, custom, FakeDbutils({
+        initialize(custom, FakeDbutils({
             "catalog": "workspace", "schema": "my_presentation",
             "policy_table_name": "policy_chunks"
         }))
-        self.assertEqual(custom.frame.saved_table, "workspace.my_presentation.policy_chunks")
+        self.assertEqual(custom.saved_table, "workspace.my_presentation.policy_chunks")
         with self.assertRaisesRegex(ValueError, "Unsafe policy_table_name"):
-            execute_code(POLICY, PolicySpark(), FakeDbutils({
+            initialize(PolicySpark(), FakeDbutils({
                 "catalog": "workspace", "schema": "careflow360_gold",
                 "policy_table_name": "bad;DROP"
             }))
 
 
 class OptionalExtensionContractTests(unittest.TestCase):
-    def test_streamlit_app_uses_actual_gold_views(self):
+    def test_flask_app_uses_actual_gold_views(self):
         ext = ROOT / "extensions"
         bundle = yaml.safe_load((ext / "app" / "databricks.yml").read_text(encoding="utf-8"))
         self.assertEqual(bundle["variables"]["schema"]["default"], "careflow360_gold")

@@ -142,7 +142,7 @@ observed performance for that execution. [Periodic Databricks run](https://dbc-1
 
 Edit the [app dependency inputs](../extensions/app/src/requirements.in) and rebuild the
 [app lock](../extensions/app/src/requirements.txt) for Databricks Apps on Linux and Python 3.11.
-Run the dependency audit and the [hash-verified install and Streamlit checks](../extensions/app/README.md#optional-streamlit-checks) before deploying the app.
+Run the dependency audit and the [hash-verified install and Flask checks](../extensions/app/README.md#optional-flask-checks) before deploying the app.
 
 ```sh
 uv pip compile --python-version 3.11 --python-platform x86_64-manylinux_2_28 \
@@ -292,3 +292,17 @@ The comparison accepts reordered declarations and pinned pip dependencies, omitt
 Generated regression tests exercise changed specifications through saved update, saved skip and readback paths. No live settings, dependency pins, resource bindings or schedules are changed by this correction.
 
 The read-only schedule reporter treats an absent or malformed schedule object as `SCHEDULE_NOT_EVALUATED`, while retaining independently observed prior run failures. Invalid metadata never establishes a missed schedule or successful execution, and the reporter does not change schedules.
+
+The required repository check exercises the public history Parquet contract with its hash-pinned DuckDB dependency on Python 3.12. A wheel installation or import failure fails this check.
+The read-only schedule diagnostic uses a single UTC cutoff for its bounded Jobs history. It reports tied periodic timestamps as ambiguous, and a terminated run without a result as unavailable rather than as a failed execution.
+
+The saved deployment plan must use the supported integer schema version and object-shaped entries. The guard checks both the current binding and any explicitly proposed identity before an in-place update.
+
+The credential check validates one bounded Jobs API response. Error-shaped payloads, ambiguous JSON, and malformed job identities cannot certify authentication.
+The public refresh checks the push run and attempt again just before credentialed publication. If GitHub starts a rerun during validation, publication waits for evidence from the new attempt within the existing time budget.
+
+The schedule diagnostic checks recognized trigger and terminal-result evidence. Unknown trigger values cannot establish an absent run, and a successful job with a contradictory task state yields no task timings.
+
+The job guard checks inherited job parameter defaults, task and job compute overrides, and extra pipeline-task options before apply and during readback. A serverless notebook cannot be certified from its path alone if the execution settings differ.
+
+Schedule diagnostics require valid lifecycle, duration and completion chronology. A periodic run that succeeds with task failures is reported separately from full success.

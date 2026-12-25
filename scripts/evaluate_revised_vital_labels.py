@@ -19,9 +19,9 @@ PROVENANCE_TIMES = ("intake_feature_snapshot_ts", "intake_feature_inputs_ingeste
 
 
 def key(row):
-    identifiers = tuple(row.get(field, "").strip() for field in EVENT)
-    if not all(identifiers):
-        raise ValueError("Missing synthetic event identity")
+    identifiers = tuple(row.get(field) for field in EVENT)
+    if any(not isinstance(value, str) or not value or value != value.strip() for value in identifiers):
+        raise ValueError("Missing or noncanonical synthetic event identity")
     return identifiers
 
 
@@ -40,6 +40,9 @@ def timestamp(value):
 
 def classification_metrics(references, predictions):
     """Fixed five-class macro-F1; balanced accuracy averages supported class recalls."""
+    if (len(references) != len(predictions)
+            or any(type(label) is not int or label not in CLASSES for label in (*references, *predictions))):
+        raise ValueError("Metrics require aligned labels from the five-class contract")
     by_class = []
     for label in CLASSES:
         support = sum(value == label for value in references)
@@ -61,16 +64,29 @@ def probability(value):
     if value is None or value == "":
         return None
     value = float(value)
-    if not math.isfinite(value) or not 0 <= value <= 1:
-        raise ValueError("Raw model confidence must be finite and between zero and one")
+    if not math.isfinite(value) or not 1 / len(CLASSES) - 1e-12 <= value <= 1:
+        raise ValueError("Raw maximum confidence is outside the five-class probability bounds")
     return value
+
+
+def canonical_token(value):
+    return isinstance(value, str) and bool(value) and value == value.strip()
+
+
+def model_lineage(version, run):
+    if (not isinstance(version, str) or not re.fullmatch(r"[1-9][0-9]{0,18}", version)
+            or not canonical_token(run)):
+        raise ValueError("Missing or mismatched model lineage")
+    return version, run
 
 
 def pair_provenance(row):
     """Legacy missing metadata remains unknown; contradictory supplied metadata fails."""
     times = {field: timestamp(row[field]) for field in PROVENANCE_TIMES if row.get(field)}
-    intake_id = (row.get("intake_event_id") or "").strip()
-    revision_id = (row.get("revision_intake_event_id") or "").strip()
+    intake_id = row.get("intake_event_id")
+    revision_id = row.get("revision_intake_event_id")
+    if any(value not in (None, "") and not canonical_token(value) for value in (intake_id, revision_id)):
+        raise ValueError("Noncanonical intake feature event identity")
     if intake_id and revision_id and intake_id != revision_id:
         raise ValueError("Prediction pair uses different intake feature events")
     for feature, scoring in (("intake_feature_snapshot_ts", "intake_scored_at"),
@@ -82,6 +98,9 @@ def pair_provenance(row):
     if all(field in times for field in ("intake_scored_at", "revision_scored_at")):
         if times["intake_scored_at"] > times["revision_scored_at"]:
             raise ValueError("Original intake prediction was scored after the vital revision")
+    if ("latest_vital_ts" in times and "feature_snapshot_ts" in times
+            and times["latest_vital_ts"] > times["feature_snapshot_ts"]):
+        raise ValueError("Revision feature timestamp does not match its contributing events")
     if all(field in times for field in ("intake_feature_snapshot_ts", "latest_vital_ts", "feature_snapshot_ts")):
         if times["feature_snapshot_ts"] != max(times["intake_feature_snapshot_ts"], times["latest_vital_ts"]):
             raise ValueError("Revision feature timestamp does not match its contributing events")
@@ -95,7 +114,7 @@ def training_populations(rows):
     """Check supplied training IDs against the existing MLflow cohort digest contract."""
     populations = {}
     for row in rows:
-        lineage = row["model_version"].strip(), row["model_run_id"].strip()
+        lineage = model_lineage(row["model_version"], row["model_run_id"])
         patient = row["patient_id"]
         policy = row.get("careflow_patient_partition", "")
         if policy not in ("", "careflow-patient-v1"):
@@ -133,9 +152,9 @@ def evaluate(pairs, labels, training_rows=None):
         identity = key(row)
         if identity in population:
             raise ValueError("Duplicate prediction pair")
-        version, run = row["revision_model_version"].strip(), row["revision_model_run_id"].strip()
-        intake_lineage = row["intake_model_version"].strip(), row["intake_model_run_id"].strip()
-        if not version or not run or intake_lineage != (version, run):
+        version, run = model_lineage(row["revision_model_version"], row["revision_model_run_id"])
+        intake_lineage = model_lineage(row["intake_model_version"], row["intake_model_run_id"])
+        if intake_lineage != (version, run):
             raise ValueError("Missing or mismatched model lineage")
         times, complete = pair_provenance(row)
         if training is not None:
@@ -165,7 +184,7 @@ def evaluate(pairs, labels, training_rows=None):
         seen.add(identity)
         pair = population[identity]
         if (row["label_origin"] != "independent_synthetic_review"
-                or not row["review_id"].strip()
+                or not canonical_token(row["review_id"])
                 or timestamp(row["reviewed_at"]) < pair["event_time"]):
             raise ValueError("Expected a documented independent review after the event")
         reference = acuity(row["reference_acuity"])
@@ -213,11 +232,19 @@ def evaluate(pairs, labels, training_rows=None):
 
 
 def csv_rows(stream, required):
-    reader = csv.DictReader(stream)
+    reader = csv.DictReader(stream, strict=True)
     names = reader.fieldnames or []
-    if len(names) != len(set(names)) or not set(required).issubset(names):
-        raise ValueError("Missing or duplicate CSV column names")
-    return reader
+    if (not all(name and name == name.strip() for name in names)
+            or len(names) != len(set(names)) or not set(required).issubset(names)):
+        raise ValueError("Missing, malformed or duplicate CSV column names")
+    return validated_csv_rows(reader)
+
+
+def validated_csv_rows(reader):
+    for row in reader:
+        if None in row or any(value is None for value in row.values()):
+            raise ValueError(f"Invalid CSV field count at line {reader.line_num}")
+        yield row
 
 
 if __name__ == "__main__":

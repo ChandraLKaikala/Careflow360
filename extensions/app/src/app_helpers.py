@@ -1,6 +1,6 @@
 """Validated configuration and bounded read-only SQL for the demo dashboard.
 
-This module has no Streamlit or Databricks dependencies so it can be tested
+This module has no Flask or Databricks dependencies so it can be tested
 offline. Only aggregate synthetic data is supported.
 """
 from __future__ import annotations
@@ -66,9 +66,10 @@ def warehouse_hostname(host: str) -> str:
         or parsed.username is not None
         or parsed.password is not None
         or port not in (None, 443)
+        or parsed.netloc.endswith(":")
         or parsed.path not in ("", "/")
-        or parsed.query
-        or parsed.fragment
+        or "?" in host
+        or "#" in host
     ):
         raise ValueError("Expected a plain HTTPS Databricks workspace URL")
     hostname = parsed.hostname
@@ -110,31 +111,40 @@ def build_queries(
                    operational_alert_patients, snapshot_ts
             FROM {settings.command_center_table}
             WHERE snapshot_ts = (SELECT MAX(snapshot_ts) FROM {settings.command_center_table})
+               OR snapshot_ts IS NULL
             LIMIT 2
         """,
         census=f"""
             WITH keyed AS (
-                SELECT current_department, is_currently_admitted,
-                       COUNT(*) OVER (PARTITION BY patient_id) AS occurrences,
+                SELECT current_department, is_currently_admitted, patient_id,
+                       COUNT(*) OVER (PARTITION BY TRIM(patient_id)) AS occurrences,
                        NULLIF(TRIM(patient_id), '') AS identity_key
                 FROM {settings.patient_360_table}
             ), grouped AS (
                 SELECT COALESCE(current_department, 'Unknown') AS department,
                        COUNT(*) AS patients,
-                       MAX(CASE WHEN occurrences <> 1 OR identity_key IS NULL THEN 1 ELSE 0 END) AS invalid
+                       MAX(CASE WHEN occurrences <> 1 OR identity_key IS NULL OR patient_id <> identity_key
+                                THEN 1 ELSE 0 END) AS invalid
                 FROM keyed
                 WHERE is_currently_admitted = TRUE
                 GROUP BY COALESCE(current_department, 'Unknown')
             )
-            SELECT department, CASE WHEN invalid = 0 THEN patients END AS patients
-            FROM grouped
+            SELECT department, patients FROM (
+                SELECT department, CASE WHEN invalid = 0 THEN patients END AS patients, invalid
+                FROM grouped
+                UNION ALL
+                SELECT NULL, NULL, 1 WHERE EXISTS (
+                    SELECT 1 FROM keyed WHERE is_currently_admitted IS NULL
+                )
+            ) AS census
             ORDER BY invalid DESC, patients DESC, department ASC
             LIMIT {row_limit}
         """,
         alerts=f"""
             SELECT DATE_TRUNC('HOUR', event_ts) AS event_hour,
                    source, COUNT(*) AS alert_records,
-                   SUM(CASE WHEN fall_detected THEN 1 ELSE 0 END) AS fall_records
+                   CASE WHEN COUNT(fall_detected) = COUNT(*)
+                        THEN SUM(CASE WHEN fall_detected THEN 1 ELSE 0 END) END AS fall_records
             FROM {settings.alerts_table}
             WHERE event_ts >= CURRENT_TIMESTAMP() - INTERVAL {lookback_days} DAYS
               AND event_ts <= CURRENT_TIMESTAMP()
@@ -143,10 +153,20 @@ def build_queries(
             LIMIT {row_limit}
         """,
         flow=f"""
-            SELECT event_hour, event_type, SUM(event_count) AS events
-            FROM {settings.flow_table}
-            WHERE event_hour >= DATE_TRUNC('HOUR', CURRENT_TIMESTAMP() - INTERVAL {lookback_days} DAYS)
-              AND event_hour <= DATE_TRUNC('HOUR', CURRENT_TIMESTAMP())
+            WITH department_flow AS (
+                SELECT event_hour, event_type, department, COUNT(*) AS copies,
+                       COUNT(event_count) AS count_present, MIN(event_count) AS event_count
+                FROM {settings.flow_table}
+                WHERE event_hour >= DATE_TRUNC('HOUR', CURRENT_TIMESTAMP() - INTERVAL {lookback_days} DAYS)
+                  AND event_hour <= DATE_TRUNC('HOUR', CURRENT_TIMESTAMP())
+                GROUP BY event_hour, event_type, department
+            )
+            SELECT event_hour, event_type,
+                   CASE WHEN MAX(CASE WHEN copies <> 1 OR count_present <> 1 OR event_count <= 0
+                              OR department IS NULL OR trim(department) = '' OR department <> trim(department)
+                              OR event_type IS NULL OR event_type NOT IN ('A01_ADMIT', 'A02_TRANSFER', 'A03_DISCHARGE')
+                              THEN 1 ELSE 0 END) = 0 THEN SUM(event_count) END AS events
+            FROM department_flow
             GROUP BY event_hour, event_type
             ORDER BY event_hour DESC, event_type ASC
             LIMIT {row_limit}

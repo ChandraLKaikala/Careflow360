@@ -144,8 +144,8 @@ class BoundedRunContextTests(unittest.TestCase):
                 source = {s: {"name": f"workspace.careflow360.bronze_{s}", "table_id": identity, "version": 5}
                           for s, identity in contract["source_table_ids"].items()}
                 specs = {
-                    lifecycle.LEGACY_PIPELINE_ID: {"catalog": "workspace", "schema": "careflow360", "continuous": False, "configuration": {}},
-                    contract["candidate_pipeline_id"]: {"catalog": "workspace", "schema": "careflow_probe_state_v2", "continuous": False,
+                    lifecycle.LEGACY_PIPELINE_ID: {"catalog": "workspace", "schema": "careflow360", "continuous": False, "serverless": True, "configuration": {}},
+                    contract["candidate_pipeline_id"]: {"catalog": "workspace", "schema": "careflow_probe_state_v2", "continuous": False, "serverless": True,
                         "configuration": {"careflow.schema": "careflow_probe_state_v2", "careflow.streaming_state_profile": "isolated_v2", "careflow.bronze_source_schema": "careflow360"}},
                 }
                 reads, submissions, stages = [], [], []

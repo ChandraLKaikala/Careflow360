@@ -1,6 +1,7 @@
 """Generated paired-evaluation contracts; these fixtures are not observed model evidence."""
 import csv
 import hashlib
+import io
 import json
 from pathlib import Path
 import runpy
@@ -13,7 +14,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/evaluate_revised_vital_labels.py"
-EVALUATE = runpy.run_path(str(SCRIPT))["evaluate"]
+EVALUATOR = runpy.run_path(str(SCRIPT))
+EVALUATE = EVALUATOR["evaluate"]
 
 
 def pair(patient="evaluation-only", event="vital-1"):
@@ -188,6 +190,26 @@ class RevisedVitalAcceptanceMetrics(unittest.TestCase):
         report = EVALUATE([original, different], [label(original)])["by_model"]
         self.assertEqual([(r["model_version"], r["reviewed_events"]) for r in report], [("19", 1), ("20", 0)])
 
+    def test_csv_evidence_rejects_headers_and_records_that_lose_fields(self):
+        read = EVALUATOR["csv_rows"]
+        self.assertEqual(list(read(io.StringIO('patient_id,review\np,"valid,quoted"\n'), {"patient_id"})),
+                         [{"patient_id": "p", "review": "valid,quoted"}])
+        for invalid in ("patient_id,\np,value", "patient_id, review\np,value",
+                        "patient_id,review\np", "patient_id,review\np,value,extra"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                list(read(io.StringIO(invalid), {"patient_id"}))
+        with self.assertRaises(csv.Error):
+            list(read(io.StringIO('patient_id,review\np,"unfinished'), {"patient_id"}))
+
+    def test_padding_cannot_alias_an_independent_review_identity(self):
+        with self.assertRaisesRegex(ValueError, "noncanonical"):
+            EVALUATE([pair()], [{**label(pair()), "patient_id": " evaluation-only"}])
+
+    def test_partial_provenance_cannot_place_vitals_after_the_feature_snapshot(self):
+        bad_pair = {**pair(), "intake_feature_snapshot_ts": "", "latest_vital_ts": "2026-11-01T12:01:00Z"}
+        with self.assertRaisesRegex(ValueError, "contributing events"):
+            EVALUATE([bad_pair], [])
+
     def test_cli_binds_exact_csv_inputs_without_exposing_patient_rows(self):
         with TemporaryDirectory() as directory:
             paths = {}
@@ -235,3 +257,29 @@ class RevisedVitalAcceptanceMetrics(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VitalEvidenceStrictness(unittest.TestCase):
+    def test_nonnumeric_model_version_and_padded_run_are_rejected(self):
+        for fields in ({'intake_model_version':'Champion','revision_model_version':'Champion'},
+                       {'intake_model_run_id':' padded ','revision_model_run_id':' padded '}):
+            with self.subTest(fields=fields), self.assertRaisesRegex(ValueError, 'model lineage'):
+                EVALUATE([{**pair(), **fields}], [])
+
+    def test_padded_intake_events_cannot_become_complete_provenance(self):
+        with self.assertRaisesRegex(ValueError, 'intake feature event'):
+            EVALUATE([{**pair(), 'intake_event_id':' intake-1 '}], [])
+
+    def test_impossibly_small_five_class_max_probability_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'confidence'):
+            EVALUATE([{**pair(), 'intake_raw_max_probability':'0.19'}], [])
+
+    def test_metrics_require_equal_length_supported_labels(self):
+        metric = EVALUATOR['classification_metrics']
+        for expected, observed in (([1,2],[1]), ([8],[1]), ([1],[False])):
+            with self.subTest(observed=observed), self.assertRaises(ValueError):
+                metric(expected, observed)
+
+    def test_padded_review_attribution_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'independent review'):
+            EVALUATE([pair()], [{**label(pair()), 'review_id':' reviewer '}])

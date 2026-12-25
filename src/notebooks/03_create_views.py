@@ -246,13 +246,17 @@ if spark.catalog.tableExists(predictions_table):
         COMMENT 'Synthetic intake agreement on unique encounter pairs, including training encounters.'
     AS WITH predictions AS (
       SELECT patient_id, encounter_id, max(predicted_triage_acuity) AS predicted_triage_acuity
-      FROM {CATALOG}.{GOLD_SCHEMA}.triage_predictions GROUP BY patient_id, encounter_id
-      HAVING count(predicted_triage_acuity) = count(*) AND min(predicted_triage_acuity) = max(predicted_triage_acuity)
+      FROM {CATALOG}.{GOLD_SCHEMA}.triage_predictions WHERE patient_id = trim(patient_id) AND length(patient_id) > 0
+        AND encounter_id = trim(encounter_id) AND length(encounter_id) > 0
+      GROUP BY patient_id, encounter_id
+      HAVING count(predicted_triage_acuity) = count(*) AND count(*) = 1
          AND max(predicted_triage_acuity) IN (1,2,3,4,5)
     ), labels AS (
       SELECT patient_id, encounter_id, max(triage_acuity) AS triage_acuity
-      FROM {CATALOG}.{GOLD_SCHEMA}.triage_training GROUP BY patient_id, encounter_id
-      HAVING count(triage_acuity) = count(*) AND min(triage_acuity) = max(triage_acuity)
+      FROM {CATALOG}.{GOLD_SCHEMA}.triage_training WHERE patient_id = trim(patient_id) AND length(patient_id) > 0
+        AND encounter_id = trim(encounter_id) AND length(encounter_id) > 0
+      GROUP BY patient_id, encounter_id
+      HAVING count(triage_acuity) = count(*) AND count(*) = 1
          AND max(triage_acuity) IN (1,2,3,4,5)
     )
     SELECT p.patient_id, p.predicted_triage_acuity, t.triage_acuity AS actual_triage_acuity,
@@ -273,16 +277,28 @@ if spark.catalog.tableExists(predictions_table):
         f"""
         CREATE OR REPLACE VIEW {CATALOG}.{GOLD_SCHEMA}.triage_predictions_current
         COMMENT 'Predictions matching each patient current encounter in Patient 360; obsolete outcomes from earlier encounters are excluded. Historical agreement: see triage_model_quality.'
-        AS SELECT
-                  p.patient_id,
-                  p.encounter_id,
-                  p.predicted_triage_acuity,
-                  t.triage_acuity AS actual_triage_acuity,
-                  CAST(p.predicted_triage_acuity = t.triage_acuity AS INT) AS correct
-        FROM {CATALOG}.{GOLD_SCHEMA}.triage_predictions p
-        JOIN {CATALOG}.{GOLD_SCHEMA}.patient_360 t
-          ON p.patient_id = t.patient_id AND p.encounter_id = t.encounter_id
-        """
+        AS WITH verified_predictions AS (
+      SELECT patient_id, encounter_id, max(predicted_triage_acuity) AS predicted_triage_acuity
+      FROM {CATALOG}.{GOLD_SCHEMA}.triage_predictions
+      WHERE patient_id = trim(patient_id) AND length(patient_id) > 0
+        AND encounter_id = trim(encounter_id) AND length(encounter_id) > 0
+      GROUP BY patient_id, encounter_id
+      HAVING count(*) = 1 AND max(predicted_triage_acuity) IN (1,2,3,4,5)
+    ), verified_patients AS (
+      SELECT trim(patient_id) AS patient_id, max(encounter_id) AS encounter_id, max(triage_acuity) AS triage_acuity
+      FROM {CATALOG}.{GOLD_SCHEMA}.patient_360
+      WHERE length(trim(patient_id)) > 0
+      GROUP BY trim(patient_id)
+      HAVING count(*) = 1 AND max(triage_acuity) IN (1,2,3,4,5)
+        AND max(patient_id) = trim(max(patient_id))
+        AND max(encounter_id) = trim(max(encounter_id)) AND length(max(encounter_id)) > 0
+    )
+    SELECT p.patient_id, p.encounter_id, p.predicted_triage_acuity,
+           t.triage_acuity AS actual_triage_acuity,
+           CAST(p.predicted_triage_acuity = t.triage_acuity AS INT) AS correct
+    FROM verified_predictions p JOIN verified_patients t
+      ON p.patient_id = t.patient_id AND p.encounter_id = t.encounter_id
+    """
     )
     print(f"  ✓ {GOLD_SCHEMA}.triage_predictions_current")
 else:
@@ -300,7 +316,8 @@ if not spark.catalog.tableExists(categories_table):
 spark.sql(f"""
 MERGE INTO {categories_table} t USING (
   SELECT DISTINCT chief_complaint_clean FROM {CATALOG}.{SILVER_SCHEMA}.chief_complaints
-  WHERE chief_complaint_clean IS NOT NULL
+  WHERE chief_complaint_clean IS NOT NULL AND length(trim(chief_complaint_clean)) > 0
+    AND chief_complaint_clean = trim(chief_complaint_clean)
 ) s ON t.chief_complaint_clean=s.chief_complaint_clean
 WHEN NOT MATCHED THEN INSERT (chief_complaint_clean,clinical_category)
 VALUES (s.chief_complaint_clean,'unclassified')

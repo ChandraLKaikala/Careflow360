@@ -80,7 +80,9 @@ def preflight(cli, reference):
     if (not UUID.fullmatch(reference["candidate_pipeline_id"])
             or reference["candidate_pipeline_id"] == LEGACY_PIPELINE_ID
             or not reference["candidate_schema"].endswith("_state_v2")
-            or reference["candidate_schema"] == reference["live_schema"]):
+            or reference["candidate_schema"].casefold() in
+            {reference["live_schema"].casefold(), reference["live_silver_schema"].casefold(),
+             reference["gold_schema"].casefold()}):
         raise ValueError("Use an existing distinct isolated v2 candidate")
     job = require_idle_job(cli, reference)
     legacy, _ = latest_completed_update(cli, LEGACY_PIPELINE_ID)
@@ -133,10 +135,14 @@ def run_protocol(cli, query, reference, verify, record):
         update = start_incremental(cli, reference["candidate_pipeline_id"], [], record)
         receipt = verify(index, receipts[0] if receipts else None)
         validate_receipt(receipt)
-        if (receipt["candidate_update_id"] != update["update_id"]
+        if (any(receipt[key] != reference[key] for key in
+                ("catalog", "live_schema", "live_silver_schema", "candidate_schema", "candidate_pipeline_id"))
+                or receipt["candidate_update_id"] != update["update_id"]
                 or receipt["legacy_update_id"] != selected["update_id"]
                 or receipt["source_table_ids"] != {key: value["table_id"] for key, value in source.items()}
-                or receipt["source_versions"] != {key: value["version"] for key, value in source.items()}):
+                or receipt["source_versions"] != {key: value["version"] for key, value in source.items()}
+                or receipt["pipeline_spec_sha256"] != frozen["pipeline_spec_sha256"]
+                or receipt["reviewed_source_sha256"] != frozen["reviewed_source_sha256"]):
             raise ValueError("Verification receipt did not bind the executed update and frozen inputs")
         receipts.append(receipt)
         record(f"VERIFIED_{index}", {"verification_sha256": canonical_digest(receipt)})

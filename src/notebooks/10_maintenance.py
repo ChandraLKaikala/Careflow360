@@ -115,6 +115,7 @@ def checkpoint_health(pipeline_table):
             AND timestamp >= current_timestamp() - INTERVAL 14 DAYS
         )
         SELECT boundary.state, boundary.update_id, boundary.prior_update_id,
+               current_timestamp() AS observed_at,
                timestampdiff(HOUR, boundary.timestamp, current_timestamp()) AS latest_age_hours,
                timestampdiff(HOUR, boundary.prior_success, current_timestamp()) AS prior_age_hours,
                boundary.prior_success,
@@ -128,6 +129,7 @@ def checkpoint_health(pipeline_table):
 
 
 def permits_vacuum(progress):
+    from datetime import datetime
     if (progress is None or progress["state"] != "COMPLETED"
             or any(not isinstance(value, str) or not value or value != value.strip()
                    for value in (progress["update_id"], progress["prior_update_id"]))
@@ -138,13 +140,20 @@ def permits_vacuum(progress):
             # Use whole hours from the same SQL clock, including on the final recheck.
             or type(progress["prior_age_hours"]) is not int
             or not progress["latest_age_hours"] <= progress["prior_age_hours"] < 168
-            or progress["prior_success"] is None
+            or any(not isinstance(progress[field], datetime)
+                   for field in ("observed_at", "prior_success", "latest_success"))
+            or not progress["prior_success"] < progress["latest_success"] <= progress["observed_at"]
+            or not 0 <= (progress["observed_at"] - progress["latest_success"]).total_seconds() < 36 * 3600
+            or not 0 < (progress["observed_at"] - progress["prior_success"]).total_seconds() < 168 * 3600
+            or type(progress["completed_flows"]) is not int
             or progress["completed_flows"] != sum(name.startswith(f"{PIPELINE}.") for name in TABLES)
             or (progress["latest_error"] is not None
                 and progress["latest_error"] >= progress["prior_success"])):
         return False
-    gap = progress["latest_success"] - progress["prior_success"]
-    return 0 < gap.total_seconds() < 168 * 3600
+    return all(
+        progress[age] == (progress["observed_at"] - progress[timestamp]).total_seconds() // 3600
+        for age, timestamp in (("latest_age_hours", "latest_success"), ("prior_age_hours", "prior_success"))
+    )
 
 
 def input_backlog():
@@ -201,9 +210,10 @@ def delta_detail(table_fqn):
     if row is None or row["format"] != "delta" or type(row["numFiles"]) is not int or row["numFiles"] < 0:
         raise RuntimeError(f"Maintenance requires Delta file metadata for {table_fqn}")
     try:
-        table_id = UUID(row["id"])
-        if not table_id.int:
-            raise ValueError("zero UUID")
+        raw_id = row["id"]
+        table_id = UUID(raw_id)
+        if not table_id.int or raw_id != str(table_id):
+            raise ValueError("noncanonical UUID")
     except (TypeError, ValueError, AttributeError, KeyError) as error:
         raise RuntimeError(f"Maintenance requires a physical Delta ID for {table_fqn}") from error
     return table_id, row["numFiles"]

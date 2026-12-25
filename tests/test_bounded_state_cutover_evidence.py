@@ -97,8 +97,8 @@ def receipt():
         "source_table_ids": {stream: f"{index:08d}-1111-1111-1111-111111111111"
                              for index, stream in enumerate(verification.STREAMS, 1)},
         "pipeline_spec_sha256": {
-            "legacy": verification.canonical_digest({"catalog": "workspace", "schema": "careflow360", "continuous": False, "configuration": {}}),
-            "candidate": verification.canonical_digest({"catalog": "workspace", "schema": "careflow_probe_state_v2", "continuous": False,
+            "legacy": verification.canonical_digest({"catalog": "workspace", "schema": "careflow360", "continuous": False, "serverless": True, "configuration": {}}),
+            "candidate": verification.canonical_digest({"catalog": "workspace", "schema": "careflow_probe_state_v2", "continuous": False, "serverless": True,
                 "configuration": {"careflow.schema": "careflow_probe_state_v2", "careflow.streaming_state_profile": "isolated_v2", "careflow.bronze_source_schema": "careflow360"}}),
         },
         "reviewed_source_sha256": verification.reviewed_source_manifest(),
@@ -371,26 +371,35 @@ class CutoverEvidenceTests(unittest.TestCase):
 
     def test_paused_job_does_not_certify_an_active_direct_pipeline(self):
         pipeline_id = cutover.LEGACY_PIPELINE_ID
-        spec = {"catalog": "workspace", "schema": "careflow360", "continuous": False}
+        spec = {"catalog": "workspace", "schema": "careflow360", "continuous": False, "serverless": True}
         idle = {"pipeline_id": pipeline_id, "state": "IDLE", "spec": spec}
-        complete = {"updates": [{"state": "COMPLETED", "full_refresh": False, "update_id": "retained"}]}
+        update_id = "22222222-2222-2222-2222-222222222222"
+        valid = {"state": "COMPLETED", "full_refresh": False, "update_id": update_id, "pipeline_id": pipeline_id}
+        complete = {"updates": [valid]}
         for readback, updates in (
             ({**idle, "state": "RUNNING"}, complete),
             ({**idle, "pipeline_id": "unrelated"}, complete),
             ({**idle, "spec": {**spec, "continuous": True}}, complete),
-            (idle, {"updates": [{"state": "RUNNING", "full_refresh": False, "update_id": "new"}]}),
-            (idle, {"updates": [{"state": "COMPLETED", "full_refresh": True, "update_id": "new"}]}),
+            ({**idle, "spec": {**spec, "serverless": False}}, complete),
+            *((idle, {"updates": [{**valid, **invalid}]}) for invalid in (
+                {"state": "RUNNING"}, {"full_refresh": True}, {"pipeline_id": "wrong"},
+                {"update_id": "garbage"}, {"test_only": True}, {"validate_only": True},
+                {"mode": "TEST"}, {"reset_checkpoint_selection": ["bronze_adt"]},
+            )),
         ):
             with self.subTest(readback=readback, updates=updates), self.assertRaises(ValueError):
                 cutover.latest_completed_update(lambda *cmd: readback if cmd[1] == "get" else updates, pipeline_id)
         self.assertEqual(cutover.latest_completed_update(lambda *cmd: idle if cmd[1] == "get" else complete,
-                                                         pipeline_id), (spec, "retained"))
+                                                         pipeline_id), (spec, update_id))
 
     def test_receipt_reader_rejects_duplicate_and_oversized_inputs(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "receipt.json"
             source.write_text('{"proof": {"version": 1, "version": 2}}')
             with self.assertRaisesRegex(ValueError, "Duplicate key"):
+                cutover.read_receipt(source)
+            source.write_text('{"proof": NaN}')
+            with self.assertRaisesRegex(ValueError, "Non-finite"):
                 cutover.read_receipt(source)
             source.write_bytes(b" " * 65537)
             with self.assertRaisesRegex(ValueError, "exceeds 64 KiB"):
@@ -414,11 +423,11 @@ class CutoverEvidenceTests(unittest.TestCase):
                 value = bound_job()
             elif command[1:3] == ["pipelines", "list-updates"]:
                 update_id = second["legacy_update_id"] if command[3] == cutover.LEGACY_PIPELINE_ID else second["candidate_update_id"]
-                value = {"updates": [{"update_id": update_id, "state": "COMPLETED", "full_refresh": False}]}
+                value = {"updates": [{"update_id": update_id, "pipeline_id": command[3], "state": "COMPLETED", "full_refresh": False}]}
             elif command[1:3] == ["pipelines", "get"]:
                 legacy = command[3] == cutover.LEGACY_PIPELINE_ID
                 value = {"pipeline_id": command[3], "state": "IDLE", "spec": {
-                    "catalog": "workspace", "schema": "careflow360" if legacy else second["candidate_schema"], "continuous": False,
+                    "catalog": "workspace", "schema": "careflow360" if legacy else second["candidate_schema"], "continuous": False, "serverless": True,
                     "configuration": {} if legacy else {"careflow.schema": second["candidate_schema"], "careflow.streaming_state_profile": "isolated_v2",
                                                          "careflow.bronze_source_schema": "careflow360"}}}
             elif command[1:3] == ["api", "get"]:

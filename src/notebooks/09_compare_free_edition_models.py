@@ -75,10 +75,13 @@ if len(pdf) < 150 or pdf["patient_id"].nunique() < 30:
 
 def validate_comparison_cohort(frame):
     keys = ["patient_id", "encounter_id"]
-    if frame[keys].isna().any().any() or frame.duplicated(keys).any():
+    valid_ids = frame[keys].apply(lambda key: key.map(
+        lambda value: isinstance(value, str) and bool(value) and value == value.strip()
+    ))
+    if not valid_ids.all().all() or frame.duplicated(keys).any():
         raise ValueError("Comparison cohort contains duplicate or missing encounter keys")
-    labels = pd.to_numeric(frame["triage_acuity"], errors="coerce")
-    if labels.isna().any() or not labels.isin([1, 2, 3, 4, 5]).all():
+    labels = frame["triage_acuity"]
+    if labels.dtype.kind not in "iuf" or labels.isna().any() or not labels.isin([1, 2, 3, 4, 5]).all():
         raise ValueError("Comparison cohort contains invalid synthetic acuity labels")
     return labels.astype(int)
 

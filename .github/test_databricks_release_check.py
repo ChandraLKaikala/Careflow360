@@ -130,6 +130,30 @@ class DeploymentPlanTests(unittest.TestCase):
                     with self.assertRaisesRegex(SystemExit, error):
                         check_plan(plan)
 
+    def test_malformed_plan_entries_are_rejected_with_a_clear_guard_error(self):
+        for entry in ([], None, {"action": "skip", "remote_state": []},
+                      {"action": "skip", "new_state": "bad"}, {"action": ["skip"]}):
+            with self.subTest(entry=entry):
+                plan = copy.deepcopy(self.plan)
+                plan["plan"]["resources.jobs.bad"] = entry
+                with self.assertRaisesRegex(SystemExit, "plan entry|plan state|Review required"):
+                    check_plan(plan)
+
+    def test_update_cannot_change_the_proposed_protected_job_identity(self):
+        protected_key, (identity_key, identity) = next(
+            (name, binding) for name, binding in PROTECTED_RESOURCES.items() if name.startswith("jobs.")
+        )
+        entry = self.plan["plan"][f"resources.{protected_key}"]
+        entry.update(action="update", new_state={"value": {identity_key: identity}})
+        check_plan(self.plan)
+        entry["new_state"]["value"][identity_key] = "different"
+        with self.assertRaisesRegex(SystemExit, "changes the protected resource binding"):
+            check_plan(self.plan)
+
+    def test_plan_version_must_be_an_integer(self):
+        with self.assertRaisesRegex(SystemExit, "plan format"):
+            check_plan({**self.plan, "plan_version": 2.0})
+
     def test_invalid_plan_is_rejected(self):
         with self.assertRaisesRegex(SystemExit, "plan format or CLI version"):
             check_plan({**self.plan, "cli_version": "1.31.0"})
@@ -312,6 +336,39 @@ class ProtectedTaskEntryPointTests(unittest.TestCase):
         })
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def test_live_job_parameter_metadata_cannot_override_reviewed_bindings(self):
+        for parameters in ([{"name":"catalog", "default":"foreign"}],
+                           [{"name":"force", "default":"true"}],
+                           [{"name":"catalog", "default":"a"}] * 2):
+            live = {**self.live, "parameters":parameters}
+            with self.subTest(parameters=parameters), self.assertRaisesRegex(SystemExit, "entry point"):
+                check_job_entrypoints(live, self.target, "jobs.example")
+
+    def test_live_task_cannot_choose_classic_compute_with_same_notebook(self):
+        for field, value in (("existing_cluster_id","classic"), ("new_cluster", {}),
+                             ("job_cluster_key","classic"), ("libraries",[{"pypi":{"package":"test"}}])):
+            live = copy.deepcopy(self.live)
+            live["tasks"][0][field] = value
+            with self.subTest(field=field), self.assertRaises(SystemExit):
+                check_job_entrypoints(live, self.target, "jobs.example")
+
+    def test_live_pipeline_options_match_full_reviewed_task_contract(self):
+        target = copy.deepcopy(self.target)
+        target["tasks"][1]["pipeline_task"]["parameters"] = {"schema":"reviewed"}
+        for change in ({}, {"schema":"foreign"}):
+            live = copy.deepcopy(self.live)
+            live["tasks"][1]["pipeline_task"]["parameters"] = change
+            with self.subTest(change=change), self.assertRaises(SystemExit):
+                check_job_entrypoints(live, target, "jobs.example")
+
+    def test_live_compute_overrides_are_rejected_even_if_plan_matches(self):
+        for job_field, value in (("job_clusters", [{"job_cluster_key":"classic"}]),
+                                 ("git_source", {"git_url":"https://example.invalid/source"})):
+            target = {**self.target, job_field:value}
+            live = {**self.live, job_field:value}
+            with self.subTest(job_field=job_field), self.assertRaises(SystemExit):
+                check_job_entrypoints(live, target, "jobs.example")
 
     def test_environment_drift_is_rejected_in_saved_and_live_payloads(self):
         for entrypoint in ("live", "update", "skip"):
@@ -603,6 +660,27 @@ class AuthenticationTests(unittest.TestCase):
         handler = build_opener.call_args.args[0]
         self.assertIsInstance(handler, NoRedirect)
         self.assertIsNone(handler.redirect_request(None, None, 302, None, {}, "https://elsewhere.example"))
+
+    @patch("databricks_release_check.build_opener")
+    def test_authentication_does_not_certify_ambiguous_or_oversized_json(self, build_opener):
+        response = MagicMock()
+        response.status = 200
+        build_opener.return_value.open.return_value.__enter__.return_value = response
+        for payload in (
+            b'{"error_code":"UNAUTHENTICATED"}',
+            b'{"jobs":null}',
+            b'{"jobs":[{"job_id":true}]}',
+            b'{"jobs":[{"job_id":1},{"job_id":2}]}',
+            b'{"jobs":[],"has_more":"false"}',
+            b'{"jobs":null,"jobs":[]}',
+            b'{"jobs":[],"ignored":NaN}',
+            b'{"jobs":[]}' + b" " * (1024 * 1024),
+        ):
+            with self.subTest(payload_size=len(payload)):
+                response.read.return_value = payload
+                with self.assertRaisesRegex(SystemExit, "authentication response|valid JSON"):
+                    check_authentication()
+        response.read.assert_called_with(1024 * 1024 + 1)
 
     @patch("databricks_release_check.build_opener")
     def test_authentication_failure_reports_status_without_response_or_token(self, build_opener):

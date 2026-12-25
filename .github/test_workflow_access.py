@@ -137,25 +137,30 @@ def check_public_source_workflow(workflow):
         raise ValueError("Public refresh must use the protected environment and a serialized, bounded runner")
 
     steps = job.get("steps", [])
-    if len(steps) != 4:
+    if len(steps) != 5:
         raise ValueError("Public refresh requires checkout, fetch, validation and publication in order")
-    checkout, fetch, validation, publish = ({key: value for key, value in step.items() if key != "name"}
+    checkout, snapshot, history, validation, publish = ({key: value for key, value in step.items() if key != "name"}
                                             for step in steps)
     if checkout != {
         "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
         "with": {"persist-credentials": "false", "ref": "${{ github.sha }}"},
     }:
         raise ValueError("Public refresh must check out the triggering commit without persisting credentials")
-    fetch_commands = [
+    if snapshot != {
+        "id": "fetch_snapshot", "continue-on-error": "true",
+        "run": "python3 -B public_data/refresh.py fetch",
+    }:
+        raise ValueError("Public snapshot must stage without credentials")
+    history_commands = [
         'python3 -m venv "$RUNNER_TEMP/public-history-venv"',
         '"$RUNNER_TEMP/public-history-venv/bin/python" -m pip --isolated --disable-pip-version-check install \\',
         '  --require-hashes --only-binary=:all: --no-deps --timeout=15 --retries=2 \\',
         '  --index-url=https://pypi.org/simple -r public_data/history-requirements.txt',
-        '"$RUNNER_TEMP/public-history-venv/bin/python" -B public_data/run_refresh.py fetch',
+        '"$RUNNER_TEMP/public-history-venv/bin/python" -B public_data/publish_history.py fetch',
     ]
-    if fetch != {"shell": "bash", "id": "fetch_public", "continue-on-error": "true",
-                 "run": "\n".join(fetch_commands) + "\n"}:
-        raise ValueError("Public fetch must install the pinned wheel and stage both datasets without credentials")
+    if history != {"shell": "bash", "id": "fetch_history", "continue-on-error": "true",
+                   "run": "\n".join(history_commands) + "\n"}:
+        raise ValueError("Public fetch must install the pinned wheel and stage history without credentials")
     if (set(validation) != {"shell", "env", "run"}
             or validation["shell"] != "bash"
             or validation["env"] != {"GH_TOKEN": "${{ github.token }}"}
@@ -164,8 +169,8 @@ def check_public_source_workflow(workflow):
     if publish != {
         "shell": "bash",
         "run": (
-            '"$RUNNER_TEMP/public-history-venv/bin/python" -B public_data/run_refresh.py '
-            'publish "${{ steps.fetch_public.outcome }}"\n'
+            'python3 -B public_data/run_refresh.py '
+            'publish "${{ steps.fetch_snapshot.outcome }}" "${{ steps.fetch_history.outcome }}"\n'
         ),
         "env": {
             "DATABRICKS_HOST": "${{ secrets.DATABRICKS_HOST }}",
@@ -203,7 +208,11 @@ class WorkflowAccessTests(unittest.TestCase):
             (("jobs", "refresh", "steps", 0, "with", "ref"), "other", "triggering commit"),
             (("jobs", "refresh", "steps", 1, "env"), {"TOKEN": "${{ secrets.DATABRICKS_TOKEN }}"},
              "without credentials"),
-            (("jobs", "refresh", "steps", 3, "if"), "always()", "first-party publisher"),
+            (("jobs", "refresh", "steps", 2, "env"), {"TOKEN": "${{ secrets.DATABRICKS_TOKEN }}"},
+             "without credentials"),
+            (("jobs", "refresh", "steps", 4, "run"),
+             'python3 -B public_data/run_refresh.py publish success success', "first-party publisher"),
+            (("jobs", "refresh", "steps", 4, "if"), "always()", "first-party publisher"),
         ):
             with self.subTest(path=path):
                 workflow = deepcopy(self.public_workflow)
@@ -215,7 +224,7 @@ class WorkflowAccessTests(unittest.TestCase):
                     check_public_source_workflow(workflow)
 
     def test_public_refresh_requires_successful_validation_on_current_main(self):
-        gate = self.public_workflow["jobs"]["refresh"]["steps"][2]["run"]
+        gate = self.public_workflow["jobs"]["refresh"]["steps"][3]["run"]
         sha = "a" * 40
         other_sha = "b" * 40
         with TemporaryDirectory() as directory:
@@ -232,6 +241,7 @@ class WorkflowAccessTests(unittest.TestCase):
 set -euo pipefail
 workflow="repos/$GITHUB_REPOSITORY/actions/workflows/$VALIDATION_WORKFLOW/runs"
 job_attempt="repos/$GITHUB_REPOSITORY/actions/runs/123/attempts/4/jobs"
+new_attempt="repos/$GITHUB_REPOSITORY/actions/runs/123/attempts/5/jobs"
 head="repos/$GITHUB_REPOSITORY/git/ref/heads/main"
 if [[ "$*" == "api --method GET $workflow -f branch=main -f event=push -f head_sha=$GITHUB_SHA -F per_page=1 --jq "* ]]; then
     if [[ "$MOCK_RUN_SHA" == absent ]]; then
@@ -243,12 +253,21 @@ if [[ "$*" == "api --method GET $workflow -f branch=main -f event=push -f head_s
     if [[ "$MOCK_RUN_SHA" == appearing ]]; then
         MOCK_RUN_SHA="$GITHUB_SHA"
     fi
+    if [[ "$MOCK_CONCLUSION" == "superseded" && -e "$JOB_READ_MARKER" ]]; then
+        printf '123\\t5\\t%s\\tin_progress\\n' "$MOCK_RUN_SHA"
+        exit 0
+    fi
     if [[ "$MOCK_CONCLUSION" == "missing_job" ]]; then
         printf '123\\t4\\t%s\\tin_progress\\n' "$MOCK_RUN_SHA"
     else
         printf '123\\t4\\t%s\\tcompleted\\n' "$MOCK_RUN_SHA"
     fi
 elif [[ "$*" == "api --paginate $job_attempt --jq "* && "$*" == *".name == \\"$VALIDATION_JOB\\""* ]]; then
+    if [[ "$MOCK_CONCLUSION" == "superseded" ]]; then
+        touch "$JOB_READ_MARKER"
+        printf 'completed\\tsuccess\\n'
+        exit 0
+    fi
     if [[ "$MOCK_CONCLUSION" == "eventual" && -e "$POLL_MARKER" ]]; then
         printf 'completed\\tsuccess\\n'
     elif [[ "$MOCK_CONCLUSION" == "missing_job" || "$MOCK_CONCLUSION" == "completed_without_job" ]]; then
@@ -258,6 +277,8 @@ elif [[ "$*" == "api --paginate $job_attempt --jq "* && "$*" == *".name == \\"$V
     else
         printf '%s\\n' "$MOCK_CONCLUSION"
     fi
+elif [[ "$*" == "api --paginate $new_attempt --jq "* && "$MOCK_CONCLUSION" == "superseded" ]]; then
+    exit 0
 elif [[ "$*" == "api $head --jq .object.sha" ]]; then
     printf '%s\\n' "$MOCK_MAIN_SHA"
 else
@@ -268,6 +289,7 @@ fi
             for checkout_sha, run_sha, conclusion, main_sha, expected in (
                 (sha, sha, "completed\tsuccess", sha, ""),
                 (sha, sha, "eventual", sha, ""),
+                (sha, sha, "superseded", sha, "latest attempt"),
                 (sha, "appearing", "completed\tsuccess", sha, ""),
                 (sha, sha, "pending", sha, "latest attempt"),
                 (sha, sha, "missing_job", sha, "latest attempt"),
@@ -283,6 +305,8 @@ fi
                 with self.subTest(checkout=checkout_sha, run=run_sha, conclusion=conclusion, main=main_sha):
                     marker = sandbox / "poll_started"
                     marker.unlink(missing_ok=True)
+                    job_marker = sandbox / "job_read"
+                    job_marker.unlink(missing_ok=True)
                     outcome = subprocess.run(
                         ["bash", "-eo", "pipefail", "-c", gate],
                         env={**os.environ, "PATH": f"{sandbox}:{os.environ['PATH']}",
@@ -290,7 +314,7 @@ fi
                              "VALIDATION_WORKFLOW": VALIDATION_WORKFLOW, "VALIDATION_JOB": VALIDATION_JOB,
                              "CHECKOUT_SHA": checkout_sha, "MOCK_RUN_SHA": run_sha,
                              "MOCK_CONCLUSION": conclusion, "MOCK_MAIN_SHA": main_sha,
-                             "POLL_MARKER": str(marker)},
+                             "POLL_MARKER": str(marker), "JOB_READ_MARKER": str(job_marker)},
                         capture_output=True, text=True, timeout=10,
                     )
                     self.assertEqual(outcome.returncode, int(bool(expected)), outcome.stderr)

@@ -15,11 +15,9 @@ class AppAuthOrder(unittest.TestCase):
         section = compile(ast.Module(body=[block], type_ignores=[]), "app_auth_setup", "exec")
         config = Mock()
         app_settings = Mock()
-        st = Mock()
-        st.stop.side_effect = RuntimeError("app stopped")
         scope = {"AppSettings": app_settings, "Config": config, "warehouse_hostname": warehouse_hostname,
-                 "st": st, "LOG": Mock(), "os": SimpleNamespace(environ={"DATABRICKS_HOST": "https://outside.example"})}
-        with self.assertRaisesRegex(RuntimeError, "app stopped"):
+                 "LOG": Mock(), "os": SimpleNamespace(environ={"DATABRICKS_HOST": "https://outside.example"})}
+        with self.assertRaisesRegex(RuntimeError, "App resource or authentication configuration failed"):
             exec(section, scope)
         config.assert_not_called()
         scope["os"].environ["DATABRICKS_HOST"] = "https://dbc-fake.cloud.databricks.com"

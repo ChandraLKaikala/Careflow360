@@ -63,6 +63,8 @@ def retained_state_snapshot(cli, query, catalog, schema):
         result[full_name] = {"table_id": table_identity(table, full_name),
                              "version": checked_counts([rows[0][0]], ("version",))["version"],
                              "schema_sha256": canonical_digest(column_contract(table))}
+    if len({item["table_id"] for item in result.values()}) != len(result):
+        raise ValueError("Legacy streaming output identities are aliased")
     return result
 
 
@@ -71,6 +73,13 @@ def selected_bronze_flows(query, catalog, schema, update_id):
     if not isinstance(update_id, str) or not UUID.fullmatch(update_id):
         raise ValueError("Invalid selected-update identity")
     root = f"{identifier(catalog)}.{identifier(schema)}"
+    # Lakeflow records a status-free executor metric after COMPLETED. Ignore
+    # only the known metrics payload, matching the maintenance continuity gate.
+    milliseconds = r'(?:0|[1-9][0-9]{0,17})'
+    executor_times = (
+        r'^[{]"flow_progress":[{]"metrics":[{]"executor_time_ms":' + milliseconds
+        + r',"executor_cpu_time_ms":' + milliseconds + r'[}][}][}]$'
+    )
     rows = query(f"""
         WITH heads AS (
           SELECT origin.flow_name AS flow_name,
@@ -78,6 +87,7 @@ def selected_bronze_flows(query, catalog, schema, update_id):
                  dense_rank() OVER (PARTITION BY origin.flow_name ORDER BY timestamp DESC) AS rank
           FROM event_log(TABLE({root}.bronze_adt))
           WHERE origin.update_id = '{update_id}' AND event_type = 'flow_progress'
+            AND NOT coalesce(level = 'METRICS' AND details RLIKE '{executor_times}', false)
         )
         SELECT flow_name, max(status), count(*) FROM heads WHERE rank = 1 GROUP BY flow_name
     """)
@@ -108,9 +118,19 @@ def validate_update_evidence(update, pipeline_id, update_id, selection):
             or "parameters" in update and update["parameters"] != {}
             or update.get("mode") not in (None, "DEFAULT")
             or update.get("refresh_selection", []) != selection
-            or update.get("validate_only") or update.get("test_only")):
+            or update.get("validate_only", False) is not False or update.get("test_only", False) is not False):
         raise ValueError("Native update does not match the approved incremental selection")
     return update
+
+
+def validate_refresh_selection(selection):
+    if (not isinstance(selection, list) or len(selection) > len(STREAMS)
+            or any(not isinstance(table, str) or not re.fullmatch(
+                r"[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\.bronze_(?:adt|triage|vitals|chief_complaints)",
+                table,
+            ) for table in selection)
+            or len({table.casefold() for table in selection}) != len(selection)):
+        raise ValueError("Invalid incremental selection")
 
 
 def start_incremental(cli, pipeline_id, selection, record, *, timeout=900,
@@ -118,13 +138,13 @@ def start_incremental(cli, pipeline_id, selection, record, *, timeout=900,
     """Submit once. An uncertain acknowledgement is retained, never resubmitted."""
     if not isinstance(pipeline_id, str) or not UUID.fullmatch(pipeline_id):
         raise ValueError("Invalid approved pipeline identity")
-    if not isinstance(selection, list) or len(set(selection)) != len(selection):
-        raise ValueError("Invalid incremental selection")
+    validate_refresh_selection(selection)
     if type(timeout) not in (int, float) or not 0 < timeout <= 1800:
         raise ValueError("Invalid update time budget")
     before = cli("pipelines", "get", pipeline_id)
-    if (before.get("pipeline_id") != pipeline_id or before.get("state") != "IDLE"
-            or before.get("spec", {}).get("continuous") is not False):
+    spec = before.get("spec") if isinstance(before, dict) else None
+    if (not isinstance(spec, dict) or before.get("pipeline_id") != pipeline_id or before.get("state") != "IDLE"
+            or spec.get("continuous") is not False or spec.get("serverless") is not True):
         raise ValueError("Approved pipeline must be idle and triggered")
     request = {"full_refresh": False, "refresh_selection": selection}
     record("SUBMISSION_INTENT", {"pipeline_id": pipeline_id, "request": request})
@@ -141,6 +161,9 @@ def start_incremental(cli, pipeline_id, selection, record, *, timeout=900,
     active = {"QUEUED", "CREATED", "WAITING_FOR_RESOURCES", "INITIALIZING", "RESETTING",
               "SETTING_UP_TABLES", "RUNNING", "STOPPING"}
     while True:
+        if clock() >= deadline:
+            record("TIMEOUT", {"pipeline_id": pipeline_id, "update_id": update_id})
+            raise TimeoutError("Update is still unresolved; do not submit a replacement")
         update = checked_update(cli, pipeline_id, update_id, selection)
         state = update.get("state")
         if state == "COMPLETED":
@@ -149,9 +172,6 @@ def start_incremental(cli, pipeline_id, selection, record, *, timeout=900,
         if state not in active or state == "RESETTING":
             record("FAILED", update)
             raise RuntimeError("Incremental update failed, reset state, or returned an unknown state")
-        if clock() >= deadline:
-            record("TIMEOUT", {"pipeline_id": pipeline_id, "update_id": update_id})
-            raise TimeoutError("Update is still unresolved; do not submit a replacement")
         pause(min(5, max(0, deadline - clock())))
 
 
@@ -159,7 +179,8 @@ def consumer_fingerprint(table, grants):
     if (not isinstance(table, dict) or table.get("table_type") != "VIEW"
             or not UUID.fullmatch(str(table.get("table_id", "")))
             or not isinstance(table.get("owner"), str) or not table["owner"]
-            or not isinstance(table.get("view_definition"), str)):
+            or not isinstance(table.get("view_definition"), str) or not table["view_definition"].strip()
+            or not isinstance(table.get("full_name"), str) or not table["full_name"]):
         raise ValueError("Missing persistent consumer identity")
     return {"view": table["full_name"], "table_id": table["table_id"],
             "owner_sha256": canonical_digest(table["owner"]),
@@ -180,6 +201,8 @@ def verify_candidate_objects(cli, query, contract):
     versions = {}
     for name, expected in contract["candidate_outputs"].items():
         table = cli("tables", "get", name)
+        if not isinstance(table, dict) or table.get("full_name") != name:
+            raise ValueError("Candidate producer readback did not confirm the requested name")
         actual = {"table_id": table.get("table_id"), "table_type": table.get("table_type"),
                   "pipeline_id": table.get("pipeline_id"), "schema_sha256": canonical_digest(column_contract(table))}
         if actual != {key: value for key, value in expected.items() if key != "version"}:
@@ -192,6 +215,14 @@ def verify_candidate_objects(cli, query, contract):
             if versions[name] < expected["version"]:
                 raise ValueError("Candidate stream version rewound")
     return versions
+
+
+def canonical_workspace_path(value):
+    if (not isinstance(value, str) or not value.startswith("/Workspace/")
+            or any(part in {"", ".", ".."} or part != part.strip() for part in value.split("/")[2:])
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+        raise ValueError("Expected a canonical deployed workspace path")
+    return value
 
 
 def source_bindings(cli, spec, local_paths):
@@ -207,16 +238,20 @@ def source_bindings(cli, spec, local_paths):
         if not isinstance(value, dict):
             raise ValueError("Invalid source library")
         if kind in {"file", "notebook"} and set(value) == {"path"}:
-            resolved.append((value["path"], "SOURCE" if kind == "notebook" else "RAW"))
+            resolved.append((canonical_workspace_path(value["path"]), "SOURCE" if kind == "notebook" else "RAW"))
         elif kind == "glob" and set(value) == {"include"} and str(value["include"]).endswith("/src/pipelines/**"):
-            folder = value["include"][:-3]
+            folder = canonical_workspace_path(value["include"][:-3])
             listing = cli("api", "get", "/api/2.0/workspace/list?path=" + quote_path(folder))
             objects = listing.get("objects") if isinstance(listing, dict) else None
-            if (not isinstance(objects, list) or listing.get("next_page_token")
+            if (not isinstance(objects, list) or listing.get("next_page_token") or listing.get("has_more")
                     or any(not isinstance(item, dict) or item.get("object_type") not in {"FILE", "NOTEBOOK"}
                            for item in objects)):
                 raise ValueError("Pipeline glob cannot be resolved to a complete reviewed file set")
-            resolved.extend((item.get("path"), "SOURCE" if item["object_type"] == "NOTEBOOK" else "RAW") for item in objects)
+            for item in objects:
+                path = canonical_workspace_path(item.get("path"))
+                if path.rsplit("/", 1)[0] != folder:
+                    raise ValueError("Pipeline glob inventory returned a foreign path")
+                resolved.append((path, "SOURCE" if item["object_type"] == "NOTEBOOK" else "RAW"))
         else:
             raise ValueError("Pipeline has an unreviewed library or glob")
     result = []
@@ -244,11 +279,11 @@ def verify_deployed_sources(cli, bindings):
     for binding in bindings:
         if (binding["local_path"] not in {"src/pipelines/01_bronze.py", "src/pipelines/02_silver.py",
                                          "src/pipelines/03_gold.py", "src/notebooks/03_create_views.py"}
-                or binding["format"] not in {"RAW", "SOURCE"}
-                or not binding["workspace_path"].startswith("/Workspace/")):
+                or binding["format"] not in {"RAW", "SOURCE"}):
             raise ValueError("Unsupported deployed source binding")
+        workspace_path = canonical_workspace_path(binding.get("workspace_path"))
         local = (local_root / binding["local_path"]).read_bytes()
-        response = cli("api", "get", "/api/2.0/workspace/export?path=" + quote_path(binding["workspace_path"])
+        response = cli("api", "get", "/api/2.0/workspace/export?path=" + quote_path(workspace_path)
                        + "&format=" + binding["format"])
         content = response.get("content") if isinstance(response, dict) else None
         if not isinstance(content, str) or len(content) > 2097152:
@@ -264,7 +299,7 @@ def verify_deployed_sources(cli, bindings):
 
 
 def validate_contract(contract):
-    if (not isinstance(contract, dict) or contract.get("format_version") != 1
+    if (not isinstance(contract, dict) or type(contract.get("format_version")) is not int or contract["format_version"] != 1
             or contract.get("job_id") != BOUND_JOB_ID or contract.get("legacy_pipeline_id") != LEGACY_PIPELINE_ID
             or not isinstance(contract.get("candidate_pipeline_id"), str)
             or not UUID.fullmatch(contract["candidate_pipeline_id"])
@@ -273,7 +308,8 @@ def validate_contract(contract):
     for key in ("catalog", "legacy_schema", "candidate_schema", "silver_schema", "gold_schema"):
         identifier(contract.get(key, ""))
     if (not contract["candidate_schema"].endswith("_state_v2")
-            or contract["candidate_schema"] == contract["legacy_schema"]):
+            or contract["candidate_schema"].casefold() in
+            {contract[key].casefold() for key in ("legacy_schema", "silver_schema", "gold_schema")}):
         raise ValueError("Lifecycle requires a distinct isolated candidate schema")
     if contract.get("reviewed_source_sha256") != reviewed_source_manifest():
         raise ValueError("Lifecycle binding no longer matches reviewed local source")
@@ -602,7 +638,8 @@ def build_lifecycle_plan(cutover, native, job, bronze_vitals, existing_candidate
     validate_bound_job(job, BOUND_JOB_ID, second["candidate_pipeline_id"], expected_presentation=cutover["presentation_binding"])
     if canonical_digest(job["settings"]) != cutover["bound_job_settings_sha256"]:
         raise ValueError("Bound job settings changed since cutover preparation")
-    if (not isinstance(native, dict) or native.get("format_version") != 1
+    if (not isinstance(native, dict) or type(native.get("format_version")) is not int
+            or native["format_version"] != 1
             or native.get("status") != "PASS_NATIVE_PROTOCOL"
             or native.get("source_table_ids") != second["source_table_ids"]
             or native.get("source_versions") != second["source_versions"]
@@ -611,6 +648,14 @@ def build_lifecycle_plan(cutover, native, job, bronze_vitals, existing_candidate
             or native.get("candidate_pipeline_id") != second["candidate_pipeline_id"]
             or native.get("legacy_pipeline_id") != LEGACY_PIPELINE_ID):
         raise ValueError("Current native acceptance evidence is required for lifecycle preparation")
+    try:
+        observed_now = now or datetime.now(timezone.utc)
+        verified_at = datetime.fromisoformat(native["verified_at"])
+        second_at = datetime.fromisoformat(second["verified_at"])
+        if not second_at <= verified_at <= observed_now or (observed_now - verified_at).total_seconds() > 3600:
+            raise ValueError("Native evidence outside the verified interval")
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("Native acceptance timestamp must follow both parity checks and be recent") from None
     if native.get("sha256") != canonical_digest({k: v for k, v in native.items() if k != "sha256"}):
         raise ValueError("Native acceptance receipt checksum mismatch")
     selection = [f"{second['catalog']}.{second['live_schema']}.bronze_{stream}" for stream in STREAMS]
@@ -623,7 +668,11 @@ def build_lifecycle_plan(cutover, native, job, bronze_vitals, existing_candidate
     alias = f"{second['catalog']}.{second['candidate_schema']}.bronze_vitals"
     if not isinstance(existing_candidate_names, list) or any(not isinstance(v, str) for v in existing_candidate_names):
         raise ValueError("Missing candidate alias collision inventory")
-    if alias in existing_candidate_names:
+    namespace = f"{second['catalog']}.{second['candidate_schema']}.".casefold()
+    folded_names = [name.casefold() for name in existing_candidate_names]
+    if any(not name.startswith(namespace) for name in folded_names) or len(set(folded_names)) != len(folded_names):
+        raise ValueError("Candidate alias inventory has foreign or duplicate relation names")
+    if alias.casefold() in folded_names:
         raise ValueError("Candidate Bronze-vitals alias already exists; inspect it without replacing it")
     source_name = f"{second['catalog']}.{second['live_schema']}.bronze_vitals"
     if table_identity(bronze_vitals, source_name) != second["source_table_ids"]["vitals"]:
@@ -722,10 +771,12 @@ def single_update_post(client, pipeline_id, payload, *, post=None):
     host = client.config.host.rstrip("/")
     url = urlsplit(host)
     if (url.scheme != "https" or not url.hostname or url.username or url.password
-            or url.query or url.fragment or url.path or not UUID.fullmatch(pipeline_id)
+            or url.netloc != url.hostname or "?" in host or "#" in host or url.path
+            or not isinstance(pipeline_id, str) or not UUID.fullmatch(pipeline_id)
             or not isinstance(payload, dict) or set(payload) != {"full_refresh", "refresh_selection"}
             or payload["full_refresh"] is not False):
         raise ValueError("Invalid single-attempt update destination or request")
+    validate_refresh_selection(payload["refresh_selection"])
     try:
         response = post(host + "/api/2.0/pipelines/" + pipeline_id + "/updates",
                         json=payload, headers=client.config.authenticate(), timeout=(10, 45), allow_redirects=False)

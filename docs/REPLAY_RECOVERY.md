@@ -15,7 +15,7 @@ Before committing a newly published run, the generator checks the complete desti
 
 ## Static policy chunks
 
-The first run creates the Delta table through SQL with Change Data Feed enabled, then appends the synthetic policy chunks. Repairs preserve the table identity and merge source rows that changed.
+The first run creates the Delta table if absent with Change Data Feed enabled. Initialization and repair reconcile the reviewed chunks through the same idempotent merge. The publisher rejects unsupported table formats, incompatible types and malformed stored keys. It updates only matching document/source identities and verifies the stored results before reporting success.
 
 ## Delta maintenance
 
@@ -268,3 +268,23 @@ Silver filters null, empty, and space-only event identities before the existing 
 Migration comparisons accept only a single complete inline SQL chunk with exact manifest row counts, no continuation, and an explicit untruncated status. Missing or inconsistent metadata leaves the comparison uncertified.
 
 Weekly maintenance first reads the physical Delta UUID of every configured table and rejects duplicate identities. It checks the corresponding UUID again immediately before each OPTIMIZE or VACUUM and rechecks the file threshold for compaction. These reads detect changes between checks; they do not lock the catalog name. With consumer retention unverified, the job skips all VACUUM-only event-log and file-state queries.
+
+The isolated acceptance tools require each latest update to identify the requested serverless pipeline and carry a canonical update ID. Validate-only, test, reset and flow-selection receipts cannot certify an incremental update. SQL verification binds every poll to the exact statement ID and requires a complete first inline chunk. Non-finite JSON values and candidate routes that overlap presentation schemas are invalid.
+
+The protocol compares candidate verification receipts with the preflight namespace, pipeline specification and reviewed source digests before recording either candidate update as verified. Mutation requests accept only the four reviewed fully qualified Bronze targets or an empty candidate selection, and their polling budget stops new read requests when it expires. Retained streams must have distinct physical IDs, and each returned candidate producer must confirm its own name.
+
+Lifecycle preparation requires the native protocol receipt to follow both parity checks and fall within the last hour. Candidate alias inventory must be complete and specific to the candidate schema. Existing relation names are compared case-insensitively to match Unity Catalog name resolution.
+
+The maintenance gate compares the native warehouse observation timestamp with both Lakeflow completions. Missing clock evidence, contradictory future timestamps or expired retention block VACUUM even if the separately reported whole-hour summaries appear valid.
+
+The native migration verifier distinguishes an explicit zero-row SQL result from missing inline evidence. Nonzero results require complete chunk and offset evidence. The source binding checks canonical workspace paths and complete membership in any reviewed pipeline glob before reading exports.
+
+Selected-flow evidence ignores the known status-free Lakeflow executor telemetry that can arrive after completion. Unreviewed metrics and failed progress stay visible. Native update flags must be boolean, and an incomplete alias inventory blocks preparation.
+
+The shared freshness query requires the singleton Retail receipt to identify one canonical publication and matching published and candidate versions. A recent timestamp with a mismatched or missing receipt does not certify a completed publication.
+
+Hospital-flow diagnostics require a single admission source row for department attribution and reconcile published stay hours to the actual admission/discharge timestamps. Encounter keys with noncanonical padding are excluded.
+
+Landing preflight rejects malformed resource IDs and reset flags before creating objects. The replay reader rejects nonfinite manifest numbers and a generation timestamp beyond the same clock tolerance used in validation.
+
+A VACUUM readback also requires whole-hour ages that agree with the warehouse completion timestamps and canonical physical Delta UUIDs. The flow summary reports open encounters separately from invalid discharge evidence.

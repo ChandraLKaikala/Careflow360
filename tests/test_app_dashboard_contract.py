@@ -103,6 +103,9 @@ class AppDashboardContracts(unittest.TestCase):
             "https://cloud.databricks.com",
             "https://127.0.0.1",
             "https://-bad.cloud.databricks.com",
+            "https://dbc-123.cloud.databricks.com:",
+            "https://dbc-123.cloud.databricks.com/?",
+            "https://dbc-123.cloud.databricks.com/#",
         ):
             with self.subTest(host=host):
                 with self.assertRaises(ValueError):
@@ -176,9 +179,11 @@ class ChartCountTests(unittest.TestCase):
         import pandas as pd
         source = HELPERS.with_name("app.py").read_text(encoding="utf-8")
         tree = ast.parse(source)
-        fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "valid_chart_counts")
-        scope = {"pd": pd}
-        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<chart>", "exec"), scope)
+        from numbers import Number
+        import re
+        functions = [n for n in tree.body if getattr(n, "name", None) in {"patient_count", "valid_chart_counts"}]
+        scope = {"pd": pd, "Number": Number, "re": re}
+        exec(compile(ast.Module(body=functions, type_ignores=[]), "<chart>", "exec"), scope)
         counts = scope["valid_chart_counts"](pd.Series([0, "2", None, -1, 1.5, float("inf")]))
         self.assertEqual(counts.iloc[:2].tolist(), [0, 2])
         self.assertTrue(counts.iloc[2:].isna().all())
@@ -189,9 +194,12 @@ class SnapshotEvidenceTests(unittest.TestCase):
         import ast
         import pandas as pd
         source = HELPERS.with_name("app.py").read_text(encoding="utf-8")
+        from datetime import datetime
+        from numbers import Number
+        import re
         functions = [n for n in ast.parse(source).body
-                     if getattr(n, "name", None) in {"patient_count", "verified_snapshot"}]
-        scope = {"pd": pd}
+                     if getattr(n, "name", None) in {"patient_count", "aggregate_timestamp", "verified_snapshot"}]
+        scope = {"pd": pd, "datetime": datetime, "Number": Number, "re": re}
         exec(compile(ast.Module(body=functions, type_ignores=[]), "<snapshot>", "exec"), scope)
         return scope["verified_snapshot"]
 
@@ -220,7 +228,8 @@ class SnapshotEvidenceTests(unittest.TestCase):
         self.assertEqual(row["active_patients"], 0)
         self.assertLess(stamp, now)
         for invalid in (pd.concat([one, one]), one.iloc[0:0],
-                        one.assign(snapshot_ts=None),
+                        one.assign(snapshot_ts=None), one.assign(snapshot_ts=123),
+                        one.assign(snapshot_ts="2026-12-10"),
                         one.assign(snapshot_ts="2026-12-10T10:01:00Z")):
             with self.assertRaises(ValueError):
                 verify(invalid, now)

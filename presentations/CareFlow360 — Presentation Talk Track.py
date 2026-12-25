@@ -7,7 +7,7 @@
 # MAGIC %md
 # MAGIC ## 60-second explanation
 # MAGIC
-# MAGIC “I built CareFlow360 as a synthetic hospital operations lakehouse on Databricks. A run-scoped generator publishes immutable event batches and a manifest. Lakeflow ingests four event streams into Bronze, applies quality and deduplication rules in Silver, and builds five Gold operational views. A seven-task daily job also creates presentation views, scores a synthetic triage model, prepares policy chunks and reconciles the run. I used patient-group evaluation, exact source/model lineage and bounded scoring to make the ML path repeatable. I kept optional Genie, model comparisons and the Streamlit app outside the core workload. The main lessons were preserving checkpoint compatibility, defining patient versus encounter grains, and proving repairs with generated-data tests.”
+# MAGIC “I built CareFlow360 as a synthetic hospital operations lakehouse on Databricks. A run-scoped generator publishes immutable event batches and a manifest. Lakeflow ingests four event streams into Bronze, applies quality and deduplication rules in Silver, and builds five Gold operational views. A seven-task daily job also creates presentation views, scores a synthetic triage model, prepares policy chunks and reconciles the run. I used patient-group evaluation, exact source/model lineage and bounded scoring to make the ML path repeatable. I kept optional Genie, model comparisons and the Flask app outside the core workload. The main lessons were preserving checkpoint compatibility, defining patient versus encounter grains, and proving repairs with generated-data tests.”
 
 # COMMAND ----------
 

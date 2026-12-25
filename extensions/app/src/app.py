@@ -6,11 +6,16 @@ are fetched; this demo is not clinical decision support.
 
 from __future__ import annotations
 
+from datetime import datetime
 import logging
+from numbers import Number
 import os
+import re
 
 import pandas as pd
-import streamlit as st
+from cachetools import TTLCache, cached
+from flask import Flask, g, render_template, request, abort
+from threading import RLock
 from databricks import sql
 from databricks.sdk.core import Config
 
@@ -22,17 +27,10 @@ CACHE_TTL_SECONDS = 120
 LOOKBACK_DAYS = 7
 ROW_LIMIT = 100
 
-st.set_page_config(
-    page_title="CareFlow360 | Command Center",
-    page_icon="🏥",
-    layout="wide",
-)
-st.title("CareFlow360")
-st.subheader("Hospital Operations Command Center")
-st.caption(
-    "Synthetic/public portfolio data only · Refreshed by a Databricks job, "
-    "not continuous monitoring · Not clinical decision support"
-)
+app = Flask(__name__)
+# One synchronous worker owns this bounded, process-local cache.
+cache = TTLCache(maxsize=32, ttl=CACHE_TTL_SECONDS)
+cache_lock = RLock()
 
 try:
     settings = AppSettings.from_env(os.environ)
@@ -40,11 +38,7 @@ try:
     cfg = Config(host=f"https://{hostname}", auth_type="oauth-m2m")
 except Exception as exc:
     LOG.warning("CareFlow360 App configuration failed (%s)", type(exc).__name__)
-    st.error(
-        "App resources or workspace authentication are not configured. "
-        "Check the app bindings and service-principal permissions."
-    )
-    st.stop()
+    raise RuntimeError("App resource or authentication configuration failed") from None
 
 queries = build_queries(settings, lookback_days=LOOKBACK_DAYS, row_limit=ROW_LIMIT)
 
@@ -56,10 +50,11 @@ def bounded_result(cursor, limit):
     rows = cursor.fetchmany(limit + 1)
     if len(rows) > limit or any(len(row) != len(columns) for row in rows):
         raise RuntimeError("Dashboard result exceeded its bound or has an invalid row")
-    return pd.DataFrame.from_records(rows, columns=columns)
+    # Preserve connector integers before nullable columns can force float inference.
+    return pd.DataFrame([tuple(row) for row in rows], columns=columns, dtype=object)
 
 
-@st.cache_data(ttl=CACHE_TTL_SECONDS, max_entries=32, show_spinner=False)
+@cached(cache, lock=cache_lock)
 def query(statement: str, server_hostname: str, warehouse_id: str) -> pd.DataFrame:
     """Cache bounded result data, never SQL connections or authentication objects."""
     with sql.connect(
@@ -87,7 +82,7 @@ def load_section(name: str, statement: str) -> pd.DataFrame | None:
         return frame
     except Exception as exc:
         LOG.warning("Failed to load dashboard section %s (%s)", name, type(exc).__name__)
-        st.warning(
+        g.warnings.append(
             f"{name} is temporarily unavailable. "
             "Check the SQL warehouse and bound table permissions."
         )
@@ -96,17 +91,20 @@ def load_section(name: str, statement: str) -> pd.DataFrame | None:
 
 def patient_count(value: object) -> int | None:
     """Keep missing/invalid counts distinct from a genuine observed zero."""
-    if value is None or pd.api.types.is_bool(value):
+    if pd.api.types.is_bool(value):
+        return None
+    if isinstance(value, str):
+        if re.fullmatch(r"[0-9]{1,19}", value) is None:
+            return None
+    elif not isinstance(value, Number):
         return None
     try:
-        if pd.isna(value):
-            return None
         number = int(value)
         if not isinstance(value, str) and number != value:
             return None
     except (TypeError, ValueError, OverflowError):
         return None
-    return number if number >= 0 else None
+    return number if 0 <= number <= 2**63 - 1 else None
 
 
 def count_label(value: object) -> str:
@@ -116,29 +114,45 @@ def count_label(value: object) -> str:
 
 def valid_chart_counts(values):
     """Unknown, negative or fractional event counts cannot become chart zeros."""
-    numeric = pd.to_numeric(values, errors="coerce")
-    invalid = numeric.isna() | (numeric < 0) | (numeric % 1 != 0) | values.map(pd.api.types.is_bool)
-    return numeric.mask(invalid)
+    return pd.Series(pd.array([patient_count(value) for value in values], dtype="Int64"),
+                     index=values.index)
 
 
-top_left, top_right = st.columns([4, 1])
-with top_left:
-    st.caption(
-        f"Recent event windows: {LOOKBACK_DAYS} days · "
-        f"Up to {ROW_LIMIT} aggregated groups per section · "
-        f"SQL query cache: {CACHE_TTL_SECONDS} seconds"
-    )
-with top_right:
-    if st.button("Refresh dashboard", width="stretch"):
-        query.clear()
-        st.caption("Cached query results cleared.")
+def aggregate_timestamp(value):
+    """Accept datetimes and ISO timestamps; reject numeric epochs and date-only values."""
+    if isinstance(value, str):
+        iso_timestamp = (r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}"
+                         r"(?:\.[0-9]{1,9})?(?:Z|[+-](?:[01][0-9]|2[0-3]):?[0-5][0-9])?")
+        if re.fullmatch(iso_timestamp, value) is None:
+            return pd.NaT
+    elif not isinstance(value, datetime):
+        return pd.NaT
+    return pd.to_datetime(value, errors="coerce", utc=True)
+
+
+def verified_hourly_data(data, group, count, now, subset_count=None):
+    """Validate every returned row before displaying either its table or chart."""
+    data = data.copy()
+    hours = data["event_hour"].map(aggregate_timestamp)
+    data["event_hour"] = hours
+    data[count] = valid_chart_counts(data[count])
+    if (hours.isna().any() or not hours.eq(hours.dt.floor("h")).all()
+            or (hours > now.floor("h")).any() or (hours < now.floor("h") - pd.Timedelta(days=LOOKBACK_DAYS)).any()):
+        return None
+    if subset_count is not None:
+        data[subset_count] = valid_chart_counts(data[subset_count])
+        if data[subset_count].isna().any() or (data[subset_count] > data[count]).any():
+            return None
+    chart = hourly_chart_groups(data, group, count)
+    return None if chart is None else (data, chart)
+
 
 def verified_snapshot(data, now):
     """A current snapshot must be one unambiguous, nonfuture observation."""
     if len(data) != 1:
         raise ValueError("Expected one unambiguous operational snapshot.")
     latest = data.iloc[0]
-    snapshot = pd.to_datetime(latest.get("snapshot_ts"), errors="coerce", utc=True)
+    snapshot = aggregate_timestamp(latest.get("snapshot_ts"))
     if pd.isna(snapshot) or snapshot > now:
         raise ValueError("Operational snapshot timestamp is missing, invalid or in the future.")
     # ED and ICU are disjoint current departments. Patients with alerts can
@@ -156,121 +170,98 @@ def verified_snapshot(data, now):
 def verified_census(data, latest):
     """Reject ambiguous patient counts and mismatched cached aggregates."""
     if latest is None or data["department"].duplicated().any() or not data["department"].map(
-            lambda value: isinstance(value, str) and bool(value.strip())).all():
+            lambda value: isinstance(value, str) and bool(value) and value == value.strip()).all():
         return None
     data = data.copy()
     data["patients"] = valid_chart_counts(data["patients"])
     if data["patients"].isna().any() or (data["patients"] <= 0).any():
         return None
-    totals = {"active_patients": data["patients"].sum(),
-              "ed_patients": data.loc[data["department"] == "Emergency", "patients"].sum(),
-              "icu_patients": data.loc[data["department"] == "ICU", "patients"].sum()}
+    totals = {"active_patients": sum(map(int, data["patients"])),
+              "ed_patients": sum(map(int, data.loc[data["department"] == "Emergency", "patients"])),
+              "icu_patients": sum(map(int, data.loc[data["department"] == "ICU", "patients"]))}
     for name, total in totals.items():
-        value = latest.get(name)
-        if isinstance(value, str):
-            if not value.isascii() or not value.isdigit() or len(value) > 19:
-                return None
-            value = int(value)
-        if pd.api.types.is_bool(value) or pd.isna(value) or value != total:
+        if patient_count(latest.get(name)) != total:
             return None
     return data
 
 
-st.subheader("Current operational snapshot")
-latest = None
-kpi = load_section("Operational snapshot", queries.kpi)
-if kpi is not None and not kpi.empty:
-    try:
-        latest, snapshot = verified_snapshot(kpi, pd.Timestamp.now(tz="UTC"))
-    except ValueError as error:
-        st.warning(str(error))
-    else:
-        metrics = (
-            ("active_patients", "Active patients"),
-            ("ed_patients", "ED patients"),
-            ("icu_patients", "ICU patients"),
-            ("operational_alert_patients", "Operational alert patients"),
-        )
-        for col, (field, label) in zip(st.columns(4), metrics):
-            with col:
-                st.metric(label, count_label(latest.get(field)))
-        age_hours = (pd.Timestamp.now(tz="UTC") - snapshot).total_seconds() / 3600
-        st.caption(
-            f"Snapshot updated: {snapshot:%Y-%m-%d %H:%M UTC} "
-            f"({age_hours:.1f} hours ago)"
-        )
-        if age_hours > 30:
-            st.warning("KPI snapshot is over 30 hours old; values may be stale.")
-elif kpi is not None:
-    st.info("No operational KPI snapshot has been created yet.")
-
-st.subheader("Current department census")
-census = load_section("Department census", queries.census)
-if census is not None:
-    census = verified_census(census, latest)
-    if census is None:
-        st.warning("Department census is ambiguous or does not match the KPI snapshot. Refresh before comparing.")
-    elif census.empty:
-        st.info("No currently admitted patients in the synthetic dataset.")
-    else:
-        st.bar_chart(census.set_index("department")["patients"])
-
 def hourly_chart_groups(data, group, count):
     keys = ["event_hour", group]
     if (data[[*keys, count]].isna().any().any() or data.duplicated(keys).any()
-            or not data[group].map(lambda value: isinstance(value, str) and bool(value.strip())).all()):
+            or not data[group].map(lambda value: isinstance(value, str) and bool(value) and value == value.strip()).all()):
         return None
     return data.pivot(index="event_hour", columns=group, values=count).sort_index()
 
 
-left, right = st.columns(2)
-with left:
-    st.subheader("Synthetic operational alerts")
-    st.caption(f"Latest {ROW_LIMIT} hourly/source groups in the past {LOOKBACK_DAYS} days; gaps indicate unavailable observations.")
-    alerts = load_section("Alert activity", queries.alerts)
-    if alerts is not None:
-        if alerts.empty:
-            st.info("No synthetic alert records in the selected time window.")
-        else:
-            alerts = alerts.copy()
-            alerts["event_hour"] = pd.to_datetime(
-                alerts["event_hour"], errors="coerce", utc=True
-            )
-            alerts["alert_records"] = valid_chart_counts(alerts["alert_records"])
-            # The query caps groups, not complete hours. Plot the returned
-            # source groups separately rather than claiming complete totals.
-            hourly = hourly_chart_groups(alerts, "source", "alert_records")
-            if hourly is None:
-                st.warning("Alert groups contain missing or duplicate values. The chart is unavailable.")
-            elif not hourly.empty:
-                st.line_chart(hourly)
-            with st.expander("View aggregated alert records"):
-                st.dataframe(alerts, width="stretch", hide_index=True)
+def activity(name, statement, group, count, now, subset=None):
+    frame = load_section(name, statement)
+    if frame is None:
+        return None
+    if frame.empty:
+        return []
+    result = verified_hourly_data(frame, group, count, now, subset_count=subset)
+    if result is None:
+        g.warnings.append(f"{name} contains invalid or duplicate groups.")
+        return None
+    data, chart = result
+    # Use actual elapsed hours. Never connect observations across missing hours.
+    start, end = chart.index.min(), chart.index.max()
+    span = max(1, (end - start).total_seconds() / 3600)
+    peak = max(1, int(data[count].max()))
+    series = []
+    for label in chart:
+        points = []
+        for hour, value in chart[label].dropna().items():
+            x = 10 + 480 * (hour - start).total_seconds() / 3600 / span
+            y = 130 - 120 * int(value) / peak
+            previous = points[-1] if points and hour - points[-1]["hour"] == pd.Timedelta(hours=1) else None
+            points.append(dict(x=x, y=y, hour=hour, count=int(value), previous=previous))
+        series.append((label, points))
+    return dict(series=series, rows=data.itertuples(index=False, name=None),
+                columns=data.columns, start=start, end=end, peak=peak)
 
-with right:
-    st.subheader("ADT patient flow")
-    st.caption(f"Latest {ROW_LIMIT} hourly/event groups in the past {LOOKBACK_DAYS} days; gaps indicate unavailable observations.")
-    flow = load_section("ADT patient flow", queries.flow)
-    if flow is not None:
-        if flow.empty:
-            st.info("No ADT flow records in the selected time window.")
-        else:
-            flow = flow.copy()
-            flow["event_hour"] = pd.to_datetime(
-                flow["event_hour"], errors="coerce", utc=True
-            )
-            flow["events"] = valid_chart_counts(flow["events"])
-            # Missing groups may have been truncated by the SQL limit.
-            hourly_flow = hourly_chart_groups(flow, "event_type", "events")
-            if hourly_flow is None:
-                st.warning("Flow groups contain missing or duplicate values. The chart is unavailable.")
-            elif not hourly_flow.empty:
-                st.bar_chart(hourly_flow)
-            with st.expander("View aggregated flow records"):
-                st.dataframe(flow, width="stretch", hide_index=True)
 
-st.divider()
-st.caption(
-    "Portfolio demonstration only. Trends reflect the latest returned aggregate "
-    "groups, not an exhaustive clinical monitoring feed."
-)
+@app.after_request
+def protect(response):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@app.route("/", methods=["GET", "POST"])
+def dashboard():
+    if request.method == "POST":
+        if request.headers.get("Sec-Fetch-Site") != "same-origin":
+            abort(403)
+        with cache_lock:
+            cache.clear()
+    g.warnings = []
+    now = pd.Timestamp.now(tz="UTC")
+    latest = None
+    metrics = []
+    snapshot = None
+    kpi = load_section("Operational snapshot", queries.kpi)
+    if kpi is not None and not kpi.empty:
+        try:
+            latest, snapshot = verified_snapshot(kpi, now)
+        except ValueError as error:
+            g.warnings.append(str(error))
+        else:
+            metrics = [(label, count_label(latest.get(key))) for key, label in (
+                ("active_patients", "Active patients"), ("ed_patients", "ED patients"),
+                ("icu_patients", "ICU patients"), ("operational_alert_patients", "Operational alert patients"))]
+            if now - snapshot > pd.Timedelta(hours=30):
+                g.warnings.append("KPI snapshot is over 30 hours old. Values may be stale.")
+    elif kpi is not None:
+        g.warnings.append("No operational snapshot available.")
+    census = load_section("Department census", queries.census)
+    if census is not None:
+        census = verified_census(census, latest)
+        if census is None:
+            g.warnings.append("Department census is ambiguous or does not match the KPI snapshot.")
+    alerts = activity("Alert activity", queries.alerts, "source", "alert_records", now, "fall_records")
+    flow = activity("ADT patient flow", queries.flow, "event_type", "events", now)
+    return render_template("dashboard.html", metrics=metrics, snapshot=snapshot, census=census,
+                           alerts=alerts, flow=flow, days=LOOKBACK_DAYS, limit=ROW_LIMIT,
+                           ttl=CACHE_TTL_SECONDS, refreshed=request.method == "POST")

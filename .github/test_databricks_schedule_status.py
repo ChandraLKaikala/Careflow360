@@ -124,6 +124,8 @@ class ScheduleStatusTests(unittest.TestCase):
         self.assertEqual(recent_runs("42", self.now), [record])
         self.assertIn("--job-id", cli.call_args.args[0])
         self.assertEqual(cli.call_args.args[0][4], "42")
+        command = cli.call_args.args[0]
+        self.assertEqual(command[command.index("--start-time-to") + 1], str(int(self.now.timestamp() * 1000)))
 
         for invalid in ({**record, "job_id": 43}, {**record, "job_id": True}, fake_run(101, self.tick)):
             with self.subTest(invalid=invalid):
@@ -183,6 +185,102 @@ class ScheduleStatusTests(unittest.TestCase):
                          datetime(2026, 3, 8, 6, 0, tzinfo=UTC))
         exotic = {**schedule, "quartz_cron_expression": "0 30 2 * * ?"}
         self.assertIsNone(latest_daily_tick(exotic, datetime(2026, 3, 8, 15, tzinfo=UTC)))
+
+    def test_host_clock_requires_an_explicit_timezone(self):
+        naive = self.now.replace(tzinfo=None)
+        self.assertIsNone(latest_daily_tick(self.schedule, naive))
+        self.assertEqual(summarize(self.schedule, [], naive)["status"], "HISTORY_NOT_EVALUATED")
+
+    def test_non_utc_observer_uses_elapsed_time_across_clock_change(self):
+        schedule = {**self.schedule, "quartz_cron_expression": "0 30 0 * * ?",
+                    "timezone_id": "America/Chicago"}
+        # The clock falls back from 02:00 to 01:00. 01:45 CST is
+        # two hours and fifteen minutes after the 00:30 CDT tick.
+        tick = datetime(2026, 11, 1, 5, 30, tzinfo=UTC)
+        from zoneinfo import ZoneInfo
+        observed = (tick + timedelta(hours=2, minutes=15)).astimezone(ZoneInfo("America/Chicago"))
+        self.assertEqual(summarize(schedule, [], observed)["status"], "NO_SCHEDULED_RUN_OBSERVED")
+
+    def test_unicode_digits_are_not_quartz_cron_tokens(self):
+        schedule = {**self.schedule, "quartz_cron_expression": "0 ٠ ٢ * * ?"}
+        self.assertIsNone(latest_daily_tick(schedule, self.now))
+
+    def test_terminated_run_without_result_does_not_prove_failure(self):
+        run = fake_run(101, self.tick, result=None)
+        report = summarize(self.schedule, [run], self.now)
+        self.assertEqual(report["status"], "RUN_STATE_NOT_EVALUATED")
+        self.assertIsNone(report["last_failure"])
+        skipped = fake_run(102, self.tick, state="SKIPPED", result=None)
+        self.assertEqual(summarize(self.schedule, [skipped], self.now)["status"], "UNSUCCESSFUL")
+
+    def test_blank_or_malformed_history_enum_cannot_certify_a_missing_run(self):
+        for run in (fake_run(101, self.tick, trigger=" "),
+                    fake_run(102, self.tick, state=""),
+                    fake_run(103, self.tick, result=False)):
+            with self.subTest(run=run):
+                self.assertEqual(summarize(self.schedule, [run], self.now)["status"],
+                                 "HISTORY_NOT_EVALUATED")
+
+
+class ScheduleEvidenceStrictness(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 12, 10, 5, tzinfo=UTC)
+        self.tick = self.now - timedelta(hours=3)
+        self.schedule = {"quartz_cron_expression": "0 0 2 * * ?", "timezone_id": "UTC", "pause_status": "UNPAUSED"}
+
+    def test_unknown_triggers_prevent_false_absence(self):
+        for trigger in (" PERIODIC ", "Unrecognized"):
+            with self.subTest(trigger=trigger):
+                run = fake_run(42, self.tick, trigger=trigger)
+                self.assertEqual(summarize(self.schedule, [run], self.now)["status"], "HISTORY_NOT_EVALUATED")
+
+    def test_unknown_terminal_result_is_not_labeled_observed_failure(self):
+        run = fake_run(101, self.tick, result="NEW_UNRECOGNIZED_RESULT")
+        report = summarize(self.schedule, [run], self.now)
+        self.assertIsNone(report["last_failure"])
+        self.assertEqual(report["status"], "RUN_STATE_NOT_EVALUATED")
+
+    def test_unknown_lifecycle_cannot_certify_timing_or_missing_run(self):
+        run = fake_run(43, self.tick, state=" UNRECOGNIZED ", result=None)
+        self.assertEqual(summarize(self.schedule, [run], self.now)["status"], "HISTORY_NOT_EVALUATED")
+
+    def test_run_must_finish_between_its_start_and_the_observation(self):
+        run = fake_run(42, self.tick)
+        for end in (True, 0, run["start_time"] - 1, int(self.now.timestamp() * 1000) + 1):
+            with self.subTest(end=end):
+                result = summarize(self.schedule, [{**run, "end_time": end}], self.now)
+                self.assertIsNone(result["latest_success"])
+
+    def test_reported_run_duration_must_be_nonnegative_integer(self):
+        run = fake_run(42, self.tick)
+        for duration in (-1, True, "10", 2.5):
+            with self.subTest(duration=duration):
+                result = summarize(self.schedule, [{**run, "run_duration": duration}], self.now)
+                self.assertIsNone(result["latest_success"])
+
+    def test_partial_success_is_reported_without_certifying_full_success(self):
+        partial = fake_run(42, self.tick, result="SUCCESS_WITH_FAILURES")
+        result = summarize(self.schedule, [partial], self.now)
+        self.assertEqual(result["status"], "SUCCEEDED_WITH_FAILURES")
+        self.assertIsNone(result["latest_scheduled_success"])
+        self.assertEqual(result["last_failure"], partial)
+
+    @patch("databricks_schedule_status.subprocess.run")
+    def test_completed_parent_with_active_task_cannot_certify_timings(self, cli):
+        selected = fake_run(101, self.tick)
+        detail = {**selected, "job_id": 42, "tasks": [
+            {"task_key": "generate", "state": {"life_cycle_state": "TERMINATED", "result_state": "SUCCESS"}, "execution_duration": 10},
+            {"task_key": "validate", "state": {"life_cycle_state": "RUNNING"}},
+        ]}
+        cli.return_value = SimpleNamespace(stdout=json.dumps(detail))
+        self.assertIsNone(scheduled_task_timings("42", selected))
+
+    @patch("databricks_schedule_status.subprocess.run")
+    def test_duplicate_job_history_json_does_not_hide_original_trigger(self, cli):
+        run = {**fake_run(101, self.tick), "job_id": 42}
+        cli.return_value = SimpleNamespace(stdout=json.dumps([run]).replace('"trigger": "PERIODIC"', '"trigger": "ONE_TIME", "trigger": "PERIODIC"'))
+        with self.assertRaises(SystemExit):
+            recent_runs("42", self.now)
 
 
 if __name__ == "__main__":

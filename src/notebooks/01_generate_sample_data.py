@@ -70,11 +70,13 @@ max_files_per_stream_update = int(widget("max_files_per_stream_update", "50"))
 if not 1 <= max_files_per_stream_update <= 50:
     raise ValueError("max_files_per_stream_update must be between 1 and 50")
 seconds_between_batches = float(widget("seconds_between_batches", "0"))
-reset_events = widget("reset_events", "false").lower() == "true"
+reset_events = widget("reset_events", "false").lower()
+if reset_events not in {"true", "false"}:
+    raise ValueError("reset_events must be true or false")
 
-identifier = re.compile(r"^[A-Za-z0-9_\-]+$")
+identifier = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 for label, value in [("catalog", catalog), ("schema", schema), ("volume", volume)]:
-    if not identifier.match(value):
+    if not identifier.fullmatch(value):
         raise ValueError(f"Unsafe {label}: {value!r}")
 
 # One interactive replay must not exhaust the serverless notebook's quota.
@@ -105,7 +107,7 @@ print("Landing events root:", events_root)
 # misconfigured replay must not leave behind schemas or volumes it will
 # never use. Resetting landing files can invalidate Auto Loader state; a
 # daily append job must never delete previously ingested event files.
-if reset_events:
+if reset_events == "true":
     raise ValueError("reset_events=true is disabled: never delete an incremental landing volume")
 
 if not cleanup_only:
@@ -538,7 +540,17 @@ def parse_manifest_text(text):
                 raise ValueError("Duplicate manifest JSON key")
             result[key] = value
         return result
-    return json.loads(text, object_pairs_hook=unique_pairs)
+    def reject_constant(_):
+        raise ValueError("Non-finite manifest value")
+
+    def finite_float(raw):
+        import math
+        value = float(raw)
+        if not math.isfinite(value):
+            raise ValueError("Non-finite manifest value")
+        return value
+
+    return json.loads(text, object_pairs_hook=unique_pairs, parse_constant=reject_constant, parse_float=finite_float)
 
 
 def read_manifest(path):
@@ -563,7 +575,7 @@ def manifest_inventory(manifest):
         stamp = datetime.fromisoformat(generated.replace("Z", "+00:00"))
     except ValueError as error:
         raise ValueError("Invalid manifest UTC generation timestamp") from error
-    if stamp.utcoffset() != timedelta(0):
+    if stamp.utcoffset() != timedelta(0) or stamp > datetime.now(timezone.utc) + timedelta(minutes=5):
         raise ValueError("Invalid manifest UTC generation timestamp")
     delay = manifest.get("seconds_between_batches")
     if type(delay) not in (int, float) or not math.isfinite(delay) or not 0 <= delay <= 300:

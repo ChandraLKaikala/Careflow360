@@ -27,7 +27,7 @@ class CandidateSnapshotEvidence(unittest.TestCase):
             if action == ["pipelines", "get"]:
                 legacy = command[3] == verifier.LEGACY_PIPELINE_ID
                 result = {"pipeline_id": command[3], "state": "IDLE", "spec": {
-                    "catalog": "workspace", "schema": "careflow360" if legacy else "careflow_probe_state_v2", "continuous": False,
+                    "catalog": "workspace", "schema": "careflow360" if legacy else "careflow_probe_state_v2", "continuous": False, "serverless": True,
                     "configuration": {} if legacy else {"careflow.schema": "careflow_probe_state_v2", "careflow.streaming_state_profile": "isolated_v2",
                                                          "careflow.bronze_source_schema": "careflow360"}}}
                 if mode == "wrong_effective_catalog":
@@ -41,7 +41,7 @@ class CandidateSnapshotEvidence(unittest.TestCase):
                           else "22222222-2222-2222-2222-222222222222")
                 if mode == "legacy_changed" and pipeline == verifier.LEGACY_PIPELINE_ID and update_reads[pipeline] > 1:
                     update = "99999999-9999-9999-9999-999999999999"
-                result = {"updates": [{"state": "COMPLETED", "full_refresh": False, "update_id": update}]}
+                result = {"updates": [{"state": "COMPLETED", "full_refresh": False, "update_id": update, "pipeline_id": pipeline}]}
             elif action == ["tables", "get"]:
                 table = command[3]
                 if ".bronze_" in table:

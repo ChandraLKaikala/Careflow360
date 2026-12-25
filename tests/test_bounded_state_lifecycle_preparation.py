@@ -72,7 +72,7 @@ def preparation_context():
             if args[1] == "get":
                 return {"pipeline_id": args[2], "state": "IDLE", "spec": copy.deepcopy(specs[role])}
             if args[1] == "list-updates":
-                return {"updates": [{"state": "COMPLETED", "full_refresh": False, "update_id": second[role + "_update_id"]}]}
+                return {"updates": [{"state": "COMPLETED", "full_refresh": False, "update_id": second[role + "_update_id"], "pipeline_id": args[2]}]}
             if args[1] == "get-update":
                 return {"update": copy.deepcopy(native["selected_update"])}
         if args[:2] == ("api", "get"):
@@ -109,6 +109,16 @@ class LifecyclePreparationTests(unittest.TestCase):
                 self.assertGreaterEqual(calls.count(["tables", "get", name]), 2)
                 self.assertEqual(calls.count(["grants", "get", "table", name]), 2)
         self.assertEqual(result["inverse_views"], [c["rollback_sql"] for c in reversed(plan["changes"])])
+
+    def test_candidate_inventory_with_unresolved_page_is_rejected(self):
+        plan, native, _, _, _, _, _, cli, query, _ = preparation_context()
+        def incomplete(*args, **kwargs):
+            response = cli(*args, **kwargs)
+            if args[:2] == ("api", "get") and "/unity-catalog/tables?" in args[2]:
+                response["has_more"] = True
+            return response
+        with self.assertRaisesRegex(ValueError, "Incomplete candidate alias"):
+            preparer.prepare(incomplete, query, plan, native)
 
     def test_every_consumer_is_revalidated_after_the_first_read(self):
         for target in (change["view"] for change in fixture()[0]["changes"]):

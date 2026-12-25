@@ -80,6 +80,17 @@ class PublicHospitalSourceTests(unittest.TestCase):
         self.assertEqual(by_jurisdiction["WI"]["inpatient_occupancy_pct"], 76.8)
         self.assertEqual(by_jurisdiction["VA"]["inpatient_reporting_pct"], 95.2)
 
+    def test_rounds_to_the_target_decimal_and_rejects_values_that_cannot_fit(self):
+        rows = source.feed(lambda url: [report(
+            pctinptbedsocc="77.12345", numinptbedsperchosprep="100.001",
+            numicubedsperchosprep="99.995")], TODAY)
+        self.assertEqual(rows[0]["inpatient_occupancy_pct"], 77.1235)
+        self.assertIsNone(rows[0]["inpatient_beds_reporting_pct"])
+        self.assertEqual(rows[0]["icu_beds_reporting_pct"], 100.0)
+        for fields in ({"pctinptbedsocc": "99999999.99995"}, {"numinptbedsperchosprep": "9999.995"}):
+            with self.subTest(fields=fields), self.assertRaisesRegex(ValueError, "invalid percentage"):
+                source.feed(lambda url: [report(**fields)], TODAY)
+
     def test_gold_uses_latest_week_and_only_comparable_observations(self):
         payload = [
             report(totalconfc19newadm="12", totalconfc19newadmhosprep="90",
@@ -125,6 +136,15 @@ class PublicHospitalSourceTests(unittest.TestCase):
         self.assertEqual(national["rsv_admissions_change"], -2)
         self.assertAlmostEqual(national["inpatient_occupancy_change_pp"], 0.30)
         self.assertIsNone(result["CA"]["previous_week_ending"])
+
+    def test_date_only_row_is_not_a_provider_timestamp(self):
+        with self.assertRaisesRegex(ValueError, "reporting date"):
+            source.feed(lambda _: [{"weekendingdate": WEEK, "jurisdiction": "USA"}], TODAY)
+
+    def test_exact_cdc_metrics_allow_decimal_inputs_without_binary_rounding(self):
+        from decimal import Decimal
+        self.assertEqual(source._number(Decimal("77.123449999999999999"), "occupancy", "DECIMAL(12, 4)"),
+                         Decimal("77.1234"))
 
 
 if __name__ == "__main__":
