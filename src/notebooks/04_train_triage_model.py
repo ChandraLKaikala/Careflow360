@@ -985,13 +985,17 @@ spark.sql(
     COMMENT 'Synthetic intake agreement on unique encounter pairs, including training encounters.'
     AS WITH predictions AS (
       SELECT patient_id, encounter_id, max(predicted_triage_acuity) AS predicted_triage_acuity
-      FROM {prediction_table} GROUP BY patient_id, encounter_id
-      HAVING count(predicted_triage_acuity) = count(*) AND min(predicted_triage_acuity) = max(predicted_triage_acuity)
+      FROM {prediction_table} WHERE patient_id = trim(patient_id) AND length(patient_id) > 0
+        AND encounter_id = trim(encounter_id) AND length(encounter_id) > 0
+      GROUP BY patient_id, encounter_id
+      HAVING count(predicted_triage_acuity) = count(*) AND count(*) = 1
          AND max(predicted_triage_acuity) IN (1,2,3,4,5)
     ), labels AS (
       SELECT patient_id, encounter_id, max(triage_acuity) AS triage_acuity
-      FROM {source_table} GROUP BY patient_id, encounter_id
-      HAVING count(triage_acuity) = count(*) AND min(triage_acuity) = max(triage_acuity)
+      FROM {source_table} WHERE patient_id = trim(patient_id) AND length(patient_id) > 0
+        AND encounter_id = trim(encounter_id) AND length(encounter_id) > 0
+      GROUP BY patient_id, encounter_id
+      HAVING count(triage_acuity) = count(*) AND count(*) = 1
          AND max(triage_acuity) IN (1,2,3,4,5)
     )
     SELECT p.patient_id, p.predicted_triage_acuity, t.triage_acuity AS actual_triage_acuity,
@@ -1004,14 +1008,26 @@ spark.sql(
     f"""
     CREATE OR REPLACE VIEW {catalog}.{schema}.triage_predictions_current
     COMMENT 'Predictions matching each patient current encounter in Patient 360; obsolete outcomes from earlier encounters are excluded. Historical agreement: see triage_model_quality.'
-    AS SELECT
-              p.patient_id,
-              p.encounter_id,
-              p.predicted_triage_acuity,
-              t.triage_acuity AS actual_triage_acuity,
-              CAST(p.predicted_triage_acuity = t.triage_acuity AS INT) AS correct
-    FROM {prediction_table} p
-    JOIN {current_patient_table} t
+    AS WITH verified_predictions AS (
+      SELECT patient_id, encounter_id, max(predicted_triage_acuity) AS predicted_triage_acuity
+      FROM {prediction_table}
+      WHERE patient_id = trim(patient_id) AND length(patient_id) > 0
+        AND encounter_id = trim(encounter_id) AND length(encounter_id) > 0
+      GROUP BY patient_id, encounter_id
+      HAVING count(*) = 1 AND max(predicted_triage_acuity) IN (1,2,3,4,5)
+    ), verified_patients AS (
+      SELECT trim(patient_id) AS patient_id, max(encounter_id) AS encounter_id, max(triage_acuity) AS triage_acuity
+      FROM {current_patient_table}
+      WHERE length(trim(patient_id)) > 0
+      GROUP BY trim(patient_id)
+      HAVING count(*) = 1 AND max(triage_acuity) IN (1,2,3,4,5)
+        AND max(patient_id) = trim(max(patient_id))
+        AND max(encounter_id) = trim(max(encounter_id)) AND length(max(encounter_id)) > 0
+    )
+    SELECT p.patient_id, p.encounter_id, p.predicted_triage_acuity,
+           t.triage_acuity AS actual_triage_acuity,
+           CAST(p.predicted_triage_acuity = t.triage_acuity AS INT) AS correct
+    FROM verified_predictions p JOIN verified_patients t
       ON p.patient_id = t.patient_id AND p.encounter_id = t.encounter_id
     """
 )
@@ -1203,10 +1219,12 @@ CREATE OR REPLACE VIEW {catalog}.{schema}.triage_version_agreement AS
 WITH lineage AS (
   SELECT patient_id, encounter_id, max(model_version) AS model_version, max(model_run_id) AS model_run_id
   FROM {prediction_table} GROUP BY patient_id, encounter_id
-  HAVING count(DISTINCT struct(model_version, model_run_id)) = 1
+  HAVING count(*) = 1
 )
 SELECT coalesce(p.model_version,'unknown legacy') AS model_version, count(*) AS scored_encounters,
-       100.0 * avg(q.correct) AS agreement_pct, p.model_run_id
+       CASE WHEN CAST(p.model_version AS STRING) RLIKE '^[1-9][0-9]{{0,18}}$'
+              AND length(trim(p.model_run_id)) > 0 AND p.model_run_id = trim(p.model_run_id)
+            THEN 100.0 * avg(q.correct) END AS agreement_pct, p.model_run_id
 FROM lineage p JOIN {catalog}.{schema}.triage_model_quality q USING(patient_id,encounter_id)
 GROUP BY p.model_version, p.model_run_id
 """)
