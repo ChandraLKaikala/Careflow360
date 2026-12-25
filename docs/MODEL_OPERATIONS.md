@@ -219,3 +219,5 @@ Stored class agreement and categorical drift diagnostics require canonical numer
 The historical agreement view excludes ambiguous prediction and label keys even when duplicate values agree. Current encounter agreement requires a unique Patient 360 row and a valid score for that same encounter. Versions without verified model lineage retain the count but no version-specific percentage.
 
 Intake selection checks all three event identifiers, allowed synthetic labels and exact payload multiplicity before choosing an encounter’s earliest observation. Historical training applies the availability cutoff first. Exact retries collapse to their first observed ingestion time, and conflicting event payloads do not contribute to training or inference.
+
+The persistence horizon and prospective comparison reports accept only the reviewed synthetic capacity for each named department. A pair of rows agreeing on an incorrect capacity does not certify a forecast result.

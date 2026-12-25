@@ -1,6 +1,8 @@
 -- Read-only persistence estimates and exact-date verification on published census snapshots.
 -- Run on an existing SQL warehouse with the session timezone set to UTC.
-WITH unique_snapshots AS (
+WITH capacities(department, expected_capacity) AS (
+  VALUES ('Emergency',80),('Observation',60),('Medical',60),('Surgical',60),('ICU',40),('Telemetry',40)
+), unique_snapshots AS (
   SELECT snapshot_day, department, max(observed_at) AS observed_at,
          max(occupied_beds) AS occupied_beds, max(capacity) AS capacity
   FROM workspace.careflow360_gold.department_daily_occupancy
@@ -10,9 +12,9 @@ WITH unique_snapshots AS (
   HAVING count(*) = 1
 ), valid_snapshots AS (
   SELECT snapshot_day, department, observed_at, occupied_beds, capacity
-  FROM unique_snapshots
+  FROM unique_snapshots JOIN capacities USING (department)
   WHERE to_date(observed_at) = snapshot_day AND observed_at <= current_timestamp()
-    AND capacity > 0 AND occupied_beds BETWEEN 0 AND capacity
+    AND capacity = expected_capacity AND occupied_beds BETWEEN 0 AND capacity
 ), horizons(horizon_days) AS (
   VALUES (1), (3), (7)
 ), estimates AS (
