@@ -46,3 +46,7 @@ The dashboard files use the Databricks AI/BI version 2 table specification. Each
 Keep each text widget line in its own JSON array entry, including blank lines. Databricks splits embedded newlines on export, which can otherwise block Git folder updates even when the displayed text matches.
 
 Preserve the exported page key order as well. Databricks writes layout before pageType and layoutVersion. Git compares the serialized bytes even when two definitions parse to identical JSON.
+
+### Inline SQL evidence
+
+The CDC publisher accepts one inline result. An empty external-link list is valid. A continuation or a nonempty link list stops acceptance. When supplied, the manifest, result and single chunk byte counts must be equal nonnegative integers. These are service metadata, not a checksum of the source.
