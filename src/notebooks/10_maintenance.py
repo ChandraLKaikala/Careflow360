@@ -125,6 +125,15 @@ def checkpoint_health(pipeline_table):
         FROM boundary LEFT JOIN flows USING (update_id)
         CROSS JOIN recent_errors
         WHERE boundary.timestamp <= current_timestamp()
+          -- A completion from one update cannot certify a concurrent writer.
+          AND NOT EXISTS (
+            SELECT 1 FROM updates
+            WHERE rank = 1 AND (state IS NULL OR state NOT IN ('COMPLETED', 'FAILED', 'CANCELED'))
+          )
+          -- A new flow can be visible before its update_progress event.
+          AND NOT EXISTS (
+            SELECT 1 FROM flow_updates f WHERE f.timestamp > boundary.timestamp
+          )
     """).first()
 
 
