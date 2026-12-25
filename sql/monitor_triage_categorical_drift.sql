@@ -22,7 +22,9 @@ WITH observations AS (
 )
 SELECT *, try_divide(recent_n, recent_total) AS recent_share,
           try_divide(reference_n, reference_total) AS reference_share,
-          CASE WHEN recent_total >= 50 AND reference_total >= 50
+          CASE WHEN CAST(model_version AS STRING) RLIKE '^[1-9][0-9]{0,18}$'
+                 AND length(trim(model_run_id)) > 0 AND model_run_id = trim(model_run_id)
+                 AND recent_total >= 50 AND reference_total >= 50
                THEN try_divide(recent_n, recent_total) - try_divide(reference_n, reference_total)
           END AS supported_share_change
 FROM windows

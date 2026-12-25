@@ -6,6 +6,11 @@ WITH careflow_scoring AS (
   WHERE scored_at >= current_timestamp() - INTERVAL 14 DAYS
 ), retail_curation AS (
   SELECT CASE WHEN count(*) = 1 AND count_if(status = 'PUBLISHED') = 1
+              AND max(published_version) = max(candidate_version)
+              AND max(length(trim(published_version))) > 0
+              AND max(published_version) = max(trim(published_version))
+              AND max(length(trim(publication_id))) > 0
+              AND max(publication_id) = max(trim(publication_id))
               THEN max(published_at) END AS observed_at,
          count(*) AS marker_count
   FROM workspace.retail_monitoring.curation_publication
