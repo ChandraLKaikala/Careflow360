@@ -137,17 +137,29 @@ def intake_fact_query(table, *, historical=False):
     cutoff = "AND event_ts <= :training_cutoff AND _ingest_ts <= :training_cutoff" if historical else ""
     columns = ", ".join(features)
     return f"""
+        WITH payloads AS (
+            SELECT patient_id, encounter_id, event_id, event_ts, min(_ingest_ts) AS _ingest_ts,
+                   triage_acuity, {columns}
+            FROM {table}
+            WHERE length(trim(patient_id)) > 0 AND trim(patient_id) = patient_id
+              AND length(trim(encounter_id)) > 0 AND trim(encounter_id) = encounter_id
+              AND length(trim(event_id)) > 0 AND trim(event_id) = event_id
+              AND event_ts IS NOT NULL AND triage_acuity IN (1,2,3,4,5)
+              {cutoff}
+            GROUP BY patient_id, encounter_id, event_id, event_ts, triage_acuity, {columns}
+        ), checked AS (
+            SELECT *, count(*) OVER (PARTITION BY event_id) AS variants FROM payloads
+        ), ranked AS (
+            SELECT *, ROW_NUMBER() OVER (
+                PARTITION BY patient_id, encounter_id ORDER BY event_ts, event_id
+            ) AS intake_rank
+            FROM checked WHERE variants = 1
+        )
         SELECT patient_id, encounter_id, event_id AS intake_event_id, event_ts AS triage_ts,
                _ingest_ts, triage_acuity, {columns}
-        FROM (
-            SELECT patient_id, encounter_id, event_id, event_ts, _ingest_ts, triage_acuity, {columns},
-                   ROW_NUMBER() OVER (PARTITION BY patient_id, encounter_id ORDER BY event_ts, event_id) AS intake_rank
-            FROM {table}
-            WHERE patient_id IS NOT NULL AND encounter_id IS NOT NULL
-              AND event_ts IS NOT NULL AND triage_acuity IS NOT NULL
-              {cutoff}
-        ) AS ranked WHERE intake_rank = 1
+        FROM ranked WHERE intake_rank = 1
     """
+
 
 
 intake_source = f"{catalog}.{pipeline_schema}.silver_triage"

@@ -217,3 +217,5 @@ The deterministic 500-patient `occupancy-los-170` generator fixture emitted 278 
 Stored class agreement and categorical drift diagnostics require canonical numeric model versions and exact nonblank run identities for model-specific comparisons. Retained data with unknown lineage stays visible as excluded evidence or as an unsupported category distribution.
 
 The historical agreement view excludes ambiguous prediction and label keys even when duplicate values agree. Current encounter agreement requires a unique Patient 360 row and a valid score for that same encounter. Versions without verified model lineage retain the count but no version-specific percentage.
+
+Intake selection checks all three event identifiers, allowed synthetic labels and exact payload multiplicity before choosing an encounter’s earliest observation. Historical training applies the availability cutoff first. Exact retries collapse to their first observed ingestion time, and conflicting event payloads do not contribute to training or inference.
