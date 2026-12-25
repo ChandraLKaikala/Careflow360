@@ -29,7 +29,7 @@ class DashboardTest(unittest.TestCase):
             "FLOW_TABLE": "fixture.gold.department_hourly",
         }
         self.enterContext(patch.dict(os.environ, bindings))
-        self.enterContext(patch("databricks.sdk.core.Config"))
+        self.config = self.enterContext(patch("databricks.sdk.core.Config"))
         cursor = Mock()
         connection = Mock()
         connection.cursor.return_value = nullcontext(cursor)
@@ -71,6 +71,33 @@ class DashboardTest(unittest.TestCase):
         self.metrics = re.findall(r"<b>(.*?)</b>", self.html)
         self.tables = self.html.count("<table>")
         return re.findall(r'<p role="alert">(.*?)</p>', self.html)
+
+    def test_probes_and_startup_do_not_call_auth_or_sql(self):
+        self.assertEqual(self.client.head("/").status_code, 200)
+        self.assertEqual(self.client.get("/healthz").status_code, 200)
+        self.execute.assert_not_called()
+        self.config.assert_not_called()
+        self.render()
+        self.config.assert_called_once_with(host="https://fixture.cloud.databricks.com",
+                                            auth_type="oauth-m2m", http_timeout_seconds=5,
+                                            retry_timeout_seconds=5)
+
+    def test_discovery_failure_is_redacted_and_next_request_recovers(self):
+        self.config.side_effect = ValueError("private detail")
+        warnings = self.render(reads=0, charts=0)
+        self.assertTrue(warnings)
+        self.assertNotIn("private detail", self.html)
+        self.assertEqual(self.config.call_count, 1)
+        self.config.side_effect = None
+        self.assertEqual(self.render(), [])
+        self.assertEqual(self.config.call_count, 2)
+
+    def test_schema_error_does_not_poison_the_cache(self):
+        original = self.rows[self.queries.kpi]
+        self.rows[self.queries.kpi] = ("unrelated", [(0,)])
+        self.assertTrue(self.render(charts=2))
+        self.rows[self.queries.kpi] = original
+        self.assertEqual(self.render(reads=1), [])
 
     def test_worker_binds_only_to_the_supplied_app_port(self):
         with patch.dict(os.environ, DATABRICKS_APP_PORT="8765"):

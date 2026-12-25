@@ -4,6 +4,7 @@ from datetime import datetime
 from numbers import Number
 import re
 from dataclasses import replace
+from threading import RLock
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock
@@ -55,10 +56,14 @@ class AppIntegrityBatchTwo(TestCase):
     def test_unexpected_result_columns_never_reach_dashboard(self):
         frame = pd.DataFrame({"department": ["ED"], "patients": [1], "unexpected": ["hidden"]})
         g = Mock()
-        fn = extract("load_section", pd=pd, query=lambda *args: frame,
+        query = Mock(return_value=frame)
+        query.cache_key.return_value = "bad"
+        cache = {"bad": frame, "valid": "keep"}
+        fn = extract("load_section", pd=pd, query=query, cache_lock=RLock(), cache=cache,
                      hostname="test", settings=SimpleNamespace(warehouse_id="test"), LOG=Mock(), g=g)
         self.assertIsNone(fn("Department census", "query"))
         g.warnings.append.assert_called_once()
+        self.assertEqual(cache, {"valid": "keep"})
         frame.drop(columns=["unexpected"], inplace=True)
         self.assertIs(fn("Department census", "query"), frame)
 

@@ -39,6 +39,10 @@ are validated before use in SQL. The App validates the HTTPS hostname against th
 The four Gold bindings must use a single catalog and schema with consistent
 presentation or unified `gold_` table names.
 
+## Startup checks
+
+Use `GET /healthz` or `HEAD /` to check worker liveness without starting SQL or OAuth discovery. Verify the rendered aggregates separately with an authenticated `GET /`. Only a bare workspace hostname or an HTTPS workspace URL is accepted. OAuth discovery starts on the first uncached query. Failed discovery is retried on a later request. The dashboard evicts a section with an unexpected schema before rendering.
+
 ## Dashboard behavior
 
 - The department chart checks each admitted patient against the full Patient 360 grain, including conflicting discharged rows and identities that differ only by surrounding spaces. It withholds ambiguous counts or totals that disagree with the latest available active, ED or ICU snapshot. An empty chart is reported as zero only when all three corresponding KPI counts are zero and admission status is known. Refresh on a mismatch. Matching aggregate counts cannot prove a shared database snapshot across independently cached queries.

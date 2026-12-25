@@ -22,4 +22,13 @@ class AppAuthOrder(unittest.TestCase):
         config.assert_not_called()
         scope["os"].environ["DATABRICKS_HOST"] = "https://dbc-fake.cloud.databricks.com"
         exec(section, scope)
-        config.assert_called_once_with(host="https://dbc-fake.cloud.databricks.com", auth_type="oauth-m2m")
+        config.assert_not_called()
+        self.assertEqual(scope["hostname"], "dbc-fake.cloud.databricks.com")
+
+    def test_only_plain_workspace_names_can_omit_the_scheme(self):
+        self.assertEqual(warehouse_hostname("dbc-fake.cloud.databricks.com"),
+                         "dbc-fake.cloud.databricks.com")
+        for bad in ("dbc-fake.cloud.databricks.com/", "x@dbc-fake.cloud.databricks.com",
+                    "dbc-fake.cloud.databricks.com:443", "http://dbc-fake.cloud.databricks.com"):
+            with self.subTest(host=bad), self.assertRaises(ValueError):
+                warehouse_hostname(bad)
