@@ -23,6 +23,7 @@ from bounded_state_lifecycle import (
 )
 from prepare_bounded_state_cutover import validate_bound_job, validate_generator_landing
 from verify_bounded_state_candidate import (
+    evidence_json, idle_history,
     BOUND_JOB_ID, LEGACY_PIPELINE_ID, STREAMS, UUID, canonical_digest, identifier,
     latest_completed_update, read_query, read_receipt, reviewed_source_manifest,
     validate_pipeline_routing, validate_receipt, validate_repeat,
@@ -54,7 +55,7 @@ def command_adapter(executable, *, native_updates=False):
             args.extend(["--json", "@-"])
             options["input"] = json.dumps(payload, allow_nan=False)
         try:
-            return json.loads(subprocess.run(args, text=True, capture_output=True,
+            return evidence_json(subprocess.run(args, text=True, capture_output=True,
                                              check=True, timeout=45, **options).stdout)
         except (OSError, ValueError, subprocess.SubprocessError):
             raise RuntimeError("Native acceptance CLI request failed; private journal retains the stage") from None
@@ -68,8 +69,7 @@ def require_idle_job(cli, reference):
         "silver_schema": reference["live_silver_schema"], "gold_schema": reference["gold_schema"],
     })
     active = cli("api", "get", f"/api/2.2/jobs/runs/list?job_id={BOUND_JOB_ID}&active_only=true&limit=25")
-    if (not isinstance(active, dict) or not isinstance(active.get("runs", []), list)
-            or active.get("runs") or active.get("next_page_token") or active.get("has_more")):
+    if not idle_history(active):
         raise ValueError("The bound job must be paused with no active run")
     return job
 

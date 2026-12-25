@@ -159,5 +159,50 @@ class QueryBounds(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 MODULE.checked_counts(values, ("a", "b"))
 
+
+class NativeEvidence(unittest.TestCase):
+    def test_json_exponents_and_nested_duplicate_fields(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "receipt.json"
+            for text in ('{"score":1e999}', '{"records":[{"a":1,"a":0}]}'):
+                path.write_text(text)
+                with self.subTest(text=text), self.assertRaises(ValueError):
+                    MODULE.read_receipt(path)
+
+    def test_idle_proof_requires_complete_typed_metadata(self):
+        self.assertTrue(MODULE.idle_history({}))
+        for bad in ({"has_more":0}, {"next_page_token":[]}, {"runs":None}, {"runs":[{}]}):
+            self.assertFalse(MODULE.idle_history(bad))
+
+    def test_terminal_arrival_outside_budget(self):
+        time = [0]
+        def late(*args, **kwargs):
+            time[0] = 11
+            return self.reply([["1"]])
+        with self.assertRaises(TimeoutError):
+            MODULE.read_query(late, "fixture", "SELECT 1", clock=lambda:time[0], timeout=10)
+
+    def reply(self, rows, **metadata):
+        manifest = dict(total_row_count=len(rows), total_chunk_count=1, truncated=False, **metadata)
+        return dict(statement_id=ID, status={"state":"SUCCEEDED"}, manifest=manifest, result={"data_array":rows})
+
+    def test_warehouse_projection_and_cell_contract(self):
+        for bad in (self.reply([["1"]], format="ARROW_STREAM"),
+                    self.reply([["1"]], schema={"column_count":2}),
+                    self.reply([["1"]], schema={"column_count":True}),
+                    self.reply([["1"]], schema={"column_count":1,"columns":[{"position":1}]}),
+                    self.reply([["1"]], schema={"column_count":1,"columns":[]}),
+                    self.reply([["1"],["2","3"]]), self.reply([[]]), self.reply([[{}]]),
+                    self.reply([["1"]]*101)):
+            with self.subTest(bad=bad), self.assertRaises(RuntimeError):
+                MODULE.read_query(lambda *a,**kw:bad, "fixture", "SELECT 1")
+
+    def test_counts_are_unique_named_delta_longs(self):
+        for values,names in ((["1","2"],["n","n"]),([2**63],["n"]),(["9"*5000],["n"])):
+            with self.subTest(names=names), self.assertRaises(RuntimeError):
+                MODULE.checked_counts(values,names)
+
+
 if __name__ == "__main__":
     unittest.main()
