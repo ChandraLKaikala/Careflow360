@@ -9,13 +9,13 @@ class ForecastArithmetic(unittest.TestCase):
               CREATE TABLE department_occupancy_errors(origin_day TEXT,target_day TEXT,department TEXT,method TEXT,
                  actual_beds REAL,capacity REAL,forecast_beds REAL,absolute_error REAL,high_occupancy INT);
               INSERT INTO department_occupancy_errors VALUES
-              ('2026-12-01','2026-12-02','ED','persistence',8,10,7,1,1),
-              ('2026-12-01','2026-12-02','ED','trailing_three_days',8,10,6,2,1),
-              ('2026-12-01','2026-12-02','ED','same_weekday',8,10,6,0,1),
-              ('2026-12-01','2026-12-02','LAB','same_weekday',8,10,6,2,0),
-              ('2026-12-01','2026-12-02','LAB','persistence',8,10,7,1,1),
-              ('2026-12-01','2026-12-03','ED','persistence',8,10,7,1,1),
-              ('2026-12-01','2026-12-03','ED','same_weekday',8,10,6,2,1);
+              ('2026-12-01','2026-12-02','Emergency','persistence',64,80,63,1,1),
+              ('2026-12-01','2026-12-02','Emergency','trailing_three_days',64,80,62,2,1),
+              ('2026-12-01','2026-12-02','Emergency','same_weekday',64,80,62,0,1),
+              ('2026-12-01','2026-12-02','ICU','same_weekday',40,40,38,2,0),
+              ('2026-12-01','2026-12-02','ICU','persistence',40,40,39,1,1),
+              ('2026-12-01','2026-12-03','Emergency','persistence',64,80,63,1,1),
+              ('2026-12-01','2026-12-03','Emergency','same_weekday',64,80,62,2,1);
             """)
             rows = evaluate(db)
-        self.assertEqual(rows, [("ED", "trailing_three_days", 1, 1, 2.0, 1.0, -2.0, "OBSERVED")])
+        self.assertEqual(rows, [("Emergency", "trailing_three_days", 1, 1, 2.0, 1.0, -2.0, "OBSERVED")])
