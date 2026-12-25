@@ -19,7 +19,7 @@ The historical adapter parses percentages with decimal arithmetic and verifies t
 
 The refresh stages the current snapshot and history in separate GitHub Actions steps. Each input can publish only after its own fetch succeeds and the triggering main revision passes validation. If a fetch fails, the other input can still publish, and the workflow reports failure for the incomplete refresh.
 
-Before merging into an existing table, the publisher checks that each staged key matches at most one target row. A duplicate match stops publication before the observations table is modified. The post-merge readback still verifies the committed rows.
+Before merging into an existing table, the publisher checks that each staged key matches at most one target row. A duplicate match stops publication before the observations table is modified. The post-merge readback still verifies the committed rows. Both comparisons include target-only keys. A shortened feed or a withdrawn historical key requires review before publication can proceed. The publisher never automatically deletes a withdrawn observation.
 
 The publisher checks staged source keys for uniqueness, nonempty values and canonical spacing before merging. Databricks SQL evidence must describe the same statement and a complete result.
 

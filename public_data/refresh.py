@@ -326,6 +326,7 @@ def main(command):
             raise ValueError("Unexpected source revision or branch")
         now = datetime.now(timezone.utc)
         rows = source.feed(fetch, now.date())
+        source.verify_window(rows, now.date())
         payload = pack(rows)
         print(source.SOURCE_NAME, len(rows), "validated records", digest(payload))
         if stage_dir:

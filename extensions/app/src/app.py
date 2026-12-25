@@ -131,7 +131,7 @@ def aggregate_timestamp(value):
     """Accept datetimes and ISO timestamps; reject numeric epochs and date-only values."""
     if isinstance(value, str):
         iso_timestamp = (r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}"
-                         r"(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:?[0-9]{2})?")
+                         r"(?:\.[0-9]{1,9})?(?:Z|[+-](?:[01][0-9]|2[0-3]):?[0-5][0-9])?")
         if re.fullmatch(iso_timestamp, value) is None:
             return pd.NaT
     elif not isinstance(value, datetime):

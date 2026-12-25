@@ -6,7 +6,7 @@ for dependency updates.
 
 A Streamlit synthetic hospital-operations dashboard backed by Databricks SQL
 Warehouse and App service-principal authentication. It displays aggregated
-KPI, department census, alert and patient-flow data. **It is not clinical
+KPI, department census, alert and patient-flow data. Snapshot and hourly offsets require valid hour and minute fields before conversion to UTC. **It is not clinical
 decision support or a continuous live-monitoring system. Do not use PHI.**
 
 ## Optional deployment

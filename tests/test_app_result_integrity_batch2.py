@@ -211,3 +211,10 @@ class AppIntegrityBatchTwo(TestCase):
             db.execute("CREATE TABLE kpi(active_patients,ed_patients,icu_patients,operational_alert_patients,snapshot_ts)")
             db.executemany("INSERT INTO kpi VALUES (0,0,0,0,?)", [("2026-12-07",), (None,)])
             self.assertEqual(len(db.execute(query).fetchall()), 2)
+
+    def test_malformed_offsets_are_not_normalized_into_valid_snapshot_times(self):
+        ts = extract("aggregate_timestamp")
+        for offset in ("+00:60", "-0061", "+01:90", "+25:00"):
+            with self.subTest(offset=offset):
+                self.assertTrue(pd.isna(ts("2026-12-24T10:00:00" + offset)))
+        self.assertEqual(ts("2026-12-24T10:00:00+05:30"), pd.Timestamp("2026-12-24T04:30:00Z"))

@@ -1,6 +1,6 @@
 # CareFlow360 — Hospital capacity and operations analytics
 
-**Public hospital reporting** analyzes observed CDC NHSN weekly bed capacity, occupancy and respiratory admissions by jurisdiction. The historical series begins November 9, 2024 and preserves both revised figures and figures as initially released. [Public-data guide](public_data/README.md) · [Historical data guide](public_data/HISTORY.md)
+**Public hospital reporting** analyzes observed CDC NHSN weekly bed capacity, occupancy and respiratory admissions by jurisdiction. The historical series begins November 9, 2024 and preserves both revised figures and figures as initially released. The current window requires complete weekly geography coverage through the latest available Saturday. Historical refreshes stop if previously ingested keys disappear. [Public-data guide](public_data/README.md) · [Historical data guide](public_data/HISTORY.md)
 
 - Revised CDC NHSN series with subsequent corrections and backfill. [Dataset ua7e-t2fy](https://data.cdc.gov/d/ua7e-t2fy) · [JSON API](https://data.cdc.gov/resource/ua7e-t2fy.json)
 - Historical CDC NHSN series as first published for each week. [Dataset rhwp-grxi](https://data.cdc.gov/d/rhwp-grxi) · [JSON API](https://data.cdc.gov/resource/rhwp-grxi.json)

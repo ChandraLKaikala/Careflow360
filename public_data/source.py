@@ -44,6 +44,9 @@ def _number(value, field, sql_type):
         return None
     if type(value) not in (str, int, float, Decimal) or len(str(value)) > 40:
         raise ValueError(f"CDC NHSN returned an invalid number for {field}")
+    if isinstance(value, str) and not re.fullmatch(
+            r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", value):
+        raise ValueError(f"CDC NHSN returned an invalid number for {field}")
     try:
         number = Decimal(str(value))
     except InvalidOperation as exc:
@@ -133,6 +136,19 @@ def feed(fetch, today):
     if (latest_week, "USA") not in records:
         raise ValueError("CDC NHSN returned no national row for the latest week")
     return [records[key] for key in sorted(records)]
+
+
+def verify_window(rows, today):
+    """Check coverage through the latest available Saturday, allowing publication lag."""
+    first = max(today - timedelta(weeks=_WEEKS), _FIRST_COMPARABLE_WEEK)
+    first += timedelta(days=(5 - first.weekday()) % 7)
+    keys = {(date.fromisoformat(row["week_ending"]), row["jurisdiction"]) for row in rows}
+    latest = max(week for week, _ in keys)
+    expected = {(first + timedelta(weeks=n), code)
+                for n in range(_WEEKS) if first + timedelta(weeks=n) <= latest
+                for code in _JURISDICTIONS}
+    if latest >= today or len(keys) != len(rows) or keys != expected:
+        raise ValueError("Incomplete or inconsistent CDC reporting window")
 
 
 _TYPED_FIELDS = ",\n       ".join(

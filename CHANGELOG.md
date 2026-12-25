@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject incomplete CDC reporting windows, malformed numeric fields and unexpected history key loss. Reject invalid App timezone offsets before pandas can normalize them.
+
 - Load the comparable CDC NHSN hospital history from November 2024 into a separate public history table, with both revised and initially published figures.
 
 - Add independent CDC NHSN weekly hospital reporting, guarded public refresh and a capacity dashboard draft.

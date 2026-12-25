@@ -122,6 +122,14 @@ WHEN NOT MATCHED THEN INSERT ({', '.join(fields)})
 """
 
 
+def history_preflight(table, staging, primary_key):
+    # Both vintages are complete snapshots. A missing old key needs review,
+    # never an implicit deletion or a stale row surviving a successful refresh.
+    return f"""SELECT count(*), count(DISTINCT src.{primary_key})
+FROM {staging} src
+FULL OUTER JOIN {table} dst ON src.{primary_key} = dst.{primary_key}"""
+
+
 def publish(path, revision, expected_digest):
     columns, primary_key = sql_contract()
     if not re.fullmatch(r"[0-9a-f]{40}", revision) or file_digest(path) != expected_digest:
@@ -174,11 +182,9 @@ FROM {staging}""")
             or int(result[0][2]) < 1 or result[0][3] != "0"):
         raise ValueError("History batch keys are missing, duplicated, noncanonical or oversized")
     if table_info:
-        matches = sql(f"""SELECT count(*), count(DISTINCT src.{primary_key})
-FROM {staging} src
-LEFT JOIN {table} dst ON src.{primary_key} = dst.{primary_key}""")
+        matches = sql(history_preflight(table, staging, primary_key))
         if matches != [[result[0][0], result[0][0]]]:
-            raise ValueError("Public history preflight found duplicate existing history keys")
+            raise ValueError("Public history preflight found duplicate existing history keys or missing source keys")
     else:
         sql(f"""CREATE TABLE {table} USING DELTA COMMENT '{MARKER}' AS
 SELECT {', '.join(columns)}, CAST(NULL AS STRING) AS history_id,
@@ -190,7 +196,7 @@ FROM {staging} WHERE FALSE""")
     checks = sql(f"""SELECT count(*), count(DISTINCT src.{primary_key}),
 count_if(dst.{primary_key} IS NULL OR ({changed}))
 FROM {staging} src
-LEFT JOIN {table} dst ON src.{primary_key} = dst.{primary_key}""")
+FULL OUTER JOIN {table} dst ON src.{primary_key} = dst.{primary_key}""")
     if checks != [[result[0][0], result[0][0], "0"]]:
         raise ValueError("History readback found differences")
     files_request("DELETE", remote)

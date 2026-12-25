@@ -14,7 +14,22 @@ ROWS = [{"code": "a"}, {"code": "b"}]
 OK = [["2", "2", "2", "true"]]
 
 
+def window(fetch, today):
+    first = today - timedelta(weeks=8)
+    saturday = first + timedelta(days=(5 - first.weekday()) % 7)
+    return [{"week_ending": str(saturday), "jurisdiction": state, "code": "a"}
+            for state in runner.source._JURISDICTIONS]
+
+
 class PublicWindowTests(unittest.TestCase):
+    def test_partial_geography_cannot_be_staged(self):
+        with TemporaryDirectory() as scratch, patch.dict(os.environ, {
+                "RUNNER_TEMP": scratch, "GITHUB_SHA": SHA, "GITHUB_REF": "refs/heads/main",
+        }), patch.object(runner.source, "feed", side_effect=lambda f, d: window(f, d)[1:]):
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                runner.main("fetch")
+            self.assertFalse((Path(scratch) / "public-window.json").exists())
+
     def test_no_unreviewed_network_target(self):
         with patch.object(runner, "request_json") as send:
             for url in ("http://" + runner.source.HOST, "https://user@" + runner.source.HOST,
@@ -77,7 +92,7 @@ class PublicWindowTests(unittest.TestCase):
         with (
             TemporaryDirectory() as scratch,
             patch.dict(os.environ, {"RUNNER_TEMP": scratch, "GITHUB_SHA": SHA, "GITHUB_REF": "refs/heads/main"}),
-            patch.object(runner.source, "feed", return_value=ROWS),
+            patch.object(runner.source, "feed", side_effect=window),
             patch.object(runner, "publish") as publish,
         ):
             runner.main("fetch")
@@ -196,7 +211,7 @@ class PublicWindowTests(unittest.TestCase):
     def test_staged_timestamp_is_covered_by_the_digest(self):
         with TemporaryDirectory() as scratch, patch.dict(os.environ, {
                 "RUNNER_TEMP": scratch, "GITHUB_SHA": SHA, "GITHUB_REF": "refs/heads/main",
-        }), patch.object(runner.source, "feed", return_value=ROWS), patch.object(runner, "publish") as publish:
+        }), patch.object(runner.source, "feed", side_effect=window), patch.object(runner, "publish") as publish:
             runner.main("fetch")
             path = Path(scratch) / "public-window.json"
             envelope = json.loads(path.read_text())
