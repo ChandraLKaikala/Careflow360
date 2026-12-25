@@ -6,6 +6,7 @@ script reads schemas, source versions and aggregate row differences only.
 
 import argparse
 import hashlib
+import math
 import json
 import os
 import re
@@ -53,8 +54,14 @@ def column(name):
     return "`" + name.replace("`", "``") + "`"
 
 
-def read_receipt(path, *, max_bytes=65536):
-    """Use the same bounded, duplicate-key-rejecting reader in both tools."""
+def evidence_json(contents):
+    """Use identical numeric and key semantics for receipt and CLI evidence."""
+    def finite_float(text):
+        value = float(text)
+        if not math.isfinite(value):
+            raise ValueError("Non-finite number in verification receipt")
+        return value
+
     def unique_pairs(pairs):
         result = {}
         for key, value in pairs:
@@ -63,16 +70,28 @@ def read_receipt(path, *, max_bytes=65536):
             result[key] = value
         return result
 
+    def reject_constant(_):
+        raise ValueError("Non-finite number in verification receipt")
+
+    return json.loads(contents, object_pairs_hook=unique_pairs, parse_constant=reject_constant,
+                      parse_float=finite_float)
+
+
+def read_receipt(path, *, max_bytes=65536):
+    """Use the same bounded, duplicate-key-rejecting reader in both tools."""
     if type(max_bytes) is not int or not 0 < max_bytes <= 1048576:
         raise ValueError("Invalid evidence file size limit")
     with path.open("rb") as source:
         contents = source.read(max_bytes + 1)
     if len(contents) > max_bytes:
         raise ValueError(f"Verification receipt exceeds {max_bytes // 1024} KiB")
-    def reject_constant(_):
-        raise ValueError("Non-finite number in verification receipt")
+    return evidence_json(contents)
 
-    return json.loads(contents, object_pairs_hook=unique_pairs, parse_constant=reject_constant)
+
+def idle_history(page):
+    return (isinstance(page, dict) and page.get("runs", []) == []
+            and page.get("has_more", False) is False
+            and page.get("next_page_token") in (None, ""))
 
 
 def latest_completed_update(cli, pipeline_id):
@@ -281,6 +300,7 @@ def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, ti
     response = cli("api", "post", endpoint, payload={
         "warehouse_id": warehouse_id,
         "statement": statement,
+        "row_limit": 100, "byte_limit": 1000000,
         "wait_timeout": "15s",
         "on_wait_timeout": "CONTINUE",
     })
@@ -307,6 +327,8 @@ def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, ti
             if clock() >= deadline:
                 raise TimeoutError("Read-only verification statement exceeded its polling budget")
             response = cli("api", "get", f"{endpoint}/{statement_id}")
+        if clock() > deadline:
+            raise TimeoutError("Read-only verification statement exceeded its polling budget")
         if state != "SUCCEEDED":
             raise RuntimeError("Read-only verification statement did not succeed")
         result = response.get("result")
@@ -318,6 +340,23 @@ def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, ti
         rows = result.get("data_array", [])
         if not isinstance(rows, list) or any(not isinstance(row, list) for row in rows):
             raise RuntimeError("Incomplete migration verification result")
+        width = len(rows[0]) if rows else 0
+        if (manifest.get("format", "JSON_ARRAY") != "JSON_ARRAY" or len(rows) > 100
+                or any(not row or len(row) != width or any(
+                    cell is not None and not isinstance(cell, str) for cell in row) for row in rows)):
+            raise RuntimeError("Incomplete migration verification result")
+        if "schema" in manifest:
+            schema = manifest["schema"]
+            size = schema.get("column_count") if isinstance(schema, dict) else None
+            if type(size) is not int or size < 0 or (rows and size != width):
+                raise RuntimeError("Incomplete migration verification schema")
+            if "columns" in schema:
+                columns = schema["columns"]
+                if (not isinstance(columns, list) or len(columns) != size or any(
+                        not isinstance(col, dict) or ("position" in col and (
+                            type(col["position"]) is not int or col["position"] != i))
+                        for i, col in enumerate(columns))):
+                    raise RuntimeError("Incomplete migration verification columns")
         expected = {"chunk_index": 0, "row_offset": 0, "row_count": len(rows)}
         chunks = manifest.get("chunks")
         if (manifest.get("truncated") is not False
@@ -345,13 +384,13 @@ def read_query(cli, warehouse_id, statement, *, clock=monotonic, pause=sleep, ti
 
 
 def checked_counts(values, names):
-    if len(values) != len(names):
+    if len(values) != len(names) or len(set(names)) != len(names):
         raise RuntimeError("Unexpected verification count shape")
     result = {}
     for name, value in zip(names, values):
-        if type(value) is int and value >= 0:
+        if type(value) is int and 0 <= value < 2**63:
             result[name] = value
-        elif type(value) is str and re.fullmatch(r"[0-9]+", value):
+        elif type(value) is str and re.fullmatch(r"[0-9]{1,19}", value) and int(value) < 2**63:
             result[name] = int(value)
         else:
             raise RuntimeError("Invalid verification count")
@@ -487,7 +526,7 @@ def main():
         if payload is not None:
             invocation.extend(["--json", "@-"])
         try:
-            return json.loads(subprocess.run(
+            return evidence_json(subprocess.run(
                 invocation, text=True, capture_output=True, check=True, timeout=45, **options
             ).stdout)
         except (OSError, ValueError, subprocess.SubprocessError):

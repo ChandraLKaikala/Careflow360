@@ -15,6 +15,7 @@ import re
 import sys
 
 from verify_bounded_state_candidate import (
+    evidence_json, idle_history,
     BOUND_JOB_ID, LEGACY_PIPELINE_ID, OUTPUTS, STREAMS, canonical_digest, column,
     identifier, latest_completed_update, read_query, read_receipt, table_identity,
     output_snapshot, validate_pipeline_routing, validate_repeat,
@@ -275,7 +276,7 @@ def main():
         if payload is not None:
             invocation.extend(["--json", "@-"])
         try:
-            return json.loads(subprocess.run(
+            return evidence_json(subprocess.run(
                 invocation, text=True, capture_output=True, check=True, timeout=45, **options
             ).stdout)
         except (OSError, ValueError, subprocess.SubprocessError):
@@ -290,8 +291,7 @@ def main():
         # The CLI's list-runs command flattens its paginated response to a list;
         # use the raw read endpoint so truncation/pagination remains visible.
         active = cli("api", "get", f"/api/2.2/jobs/runs/list?job_id={args.job_id}&active_only=true&limit=25")
-        if (not isinstance(active, dict) or not isinstance(active.get("runs", []), list)
-                or active.get("runs") or active.get("has_more") or active.get("next_page_token")):
+        if not idle_history(active):
             raise ValueError("The existing job must have no active runs")
         legacy_spec, legacy_update = latest_completed_update(cli, LEGACY_PIPELINE_ID)
         if (legacy_update != second["legacy_update_id"]
