@@ -124,37 +124,32 @@
               }
             ],
             "spec": {
-              "version": 1,
+              "version": 2,
               "widgetType": "table",
               "encodings": {
                 "columns": [
                   {
                     "fieldName": "release",
-                    "displayName": "CDC release",
-                    "type": "string"
+                    "displayName": "CDC release"
                   },
                   {
                     "fieldName": "first_week_ending",
-                    "displayName": "First week ending",
-                    "type": "string"
+                    "displayName": "First week ending"
                   },
                   {
                     "fieldName": "latest_week_ending",
-                    "displayName": "Latest week ending",
-                    "type": "string"
+                    "displayName": "Latest week ending"
                   },
                   {
                     "fieldName": "national_weeks",
-                    "displayName": "Weeks with a U.S. row",
-                    "type": "integer"
+                    "displayName": "Weeks with a U.S. row"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
                 "title": "U.S. reporting weeks in each release"
-              },
-              "invisibleColumns": []
+              }
             }
           },
           "position": {
@@ -329,42 +324,36 @@
               }
             ],
             "spec": {
-              "version": 1,
+              "version": 2,
               "widgetType": "table",
               "encodings": {
                 "columns": [
                   {
                     "fieldName": "week_label",
-                    "displayName": "Week ending",
-                    "type": "string"
+                    "displayName": "Week ending"
                   },
                   {
                     "fieldName": "observation_label",
-                    "displayName": "Occupancy date",
-                    "type": "string"
+                    "displayName": "Occupancy date"
                   },
                   {
                     "fieldName": "bed_type",
-                    "displayName": "Bed type",
-                    "type": "string"
+                    "displayName": "Bed type"
                   },
                   {
                     "fieldName": "occupancy_pct",
-                    "displayName": "Beds occupied (%)",
-                    "type": "float"
+                    "displayName": "Beds occupied (%)"
                   },
                   {
                     "fieldName": "reporting_pct",
-                    "displayName": "Hospitals reporting (%)",
-                    "type": "float"
+                    "displayName": "Hospitals reporting (%)"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
                 "title": "U.S. occupancy and reporting coverage"
-              },
-              "invisibleColumns": []
+              }
             }
           },
           "position": {
@@ -405,37 +394,32 @@
               }
             ],
             "spec": {
-              "version": 1,
+              "version": 2,
               "widgetType": "table",
               "encodings": {
                 "columns": [
                   {
                     "fieldName": "week_label",
-                    "displayName": "Week ending",
-                    "type": "string"
+                    "displayName": "Week ending"
                   },
                   {
                     "fieldName": "virus",
-                    "displayName": "Virus",
-                    "type": "string"
+                    "displayName": "Virus"
                   },
                   {
                     "fieldName": "admissions",
-                    "displayName": "Admissions",
-                    "type": "integer"
+                    "displayName": "Admissions"
                   },
                   {
                     "fieldName": "reporting_pct",
-                    "displayName": "Hospitals reporting (%)",
-                    "type": "float"
+                    "displayName": "Hospitals reporting (%)"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
                 "title": "U.S. admissions and reporting coverage"
-              },
-              "invisibleColumns": []
+              }
             }
           },
           "position": {

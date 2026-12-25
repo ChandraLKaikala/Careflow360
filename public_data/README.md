@@ -38,3 +38,7 @@ The refresh reads at most 20 inline JSON rows per verification query. It rejects
 ### Scheduled publication integrity
 
 GitHub Actions records the snapshot envelope and history manifest SHA-256 digests as separate fetch-step outputs. The publication step verifies each successful fetch independently before writing to Databricks. A missing or changed digest blocks that input even when a replacement file contains its own matching checksum. Rerun the full workflow from reviewed main to regenerate the inputs. Local runs outside Actions retain the file and data checks without the independent step outputs.
+
+### Table widget compatibility
+
+The dashboard files use the Databricks AI/BI version 2 table specification. Each column binds its query field and display label. Review the [Databricks Labs Lakeview model](https://github.com/databrickslabs/lsql/blob/main/src/databricks/labs/lsql/lakeview/model.py) before adding legacy rendering options. After sync, check table rendering separately from SQL results and published dashboard access.
