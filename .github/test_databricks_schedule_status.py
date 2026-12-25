@@ -240,6 +240,31 @@ class ScheduleEvidenceStrictness(unittest.TestCase):
         self.assertIsNone(report["last_failure"])
         self.assertEqual(report["status"], "RUN_STATE_NOT_EVALUATED")
 
+    def test_unknown_lifecycle_cannot_certify_timing_or_missing_run(self):
+        run = fake_run(43, self.tick, state=" UNRECOGNIZED ", result=None)
+        self.assertEqual(summarize(self.schedule, [run], self.now)["status"], "HISTORY_NOT_EVALUATED")
+
+    def test_run_must_finish_between_its_start_and_the_observation(self):
+        run = fake_run(42, self.tick)
+        for end in (True, 0, run["start_time"] - 1, int(self.now.timestamp() * 1000) + 1):
+            with self.subTest(end=end):
+                result = summarize(self.schedule, [{**run, "end_time": end}], self.now)
+                self.assertIsNone(result["latest_success"])
+
+    def test_reported_run_duration_must_be_nonnegative_integer(self):
+        run = fake_run(42, self.tick)
+        for duration in (-1, True, "10", 2.5):
+            with self.subTest(duration=duration):
+                result = summarize(self.schedule, [{**run, "run_duration": duration}], self.now)
+                self.assertIsNone(result["latest_success"])
+
+    def test_partial_success_is_reported_without_certifying_full_success(self):
+        partial = fake_run(42, self.tick, result="SUCCESS_WITH_FAILURES")
+        result = summarize(self.schedule, [partial], self.now)
+        self.assertEqual(result["status"], "SUCCEEDED_WITH_FAILURES")
+        self.assertIsNone(result["latest_scheduled_success"])
+        self.assertEqual(result["last_failure"], partial)
+
     @patch("databricks_schedule_status.subprocess.run")
     def test_completed_parent_with_active_task_cannot_certify_timings(self, cli):
         selected = fake_run(101, self.tick)

@@ -14,6 +14,7 @@ ACTIVE_STATES = {"PENDING", "RUNNING", "TERMINATING", "WAITING_FOR_RETRY", "QUEU
 HISTORY_LIMIT = 25
 GRACE = timedelta(hours=2)
 TERMINAL_STATES = {"TERMINATED", "SKIPPED", "INTERNAL_ERROR"}
+UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 TRIGGERS = {"PERIODIC", "ONE_TIME", "RETRY", "RUN_JOB_TASK", "FILE_ARRIVAL", "CONTINUOUS",
             "TABLE", "CONTINUOUS_RESTART", "MODEL", "JOB_COMPLETION"}
@@ -48,7 +49,7 @@ def latest_daily_tick(schedule, now):
 
 
 def start_time(run):
-    return datetime.fromtimestamp(run["start_time"] / 1000, tz=timezone.utc)
+    return UNIX_EPOCH + timedelta(milliseconds=run["start_time"])
 
 
 def validated_history(runs, now, history_limit):
@@ -71,12 +72,22 @@ def validated_history(runs, now, history_limit):
             return None
         lifecycle = state["life_cycle_state"]
         result = state.get("result_state")
+        if lifecycle not in ACTIVE_STATES | TERMINAL_STATES:
+            return None
         if result is not None and (not isinstance(result, str) or not result.strip()):
             return None
-        if result == "SUCCESS" and lifecycle not in ACTIVE_STATES | {"TERMINATED"}:
+        if result in {"SUCCESS", "SUCCESS_WITH_FAILURES"} and lifecycle not in ACTIVE_STATES | {"TERMINATED"}:
+            return None
+        duration = run.get("run_duration")
+        if duration is not None and (type(duration) is not int or duration < 0):
             return None
         try:
             if start_time(run) > now:
+                return None
+            end = run.get("end_time")
+            if end is not None and (type(end) is not int or end < 0
+                    or (end == 0 and lifecycle == "TERMINATED" and result is not None)
+                    or (end > 0 and (end < stamp or UNIX_EPOCH + timedelta(milliseconds=end) > now))):
                 return None
         except (ValueError, OverflowError, OSError, TypeError):
             return None
@@ -136,6 +147,8 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
                 if any(run in failed for run in expected_window)
                 else "SUCCEEDED"
             )
+        elif result["life_cycle_state"] == "TERMINATED" and result.get("result_state") == "SUCCESS_WITH_FAILURES":
+            status = "SUCCEEDED_WITH_FAILURES"
         elif expected_window[0] in failed:
             status = "UNSUCCESSFUL"
         else:
