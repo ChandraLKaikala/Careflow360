@@ -316,7 +316,8 @@ if not spark.catalog.tableExists(categories_table):
 spark.sql(f"""
 MERGE INTO {categories_table} t USING (
   SELECT DISTINCT chief_complaint_clean FROM {CATALOG}.{SILVER_SCHEMA}.chief_complaints
-  WHERE chief_complaint_clean IS NOT NULL
+  WHERE chief_complaint_clean IS NOT NULL AND length(trim(chief_complaint_clean)) > 0
+    AND chief_complaint_clean = trim(chief_complaint_clean)
 ) s ON t.chief_complaint_clean=s.chief_complaint_clean
 WHEN NOT MATCHED THEN INSERT (chief_complaint_clean,clinical_category)
 VALUES (s.chief_complaint_clean,'unclassified')
