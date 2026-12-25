@@ -158,12 +158,20 @@ def statement_rows(envelope):
                        or any(type(chunks[0].get(key)) is not int or chunks[0][key] != value
                               for key, value in (("row_count", len(rows)), ("row_offset", 0), ("chunk_index", 0)))):
             raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
+    sizes = [manifest["total_byte_count"]] if "total_byte_count" in manifest else []
+    if "byte_count" in data:
+        sizes.append(data["byte_count"])
+    if chunks and "byte_count" in chunks[0]:
+        sizes.append(chunks[0]["byte_count"])
+    if any(type(size) is not int or size < 0 or size != sizes[0] for size in sizes):
+        raise RuntimeError("Inconsistent inline warehouse byte counts")
     if (not valid_int(manifest, "total_row_count", {len(rows)})
             or not valid_int(manifest, "total_chunk_count", {int(bool(rows))})
             or not valid_int(data, "row_count", {len(rows)})
             or not valid_int(data, "row_offset", {0})
             or not valid_int(data, "chunk_index", {0})
-            or any(data.get(key) is not None for key in ("next_chunk_index", "next_chunk_internal_link", "external_links"))):
+            or data.get("external_links") not in (None, [])
+            or any(data.get(key) is not None for key in ("next_chunk_index", "next_chunk_internal_link"))):
         raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
     if "schema" in manifest and "columns" in schema:
         columns = schema["columns"]

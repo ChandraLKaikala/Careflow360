@@ -40,3 +40,30 @@ class PublicResultIntegrity(unittest.TestCase):
                              ({"total_row_count": 21}, rows * 21)):
             with self.subTest(change=change), self.assertRaises(RuntimeError):
                 self.read({**base, **change}, data)
+
+    def test_inline_bytes_reconcile_when_reported(self):
+        chunk = {"chunk_index": 0, "row_offset": 0, "row_count": 1, "byte_count": 8}
+        rows = [["x"]]
+        for manifest in ({"chunks": [chunk]}, {"total_byte_count": 8},
+                         {"chunks": [chunk], "total_byte_count": 8}):
+            self.assertEqual(self.read(manifest, rows), rows)
+        for bad in (True, -1, None, "8", 7, 8.0):
+            for manifest in ({"total_byte_count": bad, "chunks": [chunk]},
+                             {"total_byte_count": 8, "chunks": [dict(chunk, byte_count=bad)]}):
+                with self.subTest(manifest=manifest), self.assertRaises(RuntimeError):
+                    self.read(manifest, rows)
+
+    def test_empty_external_links_do_not_hide_pagination_or_reject_inline_rows(self):
+        data = {"data_array": [["1"]], "external_links": []}
+        self.assertEqual(refresh.statement_rows({"result": data}), [["1"]])
+        for override in ({"external_links": [{}]}, {"external_links": {}},
+                         {"external_links": ""}, {"next_chunk_index": 1},
+                         {"next_chunk_internal_link": "more"}):
+            with self.subTest(override=override), self.assertRaises(RuntimeError):
+                refresh.statement_rows({"result": {**data, **override}})
+
+    def test_inline_result_bytes_also_match_manifest(self):
+        for value in (False, 2, "1", -1, None):
+            with self.subTest(value=value), self.assertRaises(RuntimeError):
+                refresh.statement_rows({"manifest": {"total_byte_count": 1},
+                                        "result": {"byte_count": value, "data_array": [["x"]]}})
