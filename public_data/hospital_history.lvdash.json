@@ -81,7 +81,8 @@
             "multilineTextboxSpec": {
               "lines": [
                 "## U.S. hospital respiratory history\n",
-                "The charts use the revised CDC national observations beginning with the week ending November 9, 2024. Bed occupancy is measured on Wednesday. Admissions cover the Sunday–Saturday reporting week. The archive also includes initial releases, states, territories and available regions.\n\n",
+                "The charts use the revised CDC national observations beginning with the week ending November 9, 2024. Bed occupancy is measured on Wednesday. Admissions cover the Sunday–Saturday reporting week. The archive also includes initial releases, states, territories and available regions.\n",
+                "\n",
                 "Reporting coverage can vary by week and measure. Blank values indicate unavailable observations. The occupancy chart shows values from 0% to 100%. CDC can revise historical figures. [CDC revised dataset and definitions](https://data.cdc.gov/Public-Health-Surveillance/Weekly-Hospital-Respiratory-Data-HRD-Metrics-by-Ju/ua7e-t2fy/about_data) · [CDC initial release dataset](https://data.cdc.gov/api/views/rhwp-grxi.json)"
               ]
             }
