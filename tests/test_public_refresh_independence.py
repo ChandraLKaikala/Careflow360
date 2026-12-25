@@ -46,3 +46,12 @@ class IndependentRefreshTest(unittest.TestCase):
             )
             self.assertEqual(result.stdout.splitlines(), ["refresh", "publish_history"])
             self.assertEqual(result.returncode, 1)
+
+    def test_a_failed_process_launch_does_not_stop_the_other_input(self):
+        from unittest.mock import patch
+        with patch.object(run_refresh.subprocess, "run", side_effect=[
+            OSError("launch error"), subprocess.CompletedProcess([], 0),
+        ]) as launch:
+            self.assertTrue(run_refresh.run("publish", "success", "success"))
+        self.assertEqual(launch.call_count, 2)
+        self.assertTrue(launch.call_args.args[0][2].endswith("/publish_history.py"))
