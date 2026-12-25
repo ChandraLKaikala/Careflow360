@@ -138,3 +138,11 @@ class PublicSqlEvidenceTests(unittest.TestCase):
         self.assertEqual(refresh.statement_rows(
             {"result": {"data_array": [[None, "2"]]}, "manifest": {"schema": {"column_count": 2}}}
         ), [[None, "2"]])
+
+    def test_numeric_overflow_is_not_accepted_as_infinite_evidence(self):
+        with patch.object(refresh, "build_opener") as factory:
+            response = factory.return_value.open.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = b'{"rows":1e400}'
+            with self.assertRaisesRegex(ValueError, "Non-finite"):
+                refresh.request_json(object(), 1024)

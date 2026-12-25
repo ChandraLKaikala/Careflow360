@@ -60,7 +60,7 @@ class PublicWindowTests(unittest.TestCase):
         expected = [["1", "1", "1", "true"]]
         snapshot = runner.digest(runner.pack(rows))
         for observed in (snapshot, "incorrect"):
-            proof = [[snapshot, observed, SHA, now, runner.source.SOURCE_NAME, runner.source.SOURCE_URL]]
+            proof = [[snapshot, observed, SHA, now, runner.source.SOURCE_NAME, runner.source.SOURCE_URL, "1"]]
             with patch.object(runner, "install"), patch.object(runner, "statement",
                     side_effect=[expected, [], expected, proof]) as sql:
                 if observed == snapshot:
@@ -123,10 +123,10 @@ class PublicWindowTests(unittest.TestCase):
     def test_public_refresh_rejects_missing_or_invalid_attribution(self):
         now = datetime.now(timezone.utc).isoformat()
         snapshot = runner.digest(runner.pack(ROWS))
-        valid = [snapshot, snapshot, SHA, now, runner.source.SOURCE_NAME, runner.source.SOURCE_URL]
+        valid = [snapshot, snapshot, SHA, now, runner.source.SOURCE_NAME, runner.source.SOURCE_URL, "1"]
         for receipt in (valid[:4], [*valid[:2], "wrong", *valid[3:]],
                         [*valid[:3], "invalid-time", *valid[4:]],
-                        [*valid[:4], "foreign", valid[-1]], [*valid[:-1], "https://example.invalid"]):
+                        [*valid[:4], "foreign", *valid[5:]], [*valid[:5], "https://example.invalid", valid[-1]]):
             with self.subTest(receipt=receipt), patch.object(runner, "install"), patch.object(
                     runner, "statement", side_effect=[OK, [], OK, [receipt]]):
                 with self.assertRaisesRegex(ValueError, "readback"):
@@ -145,7 +145,7 @@ class PublicWindowTests(unittest.TestCase):
         now = datetime.now(timezone.utc)
         old = (now - timedelta(days=5)).isoformat()
         snapshot = runner.digest(runner.pack(ROWS))
-        receipt = [[snapshot, snapshot, "b" * 40, old, runner.source.SOURCE_NAME, runner.source.SOURCE_URL]]
+        receipt = [[snapshot, snapshot, "b" * 40, old, runner.source.SOURCE_NAME, runner.source.SOURCE_URL, "1"]]
         with patch.object(runner, "install"), patch.object(runner, "statement", side_effect=[OK, [], OK, receipt]):
             runner.publish(ROWS, now.isoformat(), SHA)
 
@@ -209,7 +209,7 @@ class PublicWindowTests(unittest.TestCase):
     def test_new_snapshot_cannot_claim_an_unrelated_revision(self):
         now = datetime.now(timezone.utc).isoformat()
         snapshot = runner.digest(runner.pack(ROWS))
-        receipt = [[snapshot, snapshot, "b" * 40, now, runner.source.SOURCE_NAME, runner.source.SOURCE_URL]]
+        receipt = [[snapshot, snapshot, "b" * 40, now, runner.source.SOURCE_NAME, runner.source.SOURCE_URL, "1"]]
         with patch.object(runner, "install"), patch.object(runner, "statement", side_effect=[OK, [], OK, receipt]):
             with self.assertRaisesRegex(ValueError, "origin revision"):
                 runner.publish(ROWS, now, SHA)
@@ -220,3 +220,12 @@ class PublicWindowTests(unittest.TestCase):
                 runner.fetch(f"https://data.cdc.gov/resource/{dataset}.json?%24limit=1")
                 runner.fetch(f"https://data.cdc.gov/api/views/{dataset}.json")
         self.assertEqual(send.call_count, 4)
+
+    def test_duplicate_latest_receipts_cannot_certify_a_snapshot(self):
+        now = datetime.now(timezone.utc).isoformat()
+        snapshot = runner.digest(runner.pack(ROWS))
+        receipt = [[snapshot, snapshot, SHA, now, runner.source.SOURCE_NAME, runner.source.SOURCE_URL, "2"]]
+        with patch.object(runner, "install"), patch.object(runner, "statement", side_effect=[OK, [], OK, receipt]) as sql:
+            with self.assertRaisesRegex(ValueError, "readback"):
+                runner.publish(ROWS, now, SHA)
+            self.assertIn("COUNT(*) OVER (PARTITION BY observed_at)", sql.call_args.args[0])

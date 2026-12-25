@@ -1,6 +1,7 @@
 """Stage one public observation window, then publish via the existing SQL warehouse."""
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -70,7 +71,14 @@ def invalid_constant(_):
     raise ValueError("Non-finite JSON constant")
 
 
-def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS, parse_float=float):
+def finite_float(value):
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise ValueError("Non-finite JSON number")
+    return parsed
+
+
+def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS, parse_float=finite_float):
     with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
         data = response.read(limit + 1)
         if response.status != 200 or len(data) > limit:
@@ -289,12 +297,13 @@ def publish(rows, observed, revision):
         )""", params)
     after = statement(QUALITY.format(p=SCHEMA + "."))
     verify(after, len(rows))
-    receipt = statement(f"""SELECT snapshot_id, sha2(payload, 256), source_revision, observed_at, source_name, source_url
+    receipt = statement(f"""SELECT snapshot_id, sha2(payload, 256), source_revision, observed_at, source_name, source_url,
+        COUNT(*) OVER (PARTITION BY observed_at)
         FROM {SCHEMA}.snapshots ORDER BY observed_at DESC, snapshot_id DESC LIMIT 1""")
-    if (after != before or len(receipt) != 1 or len(receipt[0]) != 6
+    if (after != before or len(receipt) != 1 or len(receipt[0]) != 7
             or receipt[0][:2] != [params["id"]] * 2
             or not isinstance(receipt[0][2], str) or not re.fullmatch(r"[0-9a-f]{40}", receipt[0][2])
-            or receipt[0][4:] != [source.SOURCE_NAME, source.SOURCE_URL]):
+            or receipt[0][4:] != [source.SOURCE_NAME, source.SOURCE_URL, "1"]):
         raise ValueError("Current snapshot readback did not match the validated window")
     try:
         recorded_at = datetime.fromisoformat(receipt[0][3])
@@ -331,7 +340,7 @@ def main(command):
         if len(staged) > 2 * MAX_SIZE + 200:
             raise ValueError("Oversized staged public CDC snapshot")
         observed, rows, revision, fingerprint = json.loads(
-            staged, object_pairs_hook=unique_fields, parse_constant=invalid_constant,
+            staged, object_pairs_hook=unique_fields, parse_constant=invalid_constant, parse_float=finite_float,
         )
         if revision != os.environ["GITHUB_SHA"] or os.environ["GITHUB_REF"] != "refs/heads/main":
             raise ValueError("Unexpected source revision or branch")
