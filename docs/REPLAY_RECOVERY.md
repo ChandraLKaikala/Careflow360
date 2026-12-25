@@ -282,3 +282,5 @@ The native migration verifier distinguishes an explicit zero-row SQL result from
 Selected-flow evidence ignores the known status-free Lakeflow executor telemetry that can arrive after completion. Unreviewed metrics and failed progress stay visible. Native update flags must be boolean, and an incomplete alias inventory blocks preparation.
 
 The shared freshness query requires the singleton Retail receipt to identify one canonical publication and matching published and candidate versions. A recent timestamp with a mismatched or missing receipt does not certify a completed publication.
+
+Hospital-flow diagnostics require a single admission source row for department attribution and reconcile published stay hours to the actual admission/discharge timestamps. Encounter keys with noncanonical padding are excluded.

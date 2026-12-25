@@ -70,3 +70,31 @@ class HospitalFlowBoundaries(unittest.TestCase):
             (None, 2, 0, None, None, 0, None),
             ("ED", 4, 2, 1.0, 1.0, 1, 12.0),
         ])
+
+    def test_admission_grain_and_duration_consistency_are_required(self):
+        query = re.sub(r"workspace\.careflow360_(?:gold|silver)\.", "", QUERY.read_text())
+        query = query.replace("current_timestamp() - INTERVAL 14 DAYS", "'2026-11-26 14:00'")
+        query = query.replace("current_timestamp()", "'2026-12-10 14:00'")
+        query = query.replace("timestampdiff(MINUTE, ", "minutes(")
+        with sqlite3.connect(":memory:") as db:
+            db.create_aggregate("approx_percentile", 2, PercentileFixture)
+            db.create_function("minutes", 2, lambda a, b:
+                               int((datetime.fromisoformat(b)-datetime.fromisoformat(a)).total_seconds()/60) if b else None)
+            db.executescript("""
+              CREATE TABLE encounter_journeys(patient_id,encounter_id,admitted_at,discharged_at,completed_stay_hours);
+              CREATE TABLE adt(patient_id,encounter_id,event_type,event_ts,department);
+              CREATE TABLE triage(patient_id,encounter_id,event_ts);
+              INSERT INTO encounter_journeys VALUES
+                  ('p','valid','2026-12-09 10:00','2026-12-09 12:00',2.0),
+                  ('p','wrong-lo-s','2026-12-09 10:00','2026-12-09 12:00',9.0),
+                  ('p','dup-admit','2026-12-09 10:00','2026-12-09 12:00',2.0),
+                  (' p','padded','2026-12-09 10:00','2026-12-09 12:00',2.0);
+              INSERT INTO adt VALUES
+                  ('p','valid','A01_ADMIT','2026-12-09 10:00','ED'),
+                  ('p','wrong-lo-s','A01_ADMIT','2026-12-09 10:00','ED'),
+                  ('p','dup-admit','A01_ADMIT','2026-12-09 10:00','ED'),
+                  ('p','dup-admit','A01_ADMIT','2026-12-09 10:00','ED'),
+                  (' p','padded','A01_ADMIT','2026-12-09 10:00','ED');
+            """)
+            result = db.execute(query).fetchall()
+        self.assertEqual(result, [(None,1,1,2.0,2.0,0,None),("ED",2,1,2.0,2.0,0,None)])
