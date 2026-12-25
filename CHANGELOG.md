@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Exclude contradictory issue keys and impossible forecast values from the prospective occupancy evaluation.
 - Withhold truncated census results and reject whitespace-padded identifiers in the optional aggregate App.
 
 - Block VACUUM when concurrent Lakeflow progress contradicts the latest completion.
