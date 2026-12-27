@@ -136,7 +136,7 @@ FROM {staging} src
 FULL OUTER JOIN {table} dst ON src.{primary_key} = dst.{primary_key}"""
 
 
-def history_row_integrity_sql(staging, percentage_columns):
+def history_row_integrity_sql(staging, metric_columns):
     """Reconcile each staged row to the reviewed meaning of its key and attribution."""
     geography = {
         "national": ["USA"],
@@ -152,10 +152,13 @@ def history_row_integrity_sql(staging, percentage_columns):
         f"AND source_url = 'https://{history.HOST}/resource/{dataset}.json')"
         for vintage, dataset in history._DATASETS.items()
     )
+    nonnegative = " AND ".join(f"coalesce({identifier(name)} >= 0, true)" for name in metric_columns)
+    percentage_columns = [name for name in metric_columns if name.endswith("_pct")]
     over_limit = " OR ".join(f"coalesce({identifier(name)} > 100, false)" for name in percentage_columns)
     return f"""SELECT COUNT(*) FROM {staging}
 WHERE NOT coalesce(
-    week_ending >= DATE '2024-11-09' AND weekday(week_ending) = 5
+    week_ending >= DATE '2024-11-09' AND weekday(week_ending) = 5 AND week_ending < CURRENT_DATE
+    AND ({nonnegative})
     AND occupancy_observation_date = date_sub(week_ending, 3)
     AND ({allowed_geography})
     AND ({allowed_attribution})
@@ -216,8 +219,7 @@ FROM {staging}""")
             or not 0 < int(result[0][0]) <= MAX_ROWS or result[0][0] != result[0][1]
             or int(result[0][2]) < 1 or result[0][3] != "0"):
         raise ValueError("History batch keys are missing, duplicated, noncanonical or oversized")
-    percentage_columns = tuple(name for name in columns if name.endswith("_pct"))
-    if sql(history_row_integrity_sql(staging, percentage_columns)) != [["0"]]:
+    if sql(history_row_integrity_sql(staging, tuple(history.source._FIELDS))) != [["0"]]:
         raise ValueError("History batch includes inconsistent CDC row attribution or observations")
     if table_info:
         matches = sql(history_preflight(table, staging, primary_key))

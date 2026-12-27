@@ -27,14 +27,14 @@
         ")\n",
         "SELECT week_ending, occupancy_observation_date, 'Inpatient' AS bed_type,\n",
         "       CASE WHEN inpatient_occupancy_pct BETWEEN 0 AND 100 THEN inpatient_occupancy_pct END AS occupancy_pct,\n",
-        "       inpatient_reporting_pct AS reporting_pct,\n",
+        "       CASE WHEN inpatient_reporting_pct BETWEEN 0 AND 100 THEN inpatient_reporting_pct END AS reporting_pct,\n",
         "       CAST(week_ending AS STRING) AS week_label,\n",
         "       CAST(occupancy_observation_date AS STRING) AS observation_label\n",
         "FROM national\n",
         "UNION ALL\n",
         "SELECT week_ending, occupancy_observation_date, 'ICU' AS bed_type,\n",
         "       CASE WHEN icu_occupancy_pct BETWEEN 0 AND 100 THEN icu_occupancy_pct END AS occupancy_pct,\n",
-        "       icu_reporting_pct AS reporting_pct,\n",
+        "       CASE WHEN icu_reporting_pct BETWEEN 0 AND 100 THEN icu_reporting_pct END AS reporting_pct,\n",
         "       CAST(week_ending AS STRING) AS week_label,\n",
         "       CAST(occupancy_observation_date AS STRING) AS observation_label\n",
         "FROM national\n",
@@ -54,15 +54,15 @@
         "WHERE jurisdiction = 'USA' AND report_vintage = 'revised'\n",
         ")\n",
         "SELECT week_ending, 'COVID-19' AS virus, covid_admissions AS admissions,\n",
-        "       covid_reporting_pct AS reporting_pct, CAST(week_ending AS STRING) AS week_label\n",
+        "       CASE WHEN covid_reporting_pct BETWEEN 0 AND 100 THEN covid_reporting_pct END AS reporting_pct, CAST(week_ending AS STRING) AS week_label\n",
         "FROM national\n",
         "UNION ALL\n",
         "SELECT week_ending, 'Influenza' AS virus, influenza_admissions AS admissions,\n",
-        "       influenza_reporting_pct AS reporting_pct, CAST(week_ending AS STRING) AS week_label\n",
+        "       CASE WHEN influenza_reporting_pct BETWEEN 0 AND 100 THEN influenza_reporting_pct END AS reporting_pct, CAST(week_ending AS STRING) AS week_label\n",
         "FROM national\n",
         "UNION ALL\n",
         "SELECT week_ending, 'RSV' AS virus, rsv_admissions AS admissions,\n",
-        "       rsv_reporting_pct AS reporting_pct, CAST(week_ending AS STRING) AS week_label\n",
+        "       CASE WHEN rsv_reporting_pct BETWEEN 0 AND 100 THEN rsv_reporting_pct END AS reporting_pct, CAST(week_ending AS STRING) AS week_label\n",
         "FROM national\n",
         "ORDER BY week_ending DESC, virus"
       ]
@@ -81,7 +81,7 @@
                 "## U.S. hospital respiratory history\n",
                 "The charts use the revised CDC national observations beginning with the week ending November 9, 2024. Bed occupancy is measured on Wednesday. Admissions cover the Sunday–Saturday reporting week. The archive also includes initial releases, states, territories and available regions.\n",
                 "\n",
-                "Reporting coverage can vary by week and measure. Blank values indicate unavailable observations. The occupancy chart shows values from 0% to 100%. CDC can revise historical figures. [CDC revised dataset and definitions](https://data.cdc.gov/Public-Health-Surveillance/Weekly-Hospital-Respiratory-Data-HRD-Metrics-by-Ju/ua7e-t2fy/about_data) · [CDC initial release dataset](https://data.cdc.gov/api/views/rhwp-grxi.json)"
+                "Reporting coverage can vary by week and measure. Blank values indicate unavailable observations or coverage outside 0–100%. The occupancy chart shows values from 0% to 100%. CDC can revise historical figures. [CDC revised dataset and definitions](https://data.cdc.gov/Public-Health-Surveillance/Weekly-Hospital-Respiratory-Data-HRD-Metrics-by-Ju/ua7e-t2fy/about_data) · [CDC initial release dataset](https://data.cdc.gov/api/views/rhwp-grxi.json)"
               ]
             }
           },

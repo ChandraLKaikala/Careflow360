@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject negative metrics and unfinished weeks before CDC history publication. Keep invalid coverage percentages out of the history dashboard.
+
 - Keep the latest public CDC reporting week when a later fetch omits it. Distinguish snapshot origin from polling time on the capacity dashboard.
 
 - Exclude contradictory issue keys and impossible forecast values from the prospective occupancy evaluation.
