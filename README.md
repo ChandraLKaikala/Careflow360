@@ -140,3 +140,5 @@ See [isolated acceptance readback](docs/DATABRICKS_WORKSPACE_SYNC.md#isolated-ac
 Release checks reject ambiguous resource IDs and partial API responses. See [workspace verification](docs/DATABRICKS_WORKSPACE_SYNC.md).
 
 Weekly CDC history uses verified upload snapshots. See the [history recovery guidance](public_data/HISTORY.md).
+
+The Free Edition compatibility tests scan Python and SQL in the runtime sources, extensions, scripts, synthetic fixtures and public data adapters. Driver collection and cross joins are flagged for review of their input bounds.
