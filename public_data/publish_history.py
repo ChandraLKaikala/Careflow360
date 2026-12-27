@@ -1,5 +1,6 @@
 """Publish validated public Parquet batches to an incremental Delta history table."""
 
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -168,7 +169,17 @@ WHERE NOT coalesce(
 """
 
 
-def publish(path, revision, expected_digest):
+def check_batch(rows, started_at):
+    if type(rows) is not int or not 0 < rows <= MAX_ROWS:
+        raise ValueError("Invalid history source row count")
+    started = refresh.utc_timestamp(started_at)
+    now = datetime.now(timezone.utc)
+    if started.utcoffset() != timedelta(0) or not now - timedelta(minutes=30) <= started <= now:
+        raise ValueError("Stale or future history fetch")
+
+
+def publish(path, revision, expected_digest, expected_rows, started_at):
+    check_batch(expected_rows, started_at)
     columns, primary_key = sql_contract()
     if not re.fullmatch(r"[0-9a-f]{40}", revision) or file_digest(path) != expected_digest:
         raise ValueError("Staged history file did not match the protected revision or digest")
@@ -219,6 +230,8 @@ FROM {staging}""")
             or not 0 < int(result[0][0]) <= MAX_ROWS or result[0][0] != result[0][1]
             or int(result[0][2]) < 1 or result[0][3] != "0"):
         raise ValueError("History batch keys are missing, duplicated, noncanonical or oversized")
+    if result[0][0] != str(expected_rows):
+        raise ValueError("Staged history row count differs from source")
     if sql(history_row_integrity_sql(staging, tuple(history.source._FIELDS))) != [["0"]]:
         raise ValueError("History batch includes inconsistent CDC row attribution or observations")
     if table_info:
@@ -230,6 +243,7 @@ FROM {staging}""")
 SELECT {', '.join(columns)}, CAST(NULL AS STRING) AS history_id,
        CAST(NULL AS TIMESTAMP) AS ingested_at, CAST(NULL AS STRING) AS source_revision
 FROM {staging} WHERE FALSE""")
+    check_batch(expected_rows, started_at)
     sql(merge_sql(table, staging, columns, primary_key),
         {"digest": expected_digest, "revision": revision})
     changed = differences(comparable)
@@ -261,28 +275,27 @@ def main(command):
     if command == "fetch":
         if any(p.exists() or p.is_symlink() for p in (path, receipt)):
             raise ValueError("Public history scratch file already exists")
-        details = history.build(path)
-        data = json.dumps({"revision": revision, "digest": file_digest(path)}).encode()
+        started_at = datetime.now(timezone.utc).isoformat()
+        rows = history.build(path)["rows"]
+        check_batch(rows, started_at)
+        data = json.dumps({"revision": revision, "digest": file_digest(path),
+                           "rows": rows, "started_at": started_at}).encode()
         with receipt.open("xb") as stream:
             stream.write(data)
         refresh.record_fetch(data)
-        if isinstance(details, dict):
-            print("Validated source batch rows", details.get("rows"), flush=True)
-            upstream_revision = details.get("source_revision")
-            if isinstance(upstream_revision, str) and re.fullmatch(r"[0-9a-f]{40}", upstream_revision):
-                print("Upstream dataset revision", upstream_revision, flush=True)
+        print("Validated source batch rows", rows, flush=True)
     elif command == "publish":
         with refresh.open_staged(receipt) as stream:
             raw_manifest = stream.read(513)
         if len(raw_manifest) > 512:
             raise ValueError("Unverified public history manifest")
         manifest = json.loads(raw_manifest, object_pairs_hook=unique_receipt_fields)
-        if (not isinstance(manifest, dict) or set(manifest) != {"revision", "digest"}
+        if (not isinstance(manifest, dict) or set(manifest) != {"revision", "digest", "rows", "started_at"}
                 or manifest["revision"] != revision or not isinstance(manifest["digest"], str)
                 or not re.fullmatch(r"[0-9a-f]{64}", manifest["digest"])):
             raise ValueError("Unverified public history manifest")
         refresh.verify_fetch(raw_manifest, "CDC_HISTORY_DIGEST")
-        publish(path, revision, manifest["digest"])
+        publish(path, revision, manifest["digest"], manifest["rows"], manifest["started_at"])
     else:
         raise ValueError("Expected fetch or publish")
 

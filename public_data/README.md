@@ -39,7 +39,7 @@ The refresh reads at most 20 inline JSON rows per verification query. It rejects
 
 ### Scheduled publication integrity
 
-GitHub Actions records the snapshot envelope and history manifest SHA-256 digests as separate fetch-step outputs. The publication step verifies each successful fetch independently before writing to Databricks. A missing or changed digest blocks that input even when a replacement file contains its own matching checksum. Rerun the full workflow from reviewed main to regenerate the inputs. Local runs outside Actions retain the file and data checks without the independent step outputs.
+GitHub Actions records the snapshot envelope and history manifest SHA-256 digests as separate fetch-step outputs. The protected history manifest binds the UTC fetch start and the validated source row count to the Parquet digest and revision. The publisher rejects future starts, batches older than 30 minutes and staged row counts that differ from the source. Restart from fetch after a timeout. The publication step verifies each successful fetch independently before writing to Databricks. A missing or changed digest blocks that input even when a replacement file contains its own matching checksum. Rerun the full workflow from reviewed main to regenerate the inputs. Local runs outside Actions retain the file and data checks without the independent step outputs.
 
 ### Table widget compatibility
 
