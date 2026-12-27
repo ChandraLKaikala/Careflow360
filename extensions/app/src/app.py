@@ -75,6 +75,7 @@ def query(statement: str, server_hostname: str, warehouse_id: str) -> pd.DataFra
     with sql.connect(
         server_hostname=server_hostname,
         http_path=f"/sql/1.0/warehouses/{warehouse_id}",
+        session_configuration={"timezone": "UTC"},
         credentials_provider=lambda: cfg.authenticate,
     ) as conn:
         with conn.cursor() as cursor:

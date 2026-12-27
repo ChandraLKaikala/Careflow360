@@ -18,6 +18,11 @@ from app_helpers import AppSettings, build_queries
 
 
 class DashboardTest(unittest.TestCase):
+    def test_connector_explicitly_sets_session_timezone_for_naive_sql_timestamps(self):
+        with self.module.app.test_request_context():
+            self.module.query(self.queries.kpi, self.module.hostname, self.module.settings.warehouse_id)
+        self.assertEqual(self.connect.call_args.kwargs["session_configuration"], {"timezone": "UTC"})
+
     def setUp(self):
         # Simulate an App worker restart for each set of bound resources.
         bindings = {
@@ -33,7 +38,7 @@ class DashboardTest(unittest.TestCase):
         cursor = Mock()
         connection = Mock()
         connection.cursor.return_value = nullcontext(cursor)
-        self.enterContext(patch("databricks.sql.connect", return_value=nullcontext(connection)))
+        self.connect = self.enterContext(patch("databricks.sql.connect", return_value=nullcontext(connection)))
         self.queries = build_queries(AppSettings.from_env(bindings))
         self.now = pd.Timestamp.now(tz="UTC").floor("h")
         self.rows = {
