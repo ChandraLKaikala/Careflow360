@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep the latest public CDC reporting week when a later fetch omits it. Distinguish snapshot origin from polling time on the capacity dashboard.
+
 - Exclude contradictory issue keys and impossible forecast values from the prospective occupancy evaluation.
 - Withhold truncated census results and reject whitespace-padded identifiers in the optional aggregate App.
 

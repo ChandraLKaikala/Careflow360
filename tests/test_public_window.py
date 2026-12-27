@@ -1,6 +1,7 @@
 """Publication tests use generated rows and a simulated SQL transport, with no secrets."""
 import json
 import os
+import sqlite3
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -10,7 +11,7 @@ from unittest.mock import patch
 from public_data import refresh as runner
 
 SHA = "c" * 40
-ROWS = [{"code": "a"}, {"code": "b"}]
+ROWS = [{"code": code, "week_ending": "2026-12-12"} for code in ("a", "b")]
 OK = [["2", "2", "2", "true"]]
 
 
@@ -23,6 +24,36 @@ def window(fetch, today):
 
 
 class PublicWindowTests(unittest.TestCase):
+    def test_later_fetch_cannot_regress_gold_week(self):
+        # Exercise the actual insertion predicate with ISO dates in local SQL.
+        now = datetime.now(timezone.utc).isoformat()
+        for current, inserted in [(None, 1), ("2026-12-05", 1), ("2026-12-12", 1), ("2026-12-19", 0)]:
+            with self.subTest(current=current), sqlite3.connect(":memory:") as db:
+                db.execute("CREATE TABLE snapshots(snapshot_id, observed_at, payload, name, url, revision)")
+                db.execute("CREATE TABLE gold(week_ending)")
+                if current:
+                    db.execute("INSERT INTO gold VALUES (?)", (current,))
+
+                def execute(statement, params=None):
+                    if statement.startswith("INSERT INTO"):
+                        sql = statement.replace(runner.SCHEMA + ".", "").replace(" AS TIMESTAMP)", " AS TEXT)")
+                        sql = sql.replace(" AS DATE)", " AS TEXT)")
+                        db.execute(sql, params)
+                        return []
+                    if statement.startswith("SELECT snapshot_id, sha2"):
+                        return [list(row) for row in db.execute(
+                            "SELECT snapshot_id, snapshot_id, revision, observed_at, name, url, '1' FROM snapshots")]
+                    return OK
+
+                with patch.object(runner, "install"), patch.object(runner, "statement", side_effect=execute):
+                    if inserted:
+                        runner.publish(ROWS, now, SHA)
+                        runner.publish(ROWS, now, SHA)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "readback"):
+                            runner.publish(ROWS, now, SHA)
+                self.assertEqual(db.execute("SELECT count(*) FROM snapshots").fetchone()[0], inserted)
+
     def test_partial_geography_cannot_be_staged(self):
         with TemporaryDirectory() as scratch, patch.dict(os.environ, {
                 "RUNNER_TEMP": scratch, "GITHUB_SHA": SHA, "GITHUB_REF": "refs/heads/main",
@@ -72,7 +103,7 @@ class PublicWindowTests(unittest.TestCase):
 
     def test_sql_bindings_and_post_commit_reconciliation(self):
         now = datetime.now(timezone.utc).isoformat()
-        rows = [{"value": "'; SELECT 9 --"}]
+        rows = [{"week_ending": "2026-12-12", "value": "'; SELECT 9 --"}]
         expected = [["1", "1", "1", "true"]]
         snapshot = runner.digest(runner.pack(rows))
         for observed in (snapshot, "incorrect"):
