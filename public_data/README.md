@@ -7,7 +7,7 @@ The adapter fetches a rolling window of up to eight completed Sunday–Saturday 
 | Measure | Reporting period and interpretation |
 | --- | --- |
 | Inpatient and ICU beds | Wednesday bed counts for reporting hospitals. Capacity and occupancy have their own reporting coverage. |
-| Inpatient and ICU occupancy | Wednesday CDC-published percentage. The dashboard carries the number and percentage of hospitals reporting each measure. |
+| Inpatient and ICU occupancy | Wednesday CDC-published percentage. The dashboard shows reporting percentages. Gold also retains the reporting hospital counts. |
 | Confirmed COVID-19, influenza and RSV admissions | Separate Sunday–Saturday totals for hospitals reporting each measure for the full week. A person could be counted in more than one disease series. |
 | Week-over-week change | Difference from the same jurisdiction exactly seven days earlier. Both observations need matching positive counts and percentages of reporting hospitals for the given measure. Occupancy changes use percentage points and require both values in the range 0–100. Matching coverage cannot establish that the actual hospitals were identical. |
 
@@ -20,6 +20,8 @@ Run `python3 -B public_data/refresh.py fetch` to exercise public-source acquisit
 ## Refresh and recovery
 
 The [public refresh](../.github/workflows/public-source-ingestion.yml) runs Fridays at 21:37 UTC and supports a manual dispatch on a validated main commit. GitHub fetches an allowlisted public endpoint without Databricks credentials. The staged receipt binds its contents to the protected revision and the UTC observation timestamp. The protected publish step binds the validated records as SQL parameters on the existing Free Edition serverless warehouse. This avoids reliance on outbound internet access from Databricks. Refreshes depend on upstream availability, Actions scheduling and compute quotas.
+
+**Snapshot first seen** is when the current window was first observed in this publication, even if later checks found the same content. Check the [automatic run history](https://github.com/ChandraLKaikala/Careflow360/actions/workflows/public-source-ingestion.yml?query=event%3Aschedule) for the last polling time. GitHub can start scheduled workflows late. A window ending before the current Gold week fails publication and leaves the newer snapshot in place. Verify the CDC release before retrying. Same-week corrections remain eligible.
 
 A successful refresh adds one content-identified window to the managed Delta table `workspace.careflow360_public.snapshots` if the content differs from the current window. The three views in that schema expose only the latest accepted window. Bronze expands the records, Silver applies types and Gold supplies the [dashboard draft](hospital_capacity.lvdash.json). Open it in the synchronized Databricks Git folder and select the existing serverless warehouse. The draft stays private to existing authorized viewers.
 

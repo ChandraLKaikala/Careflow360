@@ -341,7 +341,9 @@ def publish(rows, observed, revision):
           SELECT 1 FROM (SELECT snapshot_id, observed_at FROM {SCHEMA}.snapshots
                          ORDER BY observed_at DESC, snapshot_id DESC LIMIT 1)
           WHERE snapshot_id = :id OR observed_at >= CAST(:observed AS TIMESTAMP)
-        )""", params)
+        ) AND NOT EXISTS (
+          SELECT 1 FROM {SCHEMA}.gold WHERE week_ending > CAST(:latest_week AS DATE)
+        )""", {**params, "latest_week": max(row["week_ending"] for row in rows)})
     after = statement(QUALITY.format(p=SCHEMA + "."))
     verify(after, len(rows))
     receipt = statement(f"""SELECT snapshot_id, sha2(payload, 256), source_revision, observed_at, source_name, source_url,
