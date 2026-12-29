@@ -52,3 +52,5 @@ Preserve the exported page key order as well. Databricks writes layout before pa
 ### Inline SQL evidence
 
 The CDC publisher accepts one inline result. An empty external-link list is valid. A continuation or a nonempty link list stops acceptance. When supplied, the manifest, result and single chunk byte counts must be equal nonnegative integers. These are service metadata, not a checksum of the source.
+
+Open `hospital_capacity` for both the **Current** and **History** tabs. The standalone `hospital_history` dashboard retains its existing links. Both history views use the same archive queries.
