@@ -215,7 +215,7 @@ def recent_runs(job_id, now):
         sys.exit(f"Could not read the bounded run history for job {job_id}.")
 
 
-def scheduled_task_timings(job_id, reference):
+def scheduled_task_timings(job_id, reference, *, recovered=None):
     """Read task timing from one identified successful periodic run."""
     run_id = reference["run_id"]
     try:
@@ -238,26 +238,48 @@ def scheduled_task_timings(job_id, reference):
     tasks = detail.get("tasks")
     if not isinstance(tasks, list) or not 1 <= len(tasks) <= 100:
         return None
-    rows = {}
-    seen = set()
+    attempts = {}
     for task in tasks:
         if not isinstance(task, dict):
             return None
         key = task.get("task_key")
-        duration = task.get("execution_duration")
-        result = task.get("state")
+        number = task.get("attempt_number", 0)
+        state = task.get("state")
         if (not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", key)
-                or key in seen or not isinstance(result, dict)):
+                or type(number) is not int or not 0 <= number < 100
+                or not isinstance(state, dict)):
             return None
-        seen.add(key)
-        if not terminal_success_from_detail(result):
-            if result.get("life_cycle_state") == "SKIPPED" and result.get("result_state") in (None, "EXCLUDED", "DISABLED"):
+        group = attempts.setdefault(key, {})
+        if number in group:
+            return None
+        group[number] = task
+
+    rows = []
+    recovered_tasks = []
+    for key, group in sorted(attempts.items()):
+        if set(group) != set(range(len(group))):
+            return None
+        final = group[len(group) - 1]
+        state = final["state"]
+        if not terminal_success_from_detail(state):
+            if (len(group) == 1 and state.get("life_cycle_state") == "SKIPPED"
+                    and state.get("result_state") in (None, "EXCLUDED", "DISABLED")):
                 continue
             return None
+        for number in range(len(group) - 1):
+            earlier = group[number]["state"]
+            if (earlier.get("life_cycle_state") not in ("TERMINATED", "INTERNAL_ERROR")
+                    or earlier.get("result_state") not in ("FAILED", "TIMEDOUT")):
+                return None
+        duration = final.get("execution_duration")
         if type(duration) is not int or not 0 <= duration < 2**63:
             return None
-        rows[key] = duration
-    return sorted(rows.items()) or None
+        rows.append((key, duration))
+        if len(group) > 1:
+            recovered_tasks.append((key, len(group) - 1))
+    if recovered is not None:
+        recovered.extend(recovered_tasks)
+    return rows or None
 
 
 def terminal_success_from_detail(state):
@@ -288,12 +310,15 @@ def main():
                       f"{start_time(success).isoformat()} ({success['trigger']}){elapsed}")
         scheduled = status["latest_scheduled_success"]
         if scheduled:
-            timings = scheduled_task_timings(job_id, scheduled)
+            recovered = []
+            timings = scheduled_task_timings(job_id, scheduled, recovered=recovered)
             if timings is None:
                 print("- Successful scheduled task timings unavailable for the selected run.")
             else:
                 for task, elapsed_ms in timings:
                     print(f"  - Scheduled task {task}: {elapsed_ms / 1000:.1f} seconds of execution")
+                for task, count in recovered:
+                    print(f"  - Scheduled task {task} recovered after {count} unsuccessful attempt(s).")
 
 
 if __name__ == "__main__":
