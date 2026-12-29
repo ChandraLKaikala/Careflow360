@@ -11,7 +11,10 @@ TABLES = {
     "public_data/hospital_capacity.lvdash.json": [
         "freshness",
         "occupancy_table",
-        "admissions_table"
+        "admissions_table",
+        "admissions_detail",
+        "coverage",
+        "occupancy_detail"
     ],
     "public_data/hospital_history.lvdash.json": [
         "coverage",
@@ -22,6 +25,16 @@ TABLES = {
 
 
 class RenderingTests(unittest.TestCase):
+    def test_public_overview_retains_history_queries_on_a_separate_tab(self):
+        public = Path(__file__).resolve().parents[1] / "public_data"
+        overview = json.loads((public / "hospital_capacity.lvdash.json").read_text())
+        history = json.loads((public / "hospital_history.lvdash.json").read_text())
+        self.assertEqual([page["displayName"] for page in overview["pages"]], ["Current", "History"])
+        self.assertEqual(overview["datasets"][-len(history["datasets"]):], history["datasets"])
+        widgets = [item["widget"]["name"] for page in overview["pages"] for item in page["layout"]]
+        self.assertEqual(len(widgets), len(set(widgets)))
+        self.assertEqual(len(overview["pages"][1]["layout"]), len(history["pages"][0]["layout"]))
+
     def test_dashboard_descriptions_survive_workspace_line_serialization(self):
         root = Path(__file__).resolve().parents[1]
         for filename in TABLES:
