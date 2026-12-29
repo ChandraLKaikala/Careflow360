@@ -301,7 +301,7 @@ The saved deployment plan must use the supported integer schema version and obje
 The credential check validates one bounded Jobs API response. Error-shaped payloads, ambiguous JSON, and malformed job identities cannot certify authentication.
 The public refresh checks the push run and attempt again just before credentialed publication. If GitHub starts a rerun during validation, publication waits for evidence from the new attempt within the existing time budget.
 
-The schedule diagnostic checks recognized trigger and terminal-result evidence. Unknown trigger values cannot establish an absent run, and a successful job with a contradictory task state yields no task timings.
+The schedule diagnostic checks recognized trigger and terminal-result evidence. Unknown trigger values cannot establish an absent run, and a successful job with a contradictory task state yields no task timings. When Databricks provides a complete retry sequence, the diagnostic reports the successful attempt duration and the number of preceding unsuccessful attempts.
 
 The job guard checks inherited job parameter defaults, task and job compute overrides, and extra pipeline-task options before apply and during readback. A serverless notebook cannot be certified from its path alone if the execution settings differ.
 

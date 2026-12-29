@@ -216,6 +216,23 @@ class ScheduleStatusTests(unittest.TestCase):
                 cli.return_value = SimpleNamespace(stdout=json.dumps({**detail, **changed}))
                 self.assertIsNone(scheduled_task_timings("42", selected))
 
+    @patch("databricks_schedule_status.subprocess.run")
+    def test_recovered_attempt_preserves_final_timing_and_reports_failure(self, cli):
+        selected = fake_run(101, self.tick)
+        failed = {"task_key": "validate", "attempt_number": 0,
+                  "state": {"life_cycle_state": "INTERNAL_ERROR", "result_state": "FAILED"}}
+        succeeded = {"task_key": "validate", "attempt_number": 1, "execution_duration": 123,
+                     "state": {"life_cycle_state": "TERMINATED", "result_state": "SUCCESS"}}
+        detail = {**selected, "job_id": 42, "tasks": [succeeded, failed]}
+        cli.return_value = SimpleNamespace(stdout=json.dumps(detail))
+        recovered = []
+        self.assertEqual(scheduled_task_timings("42", selected, recovered=recovered), [("validate", 123)])
+        self.assertEqual(recovered, [("validate", 1)])
+        for old in ({**failed, "attempt_number": 1}, {**failed, "attempt_number": False},
+                    {**failed, "state": {"life_cycle_state": "RUNNING"}}):
+            cli.return_value = SimpleNamespace(stdout=json.dumps({**detail, "tasks": [succeeded, old]}))
+            self.assertIsNone(scheduled_task_timings("42", selected))
+
     def test_full_history_at_the_tick_cannot_prove_the_trigger_was_missing(self):
         manual = [fake_run(101, self.tick, trigger="ONE_TIME")]
         self.assertEqual(summarize(self.schedule, manual, self.now, history_limit=1)["status"],
