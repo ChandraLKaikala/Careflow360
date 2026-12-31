@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Pin Databricks CLI 1.32.0 for bundle deployments and require plan version 3. Block ID changes at both resource and field level. No retention settings change.
+
 - Verify the protected CDC history fetch time and source count before publication, including first install.
 
 - Reject negative metrics and unfinished weeks before CDC history publication. Keep invalid coverage percentages out of the history dashboard.

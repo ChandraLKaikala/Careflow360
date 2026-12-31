@@ -33,7 +33,7 @@ That API is evaluated by Lakeflow pipeline runtime. The preflight notebook catch
 
 ## DAB validation reports an unknown property
 
-Use the project-pinned Databricks CLI version (1.30.0 at this revision) and run:
+Use the project-pinned Databricks CLI version (1.32.0 at this revision) and run:
 
 ```bash
 databricks -v
