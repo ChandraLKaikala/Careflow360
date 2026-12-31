@@ -64,6 +64,9 @@ def walk_strings(node):
 
 
 class BundleVariablesTests(unittest.TestCase):
+    def test_root_bundle_requires_fixed_cli(self):
+        self.assertEqual(load_bundle()["bundle"]["databricks_cli_version"], ">= 1.32.0")
+
     def test_catalog_variable_has_default_workspace(self):
         bundle = load_bundle()
         variables = bundle["variables"]

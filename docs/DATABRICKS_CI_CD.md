@@ -21,7 +21,7 @@ The protected triggered pipeline uses the Databricks CURRENT runtime channel. Th
 
 ## One-time setup
 
-1. Use Databricks CLI 1.30.0. Authenticate to the Free Edition workspace as the
+1. Use Databricks CLI 1.32.0. Authenticate to the Free Edition workspace as the
    user who owns the current deployment. The bundle state and workspace paths
    are scoped to that identity. Use the same identity in GitHub Actions.
 2. Check the existing resource ownership and run the adoption checks below.
@@ -296,7 +296,7 @@ The read-only schedule reporter treats an absent or malformed schedule object as
 The required repository check exercises the public history Parquet contract with its hash-pinned DuckDB dependency on Python 3.12. A wheel installation or import failure fails this check.
 The read-only schedule diagnostic uses a single UTC cutoff for its bounded Jobs history. It reports tied periodic timestamps as ambiguous, and a terminated run without a result as unavailable rather than as a failed execution.
 
-The saved deployment plan must use the supported integer schema version and object-shaped entries. The guard checks both the current binding and any explicitly proposed identity before an in-place update.
+The root bundle requires CLI 1.32.0 or newer for local validation. CI pins exactly 1.32.0; generate a fresh plan with that version. The release guard requires integer plan version 3 and object-shaped entries. It rejects ID-changing updates on every resource: `changes_id` must be absent or boolean `false` on both entries and individual field changes. Do not edit or reuse older plans. The guard checks both the current binding and any explicitly proposed identity before an in-place update.
 
 The credential check validates one bounded Jobs API response. Error-shaped payloads, ambiguous JSON, and malformed job identities cannot certify authentication.
 The public refresh checks the push run and attempt again just before credentialed publication. If GitHub starts a rerun during validation, publication waits for evidence from the new attempt within the existing time budget.

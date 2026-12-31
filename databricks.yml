@@ -1,6 +1,7 @@
 bundle:
   name: careflow360
   engine: direct
+  databricks_cli_version: '>= 1.32.0'
 
 # DEPLOY GUARD: DO NOT run an unbound deployment against the live workspace.
 # Job 484367296292508 and pipeline dde7c33b-8715-4666-8f6b-ad2af0848966
